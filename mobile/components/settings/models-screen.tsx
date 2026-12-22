@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import {
   SettingsForm,
@@ -21,6 +21,19 @@ import {
   VECTOR_MODEL_SECTION,
   type ComposerModelSection,
 } from "@/src/model-selection";
+import { getBillingTier, subscribeBillingTier } from "@/src/billing-client";
+
+const FREE_MODEL_SECTIONS: readonly ComposerModelSection[] = [
+  {
+    id: "free-auto",
+    title: "Free models",
+    description:
+      "Pearl chooses between the included Token Pass models for each request. Upgrade for the full model catalog.",
+    models: [
+      { key: "auto", label: "Free", company: "Pearl" },
+    ],
+  },
+];
 
 /**
  * Default model picker. Models power each inference call; Pearl the agent
@@ -30,6 +43,12 @@ import {
 export function ModelsScreen() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const billingTier = useSyncExternalStore(
+    subscribeBillingTier,
+    getBillingTier,
+    getBillingTier,
+  );
+  const freeTier = billingTier === "free";
   const selectedKey = useSyncExternalStore(
     subscribeModelSelection,
     getModelSelection,
@@ -45,6 +64,12 @@ export function ModelsScreen() {
     getVectorModelSelection,
     getVectorModelSelection,
   );
+
+  useEffect(() => {
+    if (freeTier && selectedKey !== "auto") {
+      void setModelSelection("auto");
+    }
+  }, [freeTier, selectedKey]);
 
   const selectModel = (key: string) => {
     if (saving) return;
@@ -83,13 +108,13 @@ export function ModelsScreen() {
     <SettingsForm
       footer={
         <SettingsFormText tone="secondary">
-          A model runs inference for each reply. Pearl is the agent around it —
-          tools, skills, plugins, and multi-step loops. This default applies to
-          new turns; change it in the composer for a single message.
+          {freeTier
+            ? "Free accounts use included Token Pass models. Images, vectors, search, tools, skills, and multi-step loops remain available within your monthly allowance."
+            : "A model runs inference for each reply. Pearl is the agent around it — tools, skills, plugins, and multi-step loops. This default applies to new turns; change it in the composer for a single message."}
         </SettingsFormText>
       }
     >
-      {COMPOSER_MODEL_SECTIONS.map((section) => (
+      {(freeTier ? FREE_MODEL_SECTIONS : COMPOSER_MODEL_SECTIONS).map((section) => (
         <ModelSection
           key={section.id}
           section={section}

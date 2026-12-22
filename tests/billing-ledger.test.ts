@@ -74,12 +74,12 @@ test("sandboxCostCents scales with vCPU and duration", () => {
   assert.ok(twoMinutes >= oneMinuteTwoCpu * 2 - 1);
 });
 
-test("pricing defaults: $29.99 sub, $10 included, $100 spend cap, $20 trial", () => {
+test("pricing defaults: $29.99 sub, $10 included, $100 spend cap, $5 free", () => {
   assert.equal(SUBSCRIPTION_PRICE_CENTS, 2999);
   assert.equal(INCLUDED_USAGE_CENTS, 1000);
   assert.equal(DEFAULT_USAGE_CAP_CENTS, 10_000);
-  assert.equal(DEFAULT_TRIAL_CAP_CENTS, 2000);
-  assert.equal(getTrialCapCents(), 2000);
+  assert.equal(DEFAULT_TRIAL_CAP_CENTS, 500);
+  assert.equal(getTrialCapCents(), 500);
   assert.equal(WEB_SEARCH_FALLBACK_CENTS, 1);
 });
 
@@ -106,8 +106,8 @@ test("effectiveUsageCapCents adds prepaid credits to the base cap", () => {
 
 test("block messages mention current pricing", () => {
   assert.match(blockMessage("unpaid"), /\$29\.99/);
-  assert.match(blockMessage("trial_cap_reached"), /\$20/);
-  assert.match(blockMessage("trial_cap_reached"), /\$29\.99/);
+  assert.match(blockMessage("trial_cap_reached"), /\$5/);
+  assert.match(blockMessage("trial_cap_reached"), /Subscribe/);
   assert.match(blockMessage("cap_reached"), /credit pack|cap|billing/i);
 });
 

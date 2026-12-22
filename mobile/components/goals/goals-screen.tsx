@@ -59,7 +59,6 @@ export function GoalsScreen() {
         <GoalsHubBody
           scrollable
           onCreateGoal={openCreateGoal}
-          onPlanWithPearl={openGoalChat}
         />
       </View>
       <CreateGoalModal

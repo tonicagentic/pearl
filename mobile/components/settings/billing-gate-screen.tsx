@@ -126,7 +126,7 @@ export function BillingGateScreen({
           <Text variant="title">Monthly allowance used</Text>
           <Text variant="body" tone="muted" className="leading-[22px]">
             {status?.message ??
-              "You used the included $20 of friend-trial usage for this month. Subscribe to Pearl ($29.99/mo) for more, or wait until next month."}
+              "You used this month’s $5 fair-use allowance. Subscribe for higher limits and the full model catalog, or wait until next month."}
           </Text>
           {Platform.OS === "ios" ? (
             <>

@@ -1,6 +1,7 @@
 import { auto, type DynamicModelContext } from "eve/models";
 import type { JsonObject } from "eve/events";
 
+import { getBillingAccess, type BillingAccess } from "@/lib/billing/accounts";
 import {
   classifyPearlHeuristic,
   type PearlLane,
@@ -9,9 +10,13 @@ import {
 import {
   GATEWAY_PROVIDER_OPTIONS,
   GATEWAY_ZDR_PROVIDER_OPTIONS,
+  TOKEN_PASS_GATEWAY_OPTIONS,
 } from "./gateway-policy.ts";
 import { setPearlLane } from "./lib/lane-state.ts";
-import { turnSignals } from "./lib/lane-tools.ts";
+import {
+  latestUserTextFromMessages,
+  turnSignals,
+} from "./lib/lane-tools.ts";
 import { profileLane } from "./lib/work-profile.ts";
 import { resolveWorkProfile } from "./lib/resolve-work-profile.ts";
 import { resolveCoderModel } from "./lib/coder/model-router.ts";
@@ -50,6 +55,18 @@ export const PEARL_QUICK_REASONING: ClientModelReasoning =
 export const PEARL_CONVERSATION_MODEL = "meta/muse-spark-open";
 export const PEARL_QUICK_FALLBACK = PEARL_CONVERSATION_MODEL;
 
+/** Free-account models covered by Vercel Token Pass. */
+export const PEARL_FREE_MODELS = {
+  routine: "zai/glm-5.3-flash",
+  document: "deepseek/deepseek-v4.1-flash",
+  reasoning: "zai/glm-5.3",
+} as const;
+
+export const PEARL_FREE_MODEL_IDS = Object.values(PEARL_FREE_MODELS);
+
+const FREE_DOCUMENT_OR_CODE_CUES =
+  /\b(code|coding|repository|repo\b|typescript|javascript|react|next\.?js|expo|debug|bug|test(?:s|ing)?|compile|build|refactor|migration|document|pdf|contract|memo|diligence|spreadsheet|deck|summari[sz]e|analy[sz]e)\b/i;
+
 /**
  * Mini, Small, and Ultramarine often lack a catalog US zone pin; ZDR +
  * no-training without inferenceRegion. Muse Spark keeps the full US + ZDR
@@ -85,6 +102,21 @@ function selectionWithGateway(
       },
     },
   };
+}
+
+export function tokenPassSelection(
+  model: (typeof PEARL_FREE_MODELS)[keyof typeof PEARL_FREE_MODELS],
+  reasoning: ClientModelReasoning,
+  tags: readonly string[],
+): AutoSelection {
+  return selectionWithGateway(
+    model,
+    {
+      ...TOKEN_PASS_GATEWAY_OPTIONS,
+      tags: [...tags],
+    },
+    reasoning,
+  );
 }
 
 function unwrapDynamic(
@@ -224,6 +256,36 @@ function pinnedSelection(
 }
 
 /**
+ * Pure free-account routing. No decision model runs here: Jev and the paid
+ * Auto catalog are outside Token Pass. Provider routing is locked to
+ * `token-pass`, so an exhausted pass cannot fall back to metered credits.
+ */
+export function freeTierSelectionForMessages(
+  messages: ScannedMessageLike,
+): AutoSelection {
+  const { lane, simple } = turnSignals(messages);
+  const latest = latestUserTextFromMessages(messages);
+  const documentOrCode =
+    lane === "analysis" || FREE_DOCUMENT_OR_CODE_CUES.test(latest);
+  const model = documentOrCode
+    ? PEARL_FREE_MODELS.document
+    : lane === "think" || lane === null
+      ? PEARL_FREE_MODELS.reasoning
+      : PEARL_FREE_MODELS.routine;
+  const reasoning: ClientModelReasoning =
+    model === PEARL_FREE_MODELS.routine || simple ? "low" : "high";
+  return tokenPassSelection(
+    model,
+    reasoning,
+    [
+      "agent:pearl",
+      "tier:free",
+      `route:${documentOrCode ? "document" : lane ?? "reasoning"}`,
+    ],
+  );
+}
+
+/**
  * Code turns use the Code router unless the composer pinned a model other
  * than the default. The picker sends the default Sol key on ordinary sends.
  */
@@ -268,6 +330,21 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
 
 export async function resolvePearlModel(ctx: DynamicModelContext) {
   const messages = await ctx.messages();
+  const principalId =
+    ctx.session.auth.current?.principalId ??
+    ctx.session.auth.initiator?.principalId ??
+    null;
+  const freeTier = principalId
+    ? await ctx.memo(
+        ["free-tier-model-route", ctx.turn?.id ?? ctx.session.id],
+        async () => shouldForceFreeTierAuto(await getBillingAccess(principalId)),
+      )
+    : false;
+  if (freeTier) {
+    const { lane } = turnSignals(messages);
+    setPearlLane(lane);
+    return freeTierSelectionForMessages(messages);
+  }
   const profile = await resolveWorkProfile(ctx, messages);
   const { lane, selection } = pearlRouteForStep(messages);
   setPearlLane(profile.inline ? profileLane(profile.mode, lane) : lane);
@@ -275,6 +352,12 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
     return resolveCoderModel(ctx);
   }
   return selection ?? evaluatePearlAuto(ctx);
+}
+
+export function shouldForceFreeTierAuto(
+  access: Pick<BillingAccess, "enabled" | "free" | "exempt">,
+): boolean {
+  return access.enabled && access.free && !access.exempt;
 }
 
 /**

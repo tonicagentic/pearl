@@ -4,6 +4,7 @@ import type { ToolContext } from "eve/tools";
 
 import { assertCodeAccess } from "@/agent/lib/work-mode";
 import { withFileLock } from "@/lib/agent/file-mutex";
+import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { requireCoderUserId } from "@/lib/coder/principal";
 import { coderTimeoutMs } from "@/lib/sandbox/settings";
 import { baselinePolicy, checkoutRepo, repoSlug } from "./workspace-git.ts";
@@ -31,6 +32,7 @@ export async function verifyCodeWorkspaceOwner(ctx: ToolContext) {
   const { session } = ctx;
   const auth = requireCoderUserId(session.auth.current);
   if ("error" in auth) throw new Error(auth.error);
+  await assertCloudSandboxAccess(auth.userId);
   if (session.parent || !session.id || ctx.conversation?.space?.type === "shared") {
     throw new Error("Use a private, signed-in chat for Code.");
   }

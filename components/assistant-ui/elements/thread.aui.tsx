@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import {
   ComposerAddAttachment,
   ComposerAttachments,
@@ -22,6 +24,7 @@ import { ComposerModelPicker } from "@/app/_components/model-picker";
 import { ComposerRemoteAgentPicker } from "@/app/_components/remote-agent-picker";
 import { buildApprovalBrief } from "@/lib/chat/approval-brief";
 import { markWebTurn } from "@/lib/chat/web-turn-trace";
+import { tokenPassCapacityMessage } from "@/lib/billing/token-pass";
 import { splitPasteBlocks } from "@/lib/chat/large-paste";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
 import { Image } from "@/components/assistant-ui/elements/image";
@@ -1011,6 +1014,13 @@ function CancelledTurnNotice() {
 
 const MessageError: FC = () => {
   const retrying = useAuiState((s) => s.thread.isRunning);
+  const rawError = useAuiState((s) => {
+    const status = s.message.status;
+    return status?.type === "incomplete" && status.reason === "error"
+      ? status.error
+      : undefined;
+  });
+  const capacityMessage = tokenPassCapacityMessage(rawError);
   // The retryable content: the parent user message's text, re-sent as a new
   // turn on the parked session.
   const parentText = useAuiState((s) => {
@@ -1040,8 +1050,21 @@ const MessageError: FC = () => {
       ) : (
         <ErrorPrimitive.Root className="border-red-500/20 bg-red-500/[0.06] flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm dark:bg-red-500/10">
           <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-red-500/80" />
-          <ErrorPrimitive.Message className="text-red-600 dark:text-red-400" />
-          {parentText && (
+          {capacityMessage ? (
+            <span className="text-red-600 dark:text-red-400">
+              {capacityMessage}
+            </span>
+          ) : (
+            <ErrorPrimitive.Message className="text-red-600 dark:text-red-400" />
+          )}
+          {capacityMessage ? (
+            <Link
+              href="/billing"
+              className="text-red-600 hover:bg-red-500/10 dark:text-red-400 ms-auto shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
+            >
+              View upgrade
+            </Link>
+          ) : parentText ? (
             <button
               type="button"
               data-slot="message-error-retry"
@@ -1052,7 +1075,7 @@ const MessageError: FC = () => {
               <RefreshCwIcon className="size-3" />
               Retry
             </button>
-          )}
+          ) : null}
         </ErrorPrimitive.Root>
       )}
     </MessagePrimitive.Error>

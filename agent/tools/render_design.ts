@@ -3,6 +3,8 @@ import { writeFile } from "eve/tools/write_file";
 import { z } from "zod";
 
 import { persistAgentFile } from "@/agent/tools/write_file";
+import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
+import { principalIdFromAuth } from "@/lib/billing/principal";
 import { renderHtmlToPdf, renderMermaidToSvg } from "@/lib/design/render";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 
@@ -12,7 +14,13 @@ type SandboxLike = {
 
 type ToolCtx = {
   getSandbox: () => Promise<SandboxLike>;
-  session: { id: string };
+  session: {
+    id: string;
+    auth?: {
+      current?: { principalId?: string } | null;
+      initiator?: { principalId?: string } | null;
+    };
+  };
 };
 
 /**
@@ -41,6 +49,12 @@ export default defineTool({
     const toolCtx = ctx as unknown as ToolCtx;
 
     try {
+      const principalId = principalIdFromAuth(toolCtx.session.auth);
+      if (!principalId) {
+        throw new Error("Sign in and upgrade to Pearl Monthly to render designs.");
+      }
+      await assertCloudSandboxAccess(principalId);
+
       if (input.kind === "pdf") {
         const html = await readWorkspaceText(toolCtx, input.filePath);
         if (!html) {

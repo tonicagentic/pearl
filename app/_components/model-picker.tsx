@@ -23,6 +23,18 @@ import {
   type ComposerModel,
   type ComposerModelSection } from "@/app/_components/model-selection";
 
+const FREE_MODEL_SECTIONS: readonly ComposerModelSection[] = [
+  {
+    id: "free-auto",
+    title: "Free models",
+    description:
+      "Pearl chooses from the included Token Pass models. Upgrade for the full catalog.",
+    models: [
+      { key: "auto", label: "Free", company: "Pearl" },
+    ],
+  },
+];
+
 // Composer model picker, following assistant-ui's composer-model-picker
 // anatomy (assistant-ui.com/elements/composer-model-picker): a small pill in
 // the composer's action row names the active model and opens a short list to
@@ -50,7 +62,31 @@ export function ComposerModelPicker({ disabled = false }: { disabled?: boolean }
     getVectorModelSelection,
   );
   const [open, setOpen] = useState(false);
+  const [modelAccess, setModelAccess] = useState<"token-pass" | "full" | null>(
+    null,
+  );
   const rootRef = useRef<HTMLDivElement>(null);
+  const freeTier = modelAccess === "token-pass";
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/billing/status")
+      .then(async (response) => {
+        if (!response.ok) return;
+        const status = (await response.json()) as {
+          modelAccess?: "token-pass" | "full";
+        };
+        if (active) setModelAccess(status.modelAccess ?? "full");
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (freeTier && selectedKey !== "auto") setModelSelection("auto");
+  }, [freeTier, selectedKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -68,9 +104,10 @@ export function ComposerModelPicker({ disabled = false }: { disabled?: boolean }
     };
   }, [open]);
 
-  const selected =
-    COMPOSER_MODELS.find((model) => model.key === selectedKey) ??
-    COMPOSER_MODELS[0];
+  const selected = freeTier
+    ? FREE_MODEL_SECTIONS[0].models[0]
+    : COMPOSER_MODELS.find((model) => model.key === selectedKey) ??
+      COMPOSER_MODELS[0];
   const selectedImage =
     IMAGE_MODELS.find((model) => model.key === selectedImageKey) ??
     IMAGE_MODELS[0];
@@ -96,40 +133,95 @@ export function ComposerModelPicker({ disabled = false }: { disabled?: boolean }
       </button>
       {open ? (
         <div
-          role="listbox"
-          aria-label="Models"
+          role={freeTier ? "dialog" : "listbox"}
+          aria-label={freeTier ? "Upgrade plan" : "Models"}
           className="bg-popover border-border/60 absolute bottom-full left-0 z-50 mb-2 max-h-[min(28rem,70vh)] w-72 overflow-y-auto rounded-xl border p-1 shadow-lg"
         >
-          {COMPOSER_MODEL_SECTIONS.map((section, sectionIndex) => (
-            <ModelSection
-              key={section.id}
-              section={section}
-              selectedKey={selected.key}
-              sectionIndex={sectionIndex}
-              onSelect={(key) => {
-                setModelSelection(key);
-                setOpen(false);
-              }}
-            />
-          ))}
-          <ModelSection
-            section={IMAGE_MODEL_SECTION}
-            selectedKey={selectedImage.key}
-            sectionIndex={COMPOSER_MODEL_SECTIONS.length}
-            onSelect={(key) => {
-              setImageModelSelection(key);
-            }}
-          />
-          <ModelSection
-            section={VECTOR_MODEL_SECTION}
-            selectedKey={selectedVector.key}
-            sectionIndex={COMPOSER_MODEL_SECTIONS.length + 1}
-            onSelect={(key) => {
-              setVectorModelSelection(key);
-            }}
-          />
+          {freeTier ? (
+            <FreePlanUpgrade onClose={() => setOpen(false)} />
+          ) : (
+            <>
+              {COMPOSER_MODEL_SECTIONS.map((section, sectionIndex) => (
+                <ModelSection
+                  key={section.id}
+                  section={section}
+                  selectedKey={selected.key}
+                  sectionIndex={sectionIndex}
+                  onSelect={(key) => {
+                    setModelSelection(key);
+                    setOpen(false);
+                  }}
+                />
+              ))}
+              <ModelSection
+                section={IMAGE_MODEL_SECTION}
+                selectedKey={selectedImage.key}
+                sectionIndex={COMPOSER_MODEL_SECTIONS.length}
+                onSelect={(key) => {
+                  setImageModelSelection(key);
+                }}
+              />
+              <ModelSection
+                section={VECTOR_MODEL_SECTION}
+                selectedKey={selectedVector.key}
+                sectionIndex={COMPOSER_MODEL_SECTIONS.length + 1}
+                onSelect={(key) => {
+                  setVectorModelSelection(key);
+                }}
+              />
+            </>
+          )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function FreePlanUpgrade({ onClose }: { readonly onClose: () => void }) {
+  const benefits = [
+    "Every available model",
+    "Thinking levels and specialized work modes",
+    "Cloud Coding and higher usage limits",
+  ] as const;
+
+  return (
+    <div className="p-3">
+      <div className="mb-4 text-center">
+        <span className="bg-primary/10 text-primary inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide">
+          PEARL MONTHLY
+        </span>
+        <div className="text-foreground mt-2 text-base font-semibold">
+          Unlock the full Pearl experience
+        </div>
+        <div className="text-muted-foreground mt-1 text-xs leading-relaxed">
+          Free keeps things simple. Upgrade when you want more control and room
+          to work.
+        </div>
+      </div>
+      <div className="bg-muted/50 mb-3 space-y-2.5 rounded-xl p-3">
+        {benefits.map((benefit) => (
+          <div key={benefit} className="text-foreground flex items-center gap-2 text-xs">
+            <span className="bg-primary text-primary-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-[10px]">
+              ✓
+            </span>
+            {benefit}
+          </div>
+        ))}
+      </div>
+      <a
+        href="/billing"
+        onClick={onClose}
+        className="bg-primary text-primary-foreground flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-semibold transition-opacity hover:opacity-90"
+      >
+        Upgrade to Pearl Monthly
+      </a>
+      <button
+        type="button"
+        onClick={onClose}
+        className="text-muted-foreground hover:text-foreground mt-1 flex min-h-9 w-full items-center justify-center text-xs font-medium transition-colors"
+      >
+        Keep using Free
+      </button>
     </div>
   );
 }

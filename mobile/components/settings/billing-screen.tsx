@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 // RN form so Maestro can hit Upgrade / packs by testID (SwiftUI Form Host
@@ -27,6 +27,8 @@ import {
   queryKeys,
 } from "@/src/query-client";
 import { AppleSubscriptionDisclosure } from "@/components/billing/apple-subscription-disclosure";
+import { Card } from "@/components/ui/card";
+import { Text } from "@/components/ui/text";
 import {
   manageAppleSubscription,
   purchaseAppleSubscription,
@@ -73,25 +75,244 @@ function formatReset(iso: string | null | undefined): string | null {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function planSummary(status: MobileBillingStatus): string {
-  if (!status.enabled) return "Billing is off on this host.";
-  if (status.exempt) return "This account has a free pass and is not invoiced.";
+function CurrentPlanOverview({
+  status,
+}: {
+  readonly status: MobileBillingStatus;
+}) {
+  const cap = status.usageCapCents;
+  const usedFraction =
+    cap != null && cap > 0
+      ? Math.min(1, Math.max(0, status.spentCents / cap))
+      : 0;
   const reset = formatReset(status.periodEnd);
-  const resetSentence = reset ? ` Resets ${reset}.` : "";
-  if (status.trial) {
-    const cap =
-      status.usageCapCents != null
-        ? formatSpendCents(status.usageCapCents)
-        : "$20";
-    return `Free plan — ${cap}/mo included allowance (not billed). Upgrade to Pearl Monthly for higher limits.${resetSentence}`;
-  }
-  if (status.paymentProvider === "apple") {
-    return status.hasExtendedUsageBilling
-      ? `Apple subscription ($29.99/mo) with extended usage billing.${resetSentence}`
-      : `Apple subscription is $29.99/mo with $10 included. Buy App Store credit packs when you need more.${resetSentence}`;
-  }
-  return `Subscription is $29.99/mo with $10 included; overage up to your spend cap.${resetSentence}`;
+  const usageDetail = status.exempt
+    ? "Billing exempt"
+    : cap != null
+      ? `${formatSpendCents(status.spentCents)} of ${formatSpendCents(cap)} used`
+      : `${formatSpendCents(status.spentCents)} used this period`;
+
+  return (
+    <View className="gap-1.5">
+      <Text variant="secondary" weight="medium" className="px-1">
+        Your plan
+      </Text>
+      <Card className="gap-4 px-4 py-4">
+        <View className="flex-row items-start justify-between gap-3">
+          <View className="flex-1 gap-0.5">
+            <Text variant="title">{planLabel(status)}</Text>
+            <Text variant="secondary" tone="muted">
+              {status.trial
+                ? "Curated models with automatic routing"
+                : status.exempt
+                  ? "No usage charges"
+                  : "Full model access"}
+            </Text>
+          </View>
+          <View className="rounded-full bg-muted px-2.5 py-1">
+            <Text variant="caption" weight="semibold">
+              Current
+            </Text>
+          </View>
+        </View>
+
+        {!status.exempt ? (
+          <View className="gap-2">
+            <View className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <View
+                className="h-full rounded-full bg-primary"
+                style={{ width: `${usedFraction * 100}%` }}
+              />
+            </View>
+            <View className="flex-row justify-between gap-3">
+              <Text variant="secondary" tone="muted">
+                {usageDetail}
+              </Text>
+              {reset ? (
+                <Text variant="secondary" tone="muted">
+                  Resets {reset}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
+        {status.remainingCents != null && !status.exempt ? (
+          <View className="flex-row items-baseline justify-between border-t border-border pt-3">
+            <Text variant="secondary" tone="muted">
+              Remaining
+            </Text>
+            <Text variant="label" weight="semibold">
+              {formatSpendCents(status.remainingCents)}
+            </Text>
+          </View>
+        ) : null}
+        {status.prepaidCreditCents != null && status.prepaidCreditCents > 0 ? (
+          <View className="flex-row items-baseline justify-between">
+            <Text variant="secondary" tone="muted">
+              Prepaid credits
+            </Text>
+            <Text variant="label" weight="semibold">
+              {formatSpendCents(status.prepaidCreditCents)}
+            </Text>
+          </View>
+        ) : null}
+      </Card>
+    </View>
+  );
 }
+
+function PlanComparison({
+  status,
+}: {
+  readonly status: MobileBillingStatus;
+}) {
+  const subscriptionPrice = formatSpendCents(
+    status.subscriptionPriceCents ?? 2_999,
+  );
+  const freeAllowance = formatSpendCents(status.trialCapCents ?? 500);
+  const paidAllowance = formatSpendCents(status.includedUsageCents ?? 1_000);
+  const freeCurrent = status.trial || status.free === true;
+  const paidCurrent = !freeCurrent && !status.needsCheckout;
+  const rows = [
+    { label: "Monthly price", free: "$0", paid: subscriptionPrice },
+    { label: "Usage included", free: freeAllowance, paid: paidAllowance },
+    { label: "Models", free: "Curated", paid: "Full catalog" },
+    { label: "Model choice", free: "Auto", paid: "Auto + manual" },
+    { label: "Coding", free: "Basic shell", paid: "Cloud sandbox" },
+    { label: "After allowance", free: "Wait for reset", paid: "Keep going" },
+  ] as const;
+
+  return (
+    <View className="gap-1.5">
+      <Text variant="secondary" weight="medium" className="px-1">
+        Compare plans
+      </Text>
+      <Card>
+        <View className="flex-row items-end px-3.5 pt-4 pb-3">
+          <View style={styles.featureColumn}>
+            <Text variant="secondary" tone="muted">
+              Features
+            </Text>
+          </View>
+          <PlanHeading label="Free" current={freeCurrent} />
+          <PlanHeading label="Pearl" current={paidCurrent} emphasized />
+        </View>
+        {rows.map((row) => (
+          <View
+            key={row.label}
+            className="flex-row items-center border-t border-border px-3.5 py-3"
+          >
+            <View style={styles.featureColumn}>
+              <Text variant="secondary">{row.label}</Text>
+            </View>
+            <ComparisonValue value={row.free} />
+            <ComparisonValue value={row.paid} emphasized />
+          </View>
+        ))}
+        <View className="border-t border-border px-3.5 py-3">
+          <Text variant="caption" tone="muted">
+            Pearl Monthly includes higher limits, every available model, and
+            cloud Coding workspaces. Free includes lightweight shell and file
+            tools.
+          </Text>
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+function PlanHeading({
+  label,
+  current,
+  emphasized = false,
+}: {
+  readonly label: string;
+  readonly current: boolean;
+  readonly emphasized?: boolean;
+}) {
+  return (
+    <View style={styles.planColumn} className="items-center gap-1">
+      <Text
+        variant="secondary"
+        weight="semibold"
+        tone={emphasized ? "primary" : "default"}
+      >
+        {label}
+      </Text>
+      <View className={current ? "rounded-full bg-muted px-2 py-0.5" : "h-5"}>
+        {current ? (
+          <Text variant="caption" weight="medium">
+            Current
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function ComparisonValue({
+  value,
+  emphasized = false,
+}: {
+  readonly value: string;
+  readonly emphasized?: boolean;
+}) {
+  return (
+    <View style={styles.planColumn}>
+      <Text
+        variant="caption"
+        weight={emphasized ? "semibold" : "regular"}
+        tone={emphasized ? "default" : "muted"}
+        className="text-center"
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function PrimaryBillingButton({
+  label,
+  onPress,
+  disabled,
+  testID,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly disabled?: boolean;
+  readonly testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      className="min-h-12 items-center justify-center rounded-full bg-primary px-5 active:opacity-80 disabled:opacity-50"
+    >
+      <Text
+        variant="label"
+        weight="semibold"
+        className="text-primary-foreground"
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  featureColumn: {
+    flex: 1.25,
+    paddingRight: 6,
+  },
+  planColumn: {
+    flex: 1,
+  },
+});
 
 /**
  * Profile → Billing. Plan, this period's spend, the usage cap, and the
@@ -297,36 +518,7 @@ export function BillingScreen() {
 
   return (
     <SettingsForm>
-      <SettingsSection
-        title="Plan"
-        footer={
-          <SettingsFormText tone="secondary">{planSummary(status)}</SettingsFormText>
-        }
-      >
-        <SettingsLabeledValue label="Status" value={planLabel(status)} />
-        <SettingsLabeledValue
-          label="Spent"
-          value={formatSpendCents(status.spentCents)}
-        />
-        {!status.exempt && status.usageCapCents != null ? (
-          <SettingsLabeledValue
-            label="Cap"
-            value={formatSpendCents(status.usageCapCents)}
-          />
-        ) : null}
-        {!status.exempt && status.remainingCents != null ? (
-          <SettingsLabeledValue
-            label="Remaining"
-            value={formatSpendCents(status.remainingCents)}
-          />
-        ) : null}
-        {status.prepaidCreditCents != null && status.prepaidCreditCents > 0 ? (
-          <SettingsLabeledValue
-            label="Prepaid credits"
-            value={formatSpendCents(status.prepaidCreditCents)}
-          />
-        ) : null}
-      </SettingsSection>
+      <CurrentPlanOverview status={status} />
 
       {status.bySource.length > 0 ? (
         <SettingsSection title="This period">
@@ -355,23 +547,8 @@ export function BillingScreen() {
         </SettingsSection>
       ) : null}
 
-      {status.trial ? (
-        <SettingsSection
-          title="Plans"
-          footer={
-            <SettingsFormText tone="secondary">
-              Free plan: $20/mo soft cap, not billed. Pearl Monthly: $29.99/mo
-              with $10 included — then prepaid packs (iOS) or a card with a
-              $100 default spend cap.
-            </SettingsFormText>
-          }
-        >
-          <SettingsLabeledValue label="Current" value="Free plan" />
-          <SettingsLabeledValue
-            label="Pearl Monthly"
-            value="$29.99/mo"
-          />
-        </SettingsSection>
+      {!status.exempt && status.enabled ? (
+        <PlanComparison status={status} />
       ) : null}
 
       {showSubscribe ? (
@@ -387,7 +564,7 @@ export function BillingScreen() {
             )
           }
         >
-          <SettingsButton
+          <PrimaryBillingButton
             testID={
               status.trial ? "e2e-billing-upgrade" : "e2e-billing-subscribe"
             }

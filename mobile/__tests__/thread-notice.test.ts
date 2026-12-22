@@ -52,6 +52,23 @@ describe("classifyThreadNotice", () => {
     expect(classifyThreadNotice(base)).toBeNull();
   });
 
+  it("shows Token Pass capacity as an upgrade state instead of resend", () => {
+    const onViewUpgrade = jest.fn();
+    const notice = classifyThreadNotice({
+      ...base,
+      canResend: true,
+      tokenPassCapacityText: "The shared free-model window is resting.",
+      onViewUpgrade,
+    });
+    expect(notice).toMatchObject({
+      kind: "error",
+      title: "Free model capacity is temporarily unavailable.",
+      actionLabel: "View upgrade",
+    });
+    if (notice?.kind === "error") notice.onRetry?.();
+    expect(onViewUpgrade).toHaveBeenCalledTimes(1);
+  });
+
   it("offers an editable review only after checking saved goals", () => {
     const onReview = jest.fn();
     const interrupted = { goals: true, draft: "Review goals", checking: false, onReview };

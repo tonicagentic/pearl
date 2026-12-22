@@ -14,7 +14,6 @@ import * as Haptics from "expo-haptics";
 import {
   CheckIcon,
   MoreVerticalIcon,
-  SparklesIcon,
   TargetIcon,
 } from "@/components/ui/icons";
 import {
@@ -80,7 +79,6 @@ export function GoalsHubBody({
   contentTop,
   goalHref = drawerGoalHref,
   onCreateGoal,
-  onPlanWithPearl,
 }: {
   readonly scrollable?: boolean;
   readonly contentBottom?: number;
@@ -89,7 +87,6 @@ export function GoalsHubBody({
   /** Stack path for a goal. Home tab pushes `/goal/:id`; the drawer list pushes `/goals/:id`. */
   readonly goalHref?: (goalId: string) => string;
   readonly onCreateGoal?: () => void;
-  readonly onPlanWithPearl?: () => void;
 } = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
@@ -349,15 +346,6 @@ export function GoalsHubBody({
           action={
             onCreateGoal
               ? { label: "New goal", onPress: onCreateGoal }
-              : undefined
-          }
-          secondaryAction={
-            onPlanWithPearl
-              ? {
-                  label: "Plan with Pearl",
-                  icon: SparklesIcon,
-                  onPress: onPlanWithPearl,
-                }
               : undefined
           }
         />

@@ -20,12 +20,10 @@ export function HomeOverviewHub({
   page,
   onCreateProject,
   onCreateGoal,
-  onPlanGoalWithPearl,
 }: {
   readonly page: Extract<HomeOverviewPage, "jobs" | "goals">;
   readonly onCreateProject?: () => void;
   readonly onCreateGoal?: () => void;
-  readonly onPlanGoalWithPearl?: () => void;
 }) {
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
@@ -49,7 +47,6 @@ export function HomeOverviewHub({
           contentTop={top}
           goalHref={overviewGoalHref}
           onCreateGoal={onCreateGoal}
-          onPlanWithPearl={onPlanGoalWithPearl}
         />
       )}
       <HubScrollTopFade height={HOME_TAB_BAR_FADE} />

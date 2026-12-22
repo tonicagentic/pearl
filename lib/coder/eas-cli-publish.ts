@@ -1,4 +1,5 @@
 import { readUserConnectorSecret } from "@/lib/connections/credentials-store";
+import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { scrubSecrets } from "@/lib/workbench/approvals";
 import { GitFailure } from "./git-errors.ts";
 import { CODE_REPO_DIR } from "./workspace.ts";
@@ -16,6 +17,7 @@ export async function publishWithEasCli(input: {
   readonly channel: "preview" | "production";
   readonly publicEnv: readonly string[];
 }): Promise<Record<string, unknown>> {
+  await assertCloudSandboxAccess(input.userId);
   const fields = await readUserConnectorSecret(input.userId, "expo-publish");
   const token = fields?.accessToken?.trim();
   if (!token) {

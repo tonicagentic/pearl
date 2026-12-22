@@ -85,6 +85,9 @@ export type ClassifyThreadNoticeInput = {
    * as allowed, so the credit-pack card is not on screen.
    */
   readonly capReachedText?: string | null;
+  /** Shared Token Pass capacity is unavailable; this is not a resend error. */
+  readonly tokenPassCapacityText?: string | null;
+  readonly onViewUpgrade?: () => void;
 };
 
 /**
@@ -165,6 +168,16 @@ export function classifyThreadNotice(
       };
     }
     return { kind: "status", text };
+  }
+
+  if (input.tokenPassCapacityText) {
+    return {
+      kind: "error",
+      title: "Free model capacity is temporarily unavailable.",
+      detail: input.tokenPassCapacityText,
+      actionLabel: input.onViewUpgrade ? "View upgrade" : undefined,
+      onRetry: input.onViewUpgrade,
+    };
   }
 
   if (input.canResend) {

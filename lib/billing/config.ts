@@ -3,8 +3,8 @@
  * mode and PEARL_BILLING is not explicitly "off". Self-hosters who want
  * production persistence without Pearl invoices set PEARL_BILLING=off.
  *
- * Friend trial: every signed-in, non-paying account gets a soft spend cap
- * (default $20/month of operator AI cost). PEARL_TRIAL_ALLOWLIST remains for
+ * Free tier: every signed-in, non-paying account gets a soft spend cap
+ * (default $5/month of operator AI cost). PEARL_TRIAL_ALLOWLIST remains for
  * docs / review accounts and does not confer unlimited usage.
  * Anonymous guests get a short free message allowance before sign-up.
  *
@@ -15,8 +15,10 @@
 
 /** Spend cap when Stripe overage billing is on (Metronome → card). */
 export const DEFAULT_USAGE_CAP_CENTS = 10_000;
-/** Soft monthly allowance for friend-trial (non-paying) accounts. */
-export const DEFAULT_TRIAL_CAP_CENTS = 2000;
+/** Monthly operator-cost allowance for non-paying accounts. */
+export const DEFAULT_FREE_CAP_CENTS = 500;
+/** @deprecated Compatibility alias for older clients and tests. */
+export const DEFAULT_TRIAL_CAP_CENTS = DEFAULT_FREE_CAP_CENTS;
 /** Apple-only included usage before packs or extended Stripe billing. */
 export const INCLUDED_USAGE_CENTS = 1000;
 /** Hosted subscription list price (Stripe + App Store). */
@@ -246,16 +248,18 @@ export function isEmailOnTrialAllowlist(email: string): boolean {
   return getTrialAllowlist().includes(normalized);
 }
 
-/** Soft spend cap for trial users (operator cost). Default $20. */
+/** Operator-cost cap for free users. Default $5. */
 export function getTrialCapCents(): number {
-  const raw = process.env.PEARL_TRIAL_CAP_CENTS?.trim();
+  const raw =
+    process.env.PEARL_FREE_CAP_CENTS?.trim() ||
+    process.env.PEARL_TRIAL_CAP_CENTS?.trim();
   if (raw) {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) {
       return Math.floor(parsed);
     }
   }
-  return DEFAULT_TRIAL_CAP_CENTS;
+  return DEFAULT_FREE_CAP_CENTS;
 }
 
 export function blockMessage(reason: BillingBlockReason): string {
@@ -267,7 +271,7 @@ export function blockMessage(reason: BillingBlockReason): string {
     case "cap_reached":
       return "You reached your usage spend cap for this period. Buy an App Store credit pack in Profile → Billing, or wait until the period resets.";
     case "trial_cap_reached":
-      return "You used the included $20 of friend-trial usage for this month. Subscribe to Pearl ($29.99/mo) for more, or wait until next month.";
+      return "You used this month’s $5 fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.";
     case "guest_limit_reached":
       return "Sign up to continue chatting. Your conversation will stay with your account.";
     case "billing_misconfigured":

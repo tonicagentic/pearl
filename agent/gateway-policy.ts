@@ -24,3 +24,17 @@ export const GATEWAY_ZDR_PROVIDER_OPTIONS = {
   zeroDataRetention: true,
   disallowPromptTraining: true,
 } as const;
+
+/**
+ * Free-account language calls must consume Token Pass or fail closed.
+ *
+ * A standard OIDC credential normally falls back to metered AI Gateway
+ * credits when Token Pass is unavailable. Restricting the provider to
+ * `token-pass` prevents that fallback. Token Pass is ZDR/no-training, but it
+ * does not advertise an inference region, so the normal US zone pin cannot be
+ * combined with this policy.
+ */
+export const TOKEN_PASS_GATEWAY_OPTIONS = {
+  ...GATEWAY_ZDR_PROVIDER_OPTIONS,
+  only: ["token-pass"],
+} as const;

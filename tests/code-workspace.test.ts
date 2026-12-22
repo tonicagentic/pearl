@@ -18,6 +18,7 @@ const stub = `data:text/javascript,${encodeURIComponent(`
   export const ensureProjectDrive = async scope => { state.drive = scope; return "drive1"; };
   export const getSandboxSettings = async () => ({ coderVcpus: 8, coderTimeoutMinutes: 30 });
   export const getCoderSettings = async () => ({ pushApproval: state.approval });
+  export const assertCloudSandboxAccess = async id => { state.cloudSandboxUserId = id; };
   export const getGithubUserToken = async id => { state.tokens.push(id); return "fixture-secret"; };
   export const noteSandboxOpened = entry => state.open.push(entry);
   export const noteSandboxStopped = async entry => state.closed.push(entry.sandboxId);
@@ -40,6 +41,7 @@ const stub = `data:text/javascript,${encodeURIComponent(`
 const mocked = new Set([
   "@/lib/builtin-specialists/prefs", "@/lib/db/queries", "@/lib/db/projects", "@/lib/db/client",
   "@/lib/project-drive", "@/lib/billing/sandbox-meter", "@/lib/sandbox/store",
+  "@/lib/billing/cloud-sandbox",
   "@/lib/connections/tokens", "@/lib/coder/settings-store", "@vercel/sandbox",
 ]);
 const hooks = registerHooks({
@@ -159,6 +161,7 @@ test("lazy checkout, scoped read policy, settings, Drive and metering survive re
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-15T12:00:00Z") });
   state.prepared = false;
   await Promise.all([getCodeWorkspace(ctx, repo), getCodeWorkspace(ctx, repo)]);
+  assert.equal(state.cloudSandboxUserId, "owner");
   const options = state.options[0];
   assert.equal(options.persistent && options.resume, true);
   assert.equal(options.timeout, 1_800_000);

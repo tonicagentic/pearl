@@ -2,6 +2,7 @@ import { installCodeTooling } from "eve/extensions/code/sandbox";
 import { defineSandbox } from "eve/sandbox";
 import { VercelSandbox } from "eve/sandbox/vercel";
 
+import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { CODER_BASELINE_NETWORK_POLICY } from "@/lib/coder/network-policy";
 import {
   ensureProjectDrive,
@@ -41,6 +42,10 @@ export const environment = VercelSandbox.environment({
 
 export default defineSandbox(async ({ session }) => {
   const principalId = session.auth.current?.principalId;
+  if (!principalId) {
+    throw new Error("Sign in and upgrade to Pearl Monthly to use Coding.");
+  }
+  await assertCloudSandboxAccess(principalId);
   const { coderTimeoutMs, DEFAULT_SANDBOX_SETTINGS } = await import(
     "@/lib/sandbox/settings"
   );

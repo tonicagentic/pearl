@@ -1,6 +1,6 @@
 import { traceLiveStage } from "@/src/stream-trace";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useIsFocused, usePathname } from "expo-router";
+import { useIsFocused, usePathname, useRouter } from "expo-router";
 import { Alert, AppState, Platform } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
@@ -13,6 +13,7 @@ import { fetchBillingStatus } from "@/src/billing-client";
 import { fetchAllGoals } from "@/src/goals-client";
 import { inactiveWriter, reviewDraft } from "@/src/chat/session-recovery";
 import { usageCapReachedText } from "@/src/daily-usage";
+import { tokenPassCapacityMessage } from "@/lib/billing/token-pass";
 import { type ProjectEntryFrom } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
 import {
@@ -66,6 +67,7 @@ export function ChatScreen({
   returnEntryFrom?: ProjectEntryFrom;
 } = {}) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const billingQuery = useQuery({
     queryKey: queryKeys.billingStatus,
     queryFn: fetchBillingStatus,
@@ -418,6 +420,10 @@ export function ChatScreen({
     sendError: sendError?.store === store ? sendError.message : null,
     persistenceError,
   });
+  const tokenPassCapacityText =
+    tokenPassCapacityMessage(storeError) ??
+    tokenPassCapacityMessage(sendError?.store === store ? sendError.message : null) ??
+    tokenPassCapacityMessage(connectionError);
   const baseNotice = classifyThreadNotice({
     offline,
     sendBlocked: Boolean(gate.block),
@@ -437,6 +443,10 @@ export function ChatScreen({
         messages.at(-1)?.role === "user"),
     cancellation: cancellationNotice(events),
     capReachedText: usageCapReachedText(billingQuery.data),
+    tokenPassCapacityText,
+    onViewUpgrade: tokenPassCapacityText
+      ? () => router.push("/settings/billing")
+      : undefined,
     pendingMessage,
     hasLocalSend: Boolean(localSend),
     hasLoadedHistory,

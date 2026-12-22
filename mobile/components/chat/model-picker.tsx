@@ -11,11 +11,12 @@ import {
   type BottomSheetModal as BottomSheetModalRef,
 } from "@expo/ui/community/bottom-sheet";
 import { CheckIcon, ChevronDownIcon, CpuIcon } from "@/components/ui/icons";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Path } from "react-native-svg";
 import * as Haptics from "expo-haptics";
+import { router } from "expo-router";
 
 import {
   pinComposerIfKeyboardVisible,
@@ -44,6 +45,7 @@ import {
   type ThinkingLevel,
 } from "@/src/model-selection";
 import { usePearlForeground } from "@/src/navigation-theme";
+import { getBillingTier, subscribeBillingTier } from "@/src/billing-client";
 
 const SHEET_SNAP_POINTS = ["60%"] as const;
 
@@ -91,14 +93,25 @@ export function ComposerModelPicker({
   const restoreKeyboard = useRef(false);
   const insets = useSafeAreaInsets();
   const chrome = useComposerChrome();
+  const billingTier = useSyncExternalStore(
+    subscribeBillingTier,
+    getBillingTier,
+    getBillingTier,
+  );
+  const freeTier = billingTier === "free";
   const selectedKey = useSyncExternalStore(
     subscribeModelSelection,
     getModelSelection,
     getModelSelection,
   );
-  const selectedModel =
-    COMPOSER_MODELS.find((model) => model.key === selectedKey) ??
+  const selectedModelBase =
+    COMPOSER_MODELS.find((model) =>
+      model.key === (freeTier ? "auto" : selectedKey),
+    ) ??
     COMPOSER_MODELS[0];
+  const selectedModel = freeTier
+    ? { ...selectedModelBase, label: "Free" }
+    : selectedModelBase;
   const isPinned = selectedModel.key !== DEFAULT_MODEL_KEY;
   const thinkingLevel = useSyncExternalStore(
     subscribeThinkingLevel,
@@ -109,7 +122,24 @@ export function ComposerModelPicker({
     ? THINKING_LEVELS.find((level) => level.key === thinkingLevel)?.label
     : undefined;
 
-  const orderedModels = useMemo(() => orderModelsByFamily(COMPOSER_MODELS), []);
+  const orderedModels = useMemo(
+    () =>
+      orderModelsByFamily(
+        freeTier
+          ? COMPOSER_MODELS
+              .filter((model) => model.key === "auto")
+              .map((model) => ({
+                ...model,
+                label: "Free",
+              }))
+          : COMPOSER_MODELS,
+      ),
+    [freeTier],
+  );
+
+  useEffect(() => {
+    if (freeTier && selectedKey !== "auto") void setModelSelection("auto");
+  }, [freeTier, selectedKey]);
 
   const openMenu = useCallback(() => {
     if (disabled) return;
@@ -213,16 +243,27 @@ export function ComposerModelPicker({
       >
         <View className="flex-row items-center justify-center px-5 pt-1 pb-3">
           <Text variant="label" weight="medium" className="text-[16px]">
-            {mode ? "Model & work mode" : "Models"}
+            {freeTier ? "Free plan" : mode ? "Model & work mode" : "Models"}
           </Text>
         </View>
 
-        <ScrollView
-          nestedScrollEnabled
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 8 }}
-          keyboardShouldPersistTaps="handled"
-        >
+        {freeTier ? (
+          <FreePlanUpgrade
+            bottomInset={insets.bottom}
+            onDismiss={closeMenu}
+            onUpgrade={() => {
+              closeMenu();
+              router.push("/settings/billing");
+            }}
+          />
+        ) : (
+          <>
+            <ScrollView
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 8 }}
+              keyboardShouldPersistTaps="handled"
+            >
           {mode ? (
             <View className="mb-2">
               <Text
@@ -312,24 +353,102 @@ export function ComposerModelPicker({
               />
             ))}
           </View>
-        </ScrollView>
-        <View
-          className="px-5 pt-2"
-          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Done"
-            className="bg-foreground h-[50px] items-center justify-center rounded-full active:opacity-85"
-            onPress={closeMenu}
-          >
-            <Text weight="semibold" className="text-background text-[16px]">
-              Done
-            </Text>
-          </Pressable>
-        </View>
+            </ScrollView>
+            <View
+              className="px-5 pt-2"
+              style={{ paddingBottom: Math.max(insets.bottom, 12) }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+                className="bg-foreground h-[50px] items-center justify-center rounded-full active:opacity-85"
+                onPress={closeMenu}
+              >
+                <Text weight="semibold" className="text-background text-[16px]">
+                  Done
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        )}
       </BottomSheetModal>
     </>
+  );
+}
+
+function FreePlanUpgrade({
+  bottomInset,
+  onDismiss,
+  onUpgrade,
+}: {
+  readonly bottomInset: number;
+  readonly onDismiss: () => void;
+  readonly onUpgrade: () => void;
+}) {
+  return (
+    <View
+      className="flex-1 px-5 pt-2"
+      style={{ paddingBottom: Math.max(bottomInset, 12) }}
+    >
+      <View className="flex-1 justify-center gap-5">
+        <View className="items-center gap-2 px-4">
+          <View className="bg-primary/15 rounded-full px-3 py-1">
+            <Text variant="caption" weight="semibold" tone="primary">
+              PEARL MONTHLY
+            </Text>
+          </View>
+          <Text variant="title" weight="semibold" className="text-center">
+            Unlock the full Pearl experience
+          </Text>
+          <Text variant="body" tone="muted" className="text-center">
+            Free keeps things simple. Upgrade when you want more control,
+            capability, and room to work.
+          </Text>
+        </View>
+
+        <View className="bg-muted/50 gap-3 rounded-[18px] px-4 py-4">
+          {[
+            "Every available model",
+            "Thinking levels and specialized work modes",
+            "Cloud Coding and higher usage limits",
+          ].map((benefit) => (
+            <View key={benefit} className="flex-row items-center gap-3">
+              <View className="bg-primary size-5 items-center justify-center rounded-full">
+                <Text variant="caption" weight="semibold" className="text-primary-foreground">
+                  ✓
+                </Text>
+              </View>
+              <Text variant="body" className="flex-1">
+                {benefit}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      <View className="gap-1 pt-3">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Upgrade to Pearl Monthly"
+          className="bg-primary h-[50px] items-center justify-center rounded-full active:opacity-85"
+          onPress={onUpgrade}
+        >
+          <Text variant="label" weight="semibold" className="text-primary-foreground">
+            Upgrade to Pearl Monthly
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Keep using Free"
+          className="h-11 items-center justify-center active:opacity-60"
+          onPress={onDismiss}
+        >
+          <Text variant="secondary" weight="medium" tone="muted">
+            Keep using Free
+          </Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -344,7 +463,9 @@ function ModelOption({
 }) {
   const isAuto = model.key === "auto";
   const caption = isAuto
-    ? "Best for everyday requests"
+    ? model.label.includes("Free")
+      ? "Included with your free account"
+      : "Best for everyday requests"
     : [model.company === "Pearl" ? null : model.company,
        model.openWeight ? "Open" : null]
         .filter(Boolean)

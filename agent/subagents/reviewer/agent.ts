@@ -1,10 +1,17 @@
 import { defineAgent } from "eve";
+import { defineDynamic } from "eve/models";
 
+import { getBillingAccess } from "@/lib/billing/accounts";
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_REASONING,
   WORKFLOW_BATCHING,
 } from "../../agent.ts";
+import {
+  PEARL_FREE_MODELS,
+  shouldForceFreeTierAuto,
+  tokenPassSelection,
+} from "../../model-router.ts";
 
 /**
  * Fresh-context reviewer subagent.
@@ -39,9 +46,26 @@ export default defineAgent({
     "is finished and about to go to the writer, delegate here. The caller passes the surface " +
     "and the draft in the message; the reviewer loads the editorial-review skill and the " +
     "matching rubric itself and returns a structured verdict.",
-  // Our OSS default (agent.ts DEFAULT_MODEL): the ZDR/US gateway routing policy in
-  // agent/agent.ts applies to subagents too, and compliance for other providers is an
-  // explicit decision, not a port default.
-  model: process.env.AGENT_MODEL_OVERRIDE?.trim() || DEFAULT_MODEL,
+  model: defineDynamic(async (ctx) => {
+    const principalId =
+      ctx.session.auth.current?.principalId ??
+      ctx.session.auth.initiator?.principalId ??
+      null;
+    const freeTier = principalId
+      ? await ctx.memo(
+          ["free-tier-reviewer-route", ctx.turn?.id ?? ctx.session.id],
+          async () =>
+            shouldForceFreeTierAuto(await getBillingAccess(principalId)),
+        )
+      : false;
+    if (freeTier) {
+      return tokenPassSelection(
+        PEARL_FREE_MODELS.reasoning,
+        "high",
+        ["agent:reviewer", "tier:free"],
+      );
+    }
+    return process.env.AGENT_MODEL_OVERRIDE?.trim() || DEFAULT_MODEL;
+  }),
   reasoning: DEFAULT_MODEL_REASONING,
 });

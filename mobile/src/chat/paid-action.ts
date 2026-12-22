@@ -32,8 +32,8 @@ export type PaidActionGate = {
 /** Inline cards can also render outside a live chat (e.g. a static preview). */
 export const ChatActionContext = createContext<PaidActionGate | null>(null);
 
-const billingCode = /^(?:unpaid|payment_failed|payment_required|(?:trial_)?cap_reached|guest_limit_reached|billing_(?:misconfigured|required))$/i;
-const billingMessage = /(?:http|status)(?: error)?[ :]+402\b|billing (?:required|check failed|is not configured)|subscribe to pearl to keep chatting|last payment failed|usage spend cap|friend-trial usage|sign up to continue chatting/i;
+const billingCode = /^(?:unpaid|payment_failed|payment_required|cloud_sandbox_plan_required|(?:trial_)?cap_reached|guest_limit_reached|billing_(?:misconfigured|required))$/i;
+const billingMessage = /(?:http|status)(?: error)?[ :]+402\b|billing (?:required|check failed|is not configured)|(?:coding with cloud sandboxes|cloud sandbox usage) (?:requires|is paused)|subscribe to pearl to keep chatting|last payment failed|usage spend cap|friend-trial usage|(?:free usage|fair-use) allowance|sign up to continue chatting/i;
 
 /** HTTP denials have a status/reason; eve can surface the hook's message alone. */
 export function isBillingDenial(error: unknown): boolean {

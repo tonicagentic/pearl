@@ -4,6 +4,9 @@ export type MobileBillingStatus = {
   readonly enabled: boolean;
   readonly allowed: boolean;
   readonly exempt: boolean;
+  readonly tier?: "disabled" | "exempt" | "guest" | "free" | "paid";
+  readonly free?: boolean;
+  readonly modelAccess?: "token-pass" | "full";
   readonly trial: boolean;
   readonly guest?: boolean;
   readonly needsCheckout: boolean;
@@ -34,6 +37,26 @@ export type MobileBillingStatus = {
   }[];
 };
 
+type MobileBillingTier = MobileBillingStatus["tier"] | null;
+let currentBillingTier: MobileBillingTier = null;
+const billingTierListeners = new Set<() => void>();
+
+export function getBillingTier(): MobileBillingTier {
+  return currentBillingTier;
+}
+
+export function subscribeBillingTier(listener: () => void): () => void {
+  billingTierListeners.add(listener);
+  return () => billingTierListeners.delete(listener);
+}
+
+function publishBillingTier(status: MobileBillingStatus): void {
+  const next = status.tier ?? (status.free || status.trial ? "free" : null);
+  if (next === currentBillingTier) return;
+  currentBillingTier = next;
+  for (const listener of billingTierListeners) listener();
+}
+
 function authHeaders(): HeadersInit {
   const token = getAuthCookie();
   return {
@@ -49,7 +72,9 @@ export async function fetchBillingStatus(): Promise<MobileBillingStatus | null> 
   if (!response.ok) {
     return null;
   }
-  return (await response.json()) as MobileBillingStatus;
+  const status = (await response.json()) as MobileBillingStatus;
+  publishBillingTier(status);
+  return status;
 }
 
 export async function startBillingCheckout(): Promise<string> {

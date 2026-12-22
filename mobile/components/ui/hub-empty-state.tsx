@@ -57,7 +57,10 @@ export function HubEmptyState({
   className,
 }: HubEmptyStateProps) {
   return (
-    <View className={cn("items-center px-5 py-8", className)}>
+    <View
+      className={cn("items-center justify-center px-5 pt-4 pb-24", className)}
+      style={{ flexGrow: 1 }}
+    >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" className="mb-4 items-center justify-center">{graphic}</View>
 
       <Text accessibilityRole="header" variant="title" weight="semibold" className="text-center">
@@ -79,6 +82,7 @@ export function HubEmptyState({
               label={action.label}
               loading={action.loading}
               onPress={action.onPress}
+              variant="quiet"
               className="w-full"
             />
           ) : null}

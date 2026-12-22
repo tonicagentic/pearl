@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Sandbox } from "@vercel/sandbox";
 
 import { getEffectiveAppUrl } from "@/lib/auth-url";
+import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { noteSandboxOpened } from "@/lib/billing/sandbox-meter";
 import {
   browserTimeoutMs,
@@ -212,6 +213,9 @@ export async function ensureBrowserSession(
   chatId: string,
   deps: EnsureBrowserSessionDeps & { readonly userId?: string | null } = {},
 ): Promise<BrowserSessionHandle> {
+  if (deps.userId) {
+    await assertCloudSandboxAccess(deps.userId);
+  }
   const getRow = deps.getChatBrowserSession ?? getChatBrowserSession;
   const setRow = deps.setChatBrowserSession ?? setChatBrowserSession;
   const createSandbox = deps.createSandbox ?? defaultCreateSandbox;

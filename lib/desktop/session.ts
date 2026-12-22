@@ -1,5 +1,6 @@
 import { Sandbox } from "@vercel/sandbox";
 
+import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { noteSandboxOpened } from "@/lib/billing/sandbox-meter";
 import { BROWSER_SUBNET_DENY } from "@/lib/browser/session";
 import {
@@ -147,6 +148,9 @@ export async function ensureDesktopSession(
   chatId: string,
   deps: EnsureDesktopSessionDeps & { readonly userId?: string | null } = {},
 ): Promise<DesktopSessionHandle> {
+  if (deps.userId) {
+    await assertCloudSandboxAccess(deps.userId);
+  }
   const getRow = deps.getChatDesktopSession ?? getChatDesktopSession;
   const setRow = deps.setChatDesktopSession ?? setChatDesktopSession;
   const getOrCreate = deps.getOrCreateSandbox ?? defaultGetOrCreateSandbox;

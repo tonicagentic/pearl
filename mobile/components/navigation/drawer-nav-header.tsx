@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { Image } from "expo-image";
 import { SearchIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,7 +11,6 @@ import {
   DRAWER_ROW_PAD_X,
 } from "@/components/navigation/drawer-rows";
 import { HEADER_CONTROL_SIZE } from "@/components/navigation/screen-chrome";
-import { PearlIcon } from "@/components/pearl-icon";
 import { Icon } from "@/components/ui/icon";
 import {
   usePearlDrawerBackground,
@@ -71,13 +71,20 @@ export function DrawerNavHeader() {
           <View
             accessible
             accessibilityLabel="Pearl"
-            className="items-center justify-center"
+            className="justify-center"
             style={{
-              width: HEADER_CONTROL_SIZE,
               height: HEADER_CONTROL_SIZE,
             }}
           >
-            <PearlIcon size={26} color={foregroundColor} />
+            <Image
+              source={require("../../assets/pearl-wordmark.png")}
+              contentFit="contain"
+              style={{
+                width: 108,
+                height: 26,
+                tintColor: foregroundColor,
+              }}
+            />
           </View>
 
           <DrawerGlassButton

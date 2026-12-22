@@ -1,4 +1,5 @@
 import { isPendingSubmission, isTransportError } from "../../../lib/chat/session-reconnect";
+import { tokenPassCapacityMessage } from "../../../lib/billing/token-pass";
 import { errorSummary } from "../agent-debug-log";
 
 /**
@@ -11,6 +12,11 @@ export function formatEveClientError(input: {
   readonly sendError?: string | null;
   readonly persistenceError?: string | null;
 }): string | null {
+  const capacity =
+    tokenPassCapacityMessage(input.storeError) ??
+    tokenPassCapacityMessage(input.sendError) ??
+    tokenPassCapacityMessage(input.connectionError);
+  if (capacity) return capacity;
   if (input.sendError && !isTransportError(input.sendError)) return input.sendError;
   if (input.connectionError && !isTransportError(input.connectionError)) return input.connectionError;
   if (!isTransportError(input.storeError) && !isPendingSubmission(input.storeError) &&

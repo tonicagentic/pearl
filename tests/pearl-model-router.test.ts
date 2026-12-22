@@ -15,15 +15,19 @@ import {
   PEARL_AUTO_MODEL_IDS,
   PEARL_AUTO_OPTION_DESCRIPTIONS,
   PEARL_CONVERSATION_MODEL,
+  PEARL_FREE_MODEL_IDS,
+  PEARL_FREE_MODELS,
   PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
   PEARL_QUICK_REASONING,
   PEARL_REASONING_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
   PEARL_ROUTINE_MODEL,
+  freeTierSelectionForMessages,
   latestUserText,
   pearlRouteForStep,
   resolvePinnedModelForStep,
+  shouldForceFreeTierAuto,
   usesCoderRouter,
 } from "../agent/model-router.ts";
 import { compactionConfig } from "../agent/agent.ts";
@@ -40,12 +44,71 @@ import {
   THINKING_LEVEL_MARKER,
   readClientModelSelection,
 } from "../agent/model-selection.ts";
+
 import {
   QUICK_ANALYSIS_ACTIVE_TOOLS,
   QUICK_TOOLS_ACTIVE_TOOLS,
   QUICK_VOICE_ACTIVE_TOOLS,
   resolveQuickStepPolicy,
 } from "../lib/chat/stream-repeat-guard.ts";
+
+it("forces free accounts onto server-side Auto routing", () => {
+  assert.equal(
+    shouldForceFreeTierAuto({ enabled: true, free: true, exempt: false }),
+    true,
+  );
+  assert.equal(
+    shouldForceFreeTierAuto({ enabled: true, free: false, exempt: false }),
+    false,
+  );
+  assert.equal(
+    shouldForceFreeTierAuto({ enabled: true, free: true, exempt: true }),
+    false,
+  );
+});
+
+describe("Token Pass free-tier routing", () => {
+  function freeRoute(content: string) {
+    return freeTierSelectionForMessages([{ role: "user", content }]);
+  }
+
+  function gatewayOf(content: string) {
+    return freeRoute(content).modelOptions?.providerOptions?.gateway as {
+      only?: readonly string[];
+      zeroDataRetention?: boolean;
+      disallowPromptTraining?: boolean;
+      inferenceRegion?: unknown;
+      models?: unknown;
+    };
+  }
+
+  it("uses only featured models and fails closed to Token Pass", () => {
+    for (const content of [
+      "Hello Pearl",
+      "Analyze this contract",
+      "Draft a careful strategy memo",
+    ]) {
+      assert.ok(PEARL_FREE_MODEL_IDS.includes(freeRoute(content).model));
+      assert.deepEqual(gatewayOf(content).only, ["token-pass"]);
+      assert.equal(gatewayOf(content).zeroDataRetention, true);
+      assert.equal(gatewayOf(content).disallowPromptTraining, true);
+      assert.equal(gatewayOf(content).inferenceRegion, undefined);
+      assert.equal(gatewayOf(content).models, undefined);
+    }
+  });
+
+  it("routes routine, document/code, and harder reasoning without a paid decider", () => {
+    assert.equal(freeRoute("Hello Pearl").model, PEARL_FREE_MODELS.routine);
+    assert.equal(
+      freeRoute("Debug this TypeScript test failure").model,
+      PEARL_FREE_MODELS.document,
+    );
+    assert.equal(
+      freeRoute("Draft a careful strategy for this decision").model,
+      PEARL_FREE_MODELS.reasoning,
+    );
+  });
+});
 
 function markerMessage(key: string) {
   return {

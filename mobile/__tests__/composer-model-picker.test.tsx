@@ -8,13 +8,20 @@ import {
   getModelSelection,
   setModelSelection,
 } from "@/src/model-selection";
+import { router } from "expo-router";
 
 const mockPresent = jest.fn();
 const mockDismiss = jest.fn();
 const mockSelect = jest.fn(async () => {});
+let mockBillingTier: "free" | "paid" | null = null;
 jest.mock("@/src/chat/context-hooks", () => ({
   useActiveChat: () => ({ activeWorkMode: "auto", setActiveWorkMode: mockSelect }),
 }));
+jest.mock("@/src/billing-client", () => ({
+  getBillingTier: () => mockBillingTier,
+  subscribeBillingTier: () => () => {},
+}));
+jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 
 jest.mock("@expo/ui/community/bottom-sheet", () => {
   const actualReact = jest.requireActual<typeof import("react")>("react");
@@ -77,8 +84,10 @@ jest.mock("@/src/keyboard-controller", () => ({
 }));
 
 beforeEach(async () => {
+  mockBillingTier = null;
   mockPresent.mockClear();
   mockDismiss.mockClear();
+  (router.push as jest.Mock).mockClear();
   await setModelSelection(DEFAULT_MODEL_KEY);
 });
 
@@ -133,5 +142,26 @@ describe("ComposerModelPicker", () => {
     expect(
       screen.getByRole("button", { name: "Model: GPT 6.2 Sol" }),
     ).toBeTruthy();
+  });
+
+  it("shows Free and an upgrade action for a free account", async () => {
+    mockBillingTier = "free";
+    await render(<ComposerModelPicker />);
+
+    expect(
+      screen.getByRole("button", { name: "Model: Free" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Unlock the full Pearl experience")).toBeTruthy();
+    expect(screen.getByText("Every available model")).toBeTruthy();
+    expect(screen.queryByText("Thinking level")).toBeNull();
+    expect(screen.queryByText("Work mode")).toBeNull();
+    expect(screen.queryByText("GPT 6.2 Sol")).toBeNull();
+    expect(screen.queryByText("Claude Sonnet 5.5")).toBeNull();
+    expect(getModelSelection()).toBe("auto");
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Upgrade to Pearl Monthly" }),
+    );
+    expect(router.push).toHaveBeenCalledWith("/settings/billing");
   });
 });

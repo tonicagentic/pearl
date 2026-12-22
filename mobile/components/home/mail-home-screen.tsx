@@ -333,7 +333,6 @@ export function MailHomeScreen() {
                   page={onJobsTab ? "jobs" : "goals"}
                   onCreateProject={openCreateProject}
                   onCreateGoal={openCreateGoal}
-                  onPlanGoalWithPearl={planGoalWithPearl}
                 />
               </Animated.View>
             ) : onMoreTab ? (
