@@ -57,4 +57,28 @@ describe("redirectSystemPath", () => {
       }),
     ).toBe("pearl:///settings/plugins/vercel");
   });
+
+  it("normalizes universal and custom-scheme email verification links", () => {
+    expect(
+      redirectSystemPath({
+        path: "https://pearl.diy/verify-email?token=one-time-token",
+        initial: true,
+      }),
+    ).toBe("/verify-email?token=one-time-token");
+    expect(
+      redirectSystemPath({
+        path: "pearl://verify-email?token=one-time-token",
+        initial: true,
+      }),
+    ).toBe("/verify-email?token=one-time-token");
+  });
+
+  it("routes malformed verification links to explicit recovery", () => {
+    expect(
+      redirectSystemPath({
+        path: "https://pearl.diy/verify-email",
+        initial: true,
+      }),
+    ).toBe("/verify-email");
+  });
 });

@@ -1,0 +1,12 @@
+# Dismiss activation onboarding when a fresh account reaches it.
+appId: com.tonicagentic.pearl
+---
+- runFlow:
+    when:
+      visible: "What matters most right now?"
+    commands:
+      - tapOn: "Plan and organize"
+      - tapOn: "Continue"
+      - tapOn: "Skip"
+      - tapOn:
+          id: "e2e-onboarding-continue-free"

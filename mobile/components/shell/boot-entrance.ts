@@ -27,6 +27,15 @@ export function markBootStarted(now: number = Date.now()): void {
   bootStartedAt = now;
 }
 
+/**
+ * Re-arm the same coordinated entrance for the one-time onboarding → home
+ * handoff. Existing mounted onboarding views cannot replay it; newly mounted
+ * home greeting, deck, composer, and tab bar share the boot choreography.
+ */
+export function markActivationHandoff(now: number = Date.now()): void {
+  bootStartedAt = now;
+}
+
 export function isBootEntranceActive(now: number = Date.now()): boolean {
   if (bootStartedAt == null) return false;
   const elapsed = now - bootStartedAt;

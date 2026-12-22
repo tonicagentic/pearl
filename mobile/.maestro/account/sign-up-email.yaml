@@ -11,5 +11,23 @@ tags:
     env:
       EMAIL: ${E2E_SIGNUP_EMAIL}
       PASSWORD: ${E2E_SIGNUP_PASSWORD}
-- runFlow: ../subflows/dismiss-walkthrough.yaml
+- assertVisible: Check your email
+- tapOn: Demo confirmation code
+- inputText: "424242"
+- tapOn: Confirm email
+- assertVisible: What should Pearl call you?
+- tapOn: Your name
+- eraseText
+- inputText: Alex
+- tapOn: Continue
+- assertVisible: Nice to meet you, Alex
+- tapOn: Continue
+- assertVisible: What matters most right now?
+- tapOn: Plan and organize
+- tapOn: Continue
+- assertVisible: Bring anything into focus
+- tapOn: Skip
+- assertVisible: Get the best of Pearl
+- tapOn:
+    id: e2e-onboarding-continue-free
 - assertVisible: 'Open menu|Today|Message'

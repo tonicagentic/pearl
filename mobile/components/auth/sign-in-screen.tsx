@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type TextInputInstance,
@@ -20,6 +22,7 @@ import { useCSSVariable } from "uniwind";
 import Animated, {
   Easing,
   interpolate,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -30,10 +33,20 @@ import { WelcomeHero } from "@/components/auth/welcome-hero";
 import { useBootHandoffStarted } from "@/components/shell/boot-fade-overlay";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { Text, TEXT_METRICS } from "@/components/ui/text";
+import { MailIcon } from "@/components/ui/icons";
+import { LiquidGlassShell } from "@/components/ui/liquid-glass";
+import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useAuth, type AuthCtaFrame } from "@/src/auth";
 import {
+  passwordValidationMessage,
+  validatePassword,
+} from "@/lib/auth/password-policy";
+import { KeyboardStickyView } from "@/src/keyboard-controller";
+import {
+  usePearlCardBackground,
+  usePearlHairlineBorder,
+  usePearlMutedBackground,
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
 import { openWebUrlExternally } from "@/src/open-web-url";
@@ -47,10 +60,16 @@ const TERMS_URL = "https://pearl.diy/terms";
 const GATE_BACKGROUND = "#000000";
 const GATE_FOREGROUND = "#FFFFFF";
 const GATE_CONTROL_BACKGROUND = "#212020";
+const AUTH_SCENE_MS = 360;
+const AUTH_MARK_SIZE = 184;
+const AUTH_MARK_COMPACT_SIZE = 52;
+const AUTH_SCENE_EASING = Easing.bezier(0.2, 0.82, 0.2, 1);
+const DEMO_EMAIL_CODE_ENABLED =
+  __DEV__ || process.env.EXPO_PUBLIC_E2E === "1";
 
 type GatePhase = "gate" | "email";
 type AuthFlow = "sign-up" | "sign-in" | "forgot";
-type AuthStep = "email" | "password";
+type AuthStep = "email" | "password" | "verification";
 
 /**
  * `full` — local phase swap (signup sheet).
@@ -58,10 +77,6 @@ type AuthStep = "email" | "password";
  * `email` — stack route `/sign-in/email` for deep links.
  */
 export type SignInVariant = "full" | "gate" | "email";
-
-const INPUT_FONT = 28;
-const INPUT_LINE = 34;
-const LARGE_INPUT_HEIGHT = TEXT_METRICS.display.lineHeight + 16;
 
 /**
  * Signed-out gate: clean themed branding + continue methods, then email.
@@ -91,6 +106,9 @@ export function SignInScreen({
     signInWithApple,
     requestPasswordReset,
     checkEmailExists,
+    resendVerificationEmail,
+    verifyEmailCode,
+    clearPendingVerification,
     signInState,
     signInError,
   } = useAuth();
@@ -98,6 +116,7 @@ export function SignInScreen({
   const [appleAvailable, setAppleAvailable] = useState(false);
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const bootHandoffStarted = useBootHandoffStarted();
   const reduceMotion = useReducedMotion();
   const gateReveal = useSharedValue(bootHandoffStarted ? 1 : 0);
@@ -105,6 +124,9 @@ export function SignInScreen({
   const isStackEmail = variant === "email";
 
   const backgroundColor = usePearlScreenBackground();
+  const cardColor = usePearlCardBackground();
+  const mutedBackground = usePearlMutedBackground();
+  const hairlineColor = usePearlHairlineBorder();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
@@ -120,6 +142,11 @@ export function SignInScreen({
   const [localError, setLocalError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
+  const [sceneTransitioning, setSceneTransitioning] = useState(false);
+  const [resendWait, setResendWait] = useState(0);
+  const [verificationCode, setVerificationCode] = useState("");
+  const sceneProgress = useSharedValue(isStackEmail ? 1 : 0);
+  const stepProgress = useSharedValue(1);
   const ctaFrameRef = useRef<AuthCtaFrame | null>(null);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -129,6 +156,7 @@ export function SignInScreen({
   const error = localError ?? signInError;
   const trimmedEmail = email.trim();
   const emailOk = trimmedEmail.includes("@") && trimmedEmail.includes(".");
+  const passwordPolicy = validatePassword(password, confirmPassword);
   // Phase owns gate↔email for `gate` / `full`. Stack `email` is always email.
   const showingGate = !isStackEmail && phase === "gate";
   const showingEmail = isStackEmail || phase === "email";
@@ -139,13 +167,30 @@ export function SignInScreen({
   const canContinue =
     !busy &&
     !handOffActive &&
-    (step === "email"
+    (step === "verification"
+      ? DEMO_EMAIL_CODE_ENABLED
+        ? /^\d{6}$/.test(verificationCode)
+        : resendWait === 0
+      : step === "email"
       ? emailOk
       : flow === "sign-in"
         ? password.length > 0
-        : password.length >= 8 &&
-          confirmPassword.length > 0 &&
-          password === confirmPassword);
+        : confirmPassword.length > 0 && passwordPolicy.valid);
+
+  useEffect(() => {
+    if (signInState !== "awaiting-verification") return;
+    Keyboard.dismiss();
+    setFlow("sign-up");
+    setStep("verification");
+    setResendWait(30);
+    prepareFormStep();
+  }, [signInState]);
+
+  useEffect(() => {
+    if (resendWait <= 0) return;
+    const timer = setTimeout(() => setResendWait((value) => Math.max(0, value - 1)), 1_000);
+    return () => clearTimeout(timer);
+  }, [resendWait]);
 
   useEffect(() => {
     gateReveal.set(
@@ -169,6 +214,85 @@ export function SignInScreen({
     ],
   }));
 
+  const markStyle = useAnimatedStyle(() => {
+    const progress = sceneProgress.get();
+    const compactCenterY = insets.top + 52;
+    const centeredY = windowHeight / 2;
+    return {
+      transform: [
+        {
+          translateY: interpolate(
+            progress,
+            [0, 1],
+            [0, compactCenterY - centeredY],
+          ),
+        },
+        {
+          scale: interpolate(
+            progress,
+            [0, 1],
+            [1, AUTH_MARK_COMPACT_SIZE / AUTH_MARK_SIZE],
+          ),
+        },
+      ],
+    };
+  });
+
+  const gateExitStyle = useAnimatedStyle(() => {
+    const progress = sceneProgress.get();
+    return {
+      opacity: interpolate(progress, [0, 0.3], [1, 0], "clamp"),
+      transform: [
+        {
+          translateY: interpolate(progress, [0, 0.3], [0, 6], "clamp"),
+        },
+      ],
+    };
+  });
+
+  const formEntranceStyle = useAnimatedStyle(() => {
+    const progress = sceneProgress.get();
+    return {
+      opacity: interpolate(progress, [0.22, 0.82], [0, 1], "clamp"),
+      transform: [
+        {
+          translateY: interpolate(progress, [0.22, 0.82], [8, 0], "clamp"),
+        },
+      ],
+    };
+  });
+
+  const backEntranceStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: interpolate(
+          sceneProgress.get(),
+          [0.18, 0.72],
+          [8, 0],
+          "clamp",
+        ),
+      },
+    ],
+  }));
+
+  const ctaEntranceStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      sceneProgress.get(),
+      [0.38, 0.88],
+      [0, 1],
+      "clamp",
+    ),
+  }));
+
+  const formStepStyle = useAnimatedStyle(() => ({
+    opacity: stepProgress.get(),
+    transform: [
+      {
+        translateY: interpolate(stepProgress.get(), [0, 1], [5, 0]),
+      },
+    ],
+  }));
+
   useEffect(() => {
     let cancelled = false;
     void isAppleSignInAvailable().then((ok) => {
@@ -180,13 +304,13 @@ export function SignInScreen({
   }, []);
 
   useEffect(() => {
-    if (handOffActive || !showingEmail) return;
+    if (handOffActive || !showingEmail || sceneTransitioning) return;
     const id = requestAnimationFrame(() => {
       if (step === "email" || flow === "forgot") emailRef.current?.focus();
       else passwordRef.current?.focus();
     });
     return () => cancelAnimationFrame(id);
-  }, [step, flow, handOffActive, showingEmail]);
+  }, [step, flow, handOffActive, sceneTransitioning, showingEmail]);
 
   // Swipe-back / toolbar back: step password → email first, then pop.
   useEffect(() => {
@@ -262,9 +386,38 @@ export function SignInScreen({
     setConfirmPassword("");
   };
 
-  const leaveEmailToGate = () => {
+  const finishEnterEmail = () => {
+    setSceneTransitioning(false);
+  };
+
+  const finishLeaveEmail = () => {
     resetEmailFields();
+    setPhase("gate");
+    setSceneTransitioning(false);
+  };
+
+  const enterEmailFromGate = () => {
+    clearMessages();
+    setStep("email");
+    setPhase("email");
+    setSceneTransitioning(true);
+    sceneProgress.set(
+      reduceMotion
+        ? 1
+        : withTiming(
+            1,
+            { duration: AUTH_SCENE_MS, easing: AUTH_SCENE_EASING },
+            (finished) => {
+              if (finished) runOnJS(finishEnterEmail)();
+            },
+          ),
+    );
+    if (reduceMotion) finishEnterEmail();
+  };
+
+  const leaveEmailToGate = () => {
     if (variant === "email") {
+      resetEmailFields();
       if (router.canGoBack()) {
         router.back();
         return;
@@ -272,29 +425,65 @@ export function SignInScreen({
       router.replace("/sign-in");
       return;
     }
-    setPhase("gate");
+    Keyboard.dismiss();
+    setSceneTransitioning(true);
+    sceneProgress.set(
+      reduceMotion
+        ? 0
+        : withTiming(
+            0,
+            { duration: AUTH_SCENE_MS, easing: AUTH_SCENE_EASING },
+            (finished) => {
+              if (finished) runOnJS(finishLeaveEmail)();
+            },
+          ),
+    );
+    if (reduceMotion) finishLeaveEmail();
+  };
+
+  const revealFormStep = () => {
+    stepProgress.set(
+      reduceMotion
+        ? 1
+        : withTiming(1, {
+            duration: 180,
+            easing: AUTH_SCENE_EASING,
+          }),
+    );
+  };
+
+  const prepareFormStep = () => {
+    stepProgress.set(reduceMotion ? 1 : 0);
+    if (!reduceMotion) requestAnimationFrame(revealFormStep);
   };
 
   const onGateBack = () => {
     if (busy || handOffActive) return;
     if (showingEmail) {
+      if (step === "verification") {
+        clearPendingVerification();
+        clearMessages();
+        setVerificationCode("");
+        setPassword("");
+        setConfirmPassword("");
+        setStep("email");
+        prepareFormStep();
+        return;
+      }
       if (flow === "forgot") {
         clearMessages();
         setFlow("sign-in");
         setStep("password");
         setInfo(null);
+        prepareFormStep();
         return;
       }
       if (step === "password") {
         clearMessages();
         setPassword("");
         setConfirmPassword("");
-        if (!isStackEmail) {
-          setPhase("gate");
-          setStep("email");
-          return;
-        }
         setStep("email");
+        prepareFormStep();
         return;
       }
       leaveEmailToGate();
@@ -322,6 +511,7 @@ export function SignInScreen({
       }
       setPhase("email");
       setStep("password");
+      prepareFormStep();
     } catch {
       setLocalError("Couldn’t check your email. Try again.");
     } finally {
@@ -333,14 +523,14 @@ export function SignInScreen({
     clearMessages();
     const frame = ctaFrameRef.current;
     if (flow === "sign-up") {
-      if (password.length < 8) {
-        setLocalError("Use at least 8 characters for your password.");
-        passwordRef.current?.focus();
-        return;
-      }
-      if (password !== confirmPassword) {
-        setLocalError("Passwords don’t match.");
-        confirmRef.current?.focus();
+      const validationError = passwordValidationMessage(password, confirmPassword);
+      if (validationError) {
+        setLocalError(validationError);
+        if (!passwordPolicy.longEnough || !passwordPolicy.shortEnough) {
+          passwordRef.current?.focus();
+        } else {
+          confirmRef.current?.focus();
+        }
         return;
       }
       void signUp(trimmedEmail, password, frame);
@@ -375,6 +565,17 @@ export function SignInScreen({
 
   const onContinue = () => {
     if (busy || handOffActive) return;
+    if (step === "verification") {
+      if (DEMO_EMAIL_CODE_ENABLED) {
+        void verifyEmailCode(trimmedEmail, verificationCode);
+        return;
+      }
+      if (resendWait > 0) return;
+      void resendVerificationEmail(trimmedEmail).then((sent) => {
+        if (sent) setResendWait(30);
+      });
+      return;
+    }
     if (flow === "forgot") {
       submitForgot();
       return;
@@ -387,7 +588,9 @@ export function SignInScreen({
   };
 
   const title =
-    flow === "forgot"
+    step === "verification"
+      ? "Check your email"
+      : flow === "forgot"
       ? "Reset your password"
       : step === "email"
         ? "Enter your email address"
@@ -396,16 +599,26 @@ export function SignInScreen({
           : "Enter your password";
 
   const subtitle =
-    flow === "forgot"
+    step === "verification"
+      ? trimmedEmail
+      : flow === "forgot"
       ? "We’ll email you a link to reset it"
       : step === "email"
         ? "We’ll create an account if you’re new"
         : flow === "sign-up"
-          ? "At least 8 characters"
+          ? "Use 8–128 characters"
           : trimmedEmail;
 
   const ctaLabel =
-    checkingEmail
+    step === "verification"
+      ? DEMO_EMAIL_CODE_ENABLED
+        ? signInState === "signing-in"
+          ? "Verifying…"
+          : "Confirm email"
+        : resendWait > 0
+        ? `Resend in ${resendWait}s`
+        : "Resend email"
+      : checkingEmail
       ? "Checking…"
       : signInState === "signing-in"
         ? flow === "forgot"
@@ -416,15 +629,6 @@ export function SignInScreen({
           : "Continue";
 
   const showBack = !handOffActive;
-
-  const largeInputStyle = {
-    fontSize: INPUT_FONT,
-    lineHeight: INPUT_LINE,
-    minHeight: LARGE_INPUT_HEIGHT,
-    height: LARGE_INPUT_HEIGHT,
-    paddingVertical: 8,
-    ...(Platform.OS === "android" ? { includeFontPadding: false } : null),
-  } as const;
 
   if (showingGate) {
     return (
@@ -449,18 +653,25 @@ export function SignInScreen({
             }}
           >
             <View style={styles.gateRoot}>
-              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <Animated.View
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, markStyle]}
+              >
                 <WelcomeHero
                   appearance="launch"
                   busy={busy || handOffActive}
                 />
-              </View>
+              </Animated.View>
 
               <Animated.View
                 pointerEvents={
                   bootHandoffStarted && !handOffActive ? "auto" : "none"
                 }
-                style={[styles.gateChrome, gateChromeStyle]}
+                style={[
+                  styles.gateChrome,
+                  gateChromeStyle,
+                  gateExitStyle,
+                ]}
               >
                 {onBack && !handOffActive ? (
                   <View
@@ -504,11 +715,7 @@ export function SignInScreen({
                       style={{ backgroundColor: GATE_CONTROL_BACKGROUND }}
                       textColor={GATE_FOREGROUND}
                       disabled={busy || handOffActive}
-                      onPress={() => {
-                        clearMessages();
-                        setPhase("email");
-                        setStep("email");
-                      }}
+                      onPress={enterEmailFromGate}
                     />
                   </View>
                   {appleAvailable || googleAvailable ? (
@@ -618,7 +825,11 @@ export function SignInScreen({
       style={{ flex: 1, backgroundColor }}
       // Stack email: top inset comes from the transparent header.
       // Leave bottom to KeyboardAvoidingView so Continue stays above the keyboard.
-      edges={isStackEmail ? ["left", "right"] : ["top", "left", "right"]}
+      edges={
+        isStackEmail
+          ? ["left", "right"]
+          : ["left", "right", "bottom"]
+      }
       pointerEvents={handOffActive ? "none" : "auto"}
     >
       {isStackEmail ? (
@@ -655,52 +866,82 @@ export function SignInScreen({
           ) : null}
         </>
       ) : null}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        className="flex-1"
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, markStyle]}
       >
-        <View
-          className="flex-1 px-6"
-          style={[
-            { opacity: handOffActive ? 0 : 1 },
-            isStackEmail
-              ? {
-                  paddingTop:
-                    Platform.OS === "ios" ? insets.top + 52 : 8,
-                }
-              : null,
-          ]}
-        >
-          {isStackEmail ? null : (
-            <View className="min-h-11 flex-row items-center gap-4 pt-1">
-              {showBack ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Back"
-                  disabled={busy}
-                  hitSlop={12}
-                  onPress={onGateBack}
-                  className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
+        <WelcomeHero
+          appearance="launch"
+          busy={busy || handOffActive}
+        />
+      </Animated.View>
+      <View
+        pointerEvents={sceneTransitioning ? "none" : "auto"}
+        className="flex-1 px-6"
+        style={[
+          { opacity: handOffActive ? 0 : 1 },
+          isStackEmail
+            ? {
+                paddingTop:
+                  Platform.OS === "ios" ? 16 : 8,
+              }
+            : { paddingTop: insets.top },
+        ]}
+      >
+        {isStackEmail ? null : (
+          <View className="relative min-h-11 flex-row items-center pt-1">
+            {showBack ? (
+              <Animated.View style={backEntranceStyle}>
+                <LiquidGlassShell
+                  interactive
+                  fallbackColor="rgba(34,34,34,0.92)"
+                  style={styles.backGlass}
+                  contentStyle={styles.backGlassContent}
                 >
-                  <Icon
-                    as={ChevronLeftIcon}
-                    className="size-5 text-foreground"
-                  />
-                  <Text variant="body" weight="medium">
-                    Back
-                  </Text>
-                </Pressable>
-              ) : (
-                <View className="min-h-11 min-w-12 justify-center pl-2" />
-              )}
-              <View className="flex-1 flex-row items-center gap-1.5">
-                {progressSegments}
-              </View>
-              <View className="min-h-11 min-w-12 justify-center pl-2" />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Back"
+                    disabled={busy}
+                    hitSlop={8}
+                    onPress={onGateBack}
+                    style={({ pressed }) => [
+                      styles.backButton,
+                      pressed && styles.backButtonPressed,
+                      busy && styles.controlDisabled,
+                    ]}
+                  >
+                    <Icon
+                      as={ChevronLeftIcon}
+                      className="size-[18px]"
+                      color="rgba(255,255,255,0.92)"
+                    />
+                    <Text
+                      variant="secondary"
+                      weight="medium"
+                      style={{ color: "rgba(255,255,255,0.92)" }}
+                    >
+                      Back
+                    </Text>
+                  </Pressable>
+                </LiquidGlassShell>
+              </Animated.View>
+            ) : (
+              <View className="min-h-11 w-[78px]" />
+            )}
+            <View
+              pointerEvents="none"
+              className="absolute left-1/2 w-16 -translate-x-1/2 flex-row items-center gap-1.5"
+            >
+              {progressSegments}
             </View>
-          )}
+          </View>
+        )}
 
-          <View className="items-center gap-1.5 pt-3">
+        <Animated.View
+          className="flex-1"
+          style={formEntranceStyle}
+        >
+          <View className="items-center gap-1.5 pt-10">
             <Text
               variant="title"
               weight="semibold"
@@ -739,11 +980,85 @@ export function SignInScreen({
             ) : null}
           </View>
 
-          <View className="min-h-0 flex-1 justify-center gap-4">
-            {step === "email" || flow === "forgot" ? (
+          <Animated.View
+            className="min-h-0 flex-1 justify-start pt-10"
+            style={formStepStyle}
+          >
+            {step === "verification" ? (
+              <View className="items-center gap-5 px-2">
+                <View
+                  style={[
+                    styles.verificationCard,
+                    {
+                      backgroundColor: cardColor,
+                      borderColor: hairlineColor,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.verificationIcon,
+                      { backgroundColor: mutedBackground },
+                    ]}
+                  >
+                    <Icon
+                      as={MailIcon}
+                      size={22}
+                      color={foregroundColor}
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text variant="caption" tone="muted" weight="medium">
+                      Verification sent to
+                    </Text>
+                    <Text
+                      variant="label"
+                      weight="medium"
+                      numberOfLines={1}
+                    >
+                      {trimmedEmail}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  accessibilityRole="text"
+                  variant="body"
+                  tone="muted"
+                  className="max-w-sm text-center"
+                >
+                  Open the link in your email. Pearl will bring you straight
+                  back and finish setting up your space.
+                </Text>
+                {DEMO_EMAIL_CODE_ENABLED ? (
+                  <View className="w-full pt-1">
+                    <TextField
+                      accessibilityLabel="Demo confirmation code"
+                      autoComplete="one-time-code"
+                      editable={!busy && !handOffActive}
+                      keyboardType="number-pad"
+                      label="Demo confirmation code"
+                      maxLength={6}
+                      onChangeText={(value) => {
+                        setVerificationCode(value.replace(/\D/g, "").slice(0, 6));
+                        clearMessages();
+                      }}
+                      onSubmitEditing={onContinue}
+                      placeholder="424242"
+                      returnKeyType="done"
+                      textContentType="oneTimeCode"
+                      value={verificationCode}
+                    />
+                  </View>
+                ) : null}
+                <Text variant="secondary" tone="muted" className="text-center">
+                  {DEMO_EMAIL_CODE_ENABLED
+                    ? "Local demo code: 424242"
+                    : "You can safely leave Pearl while you check your inbox."}
+                </Text>
+              </View>
+            ) : step === "email" || flow === "forgot" ? (
               <TextField
                 ref={emailRef}
-                variant="plain"
                 accessibilityLabel="Email address"
                 autoCapitalize="none"
                 autoComplete="email"
@@ -756,19 +1071,16 @@ export function SignInScreen({
                 }}
                 submitBehavior="submit"
                 onSubmitEditing={onContinue}
-                placeholder="Email address"
+                label="Email address"
+                placeholder="you@example.com"
                 returnKeyType="go"
-                textAlign="center"
                 textContentType="emailAddress"
                 value={email}
-                className="font-medium"
-                style={largeInputStyle}
               />
             ) : (
-              <View className="gap-5">
+              <View className="gap-4">
                 <TextField
                   ref={passwordRef}
-                  variant="plain"
                   accessibilityLabel="Password"
                   autoComplete={
                     flow === "sign-up" ? "new-password" : "password"
@@ -783,49 +1095,86 @@ export function SignInScreen({
                     if (flow === "sign-up") confirmRef.current?.focus();
                     else onContinue();
                   }}
+                  label="Password"
                   placeholder="Password"
                   returnKeyType={flow === "sign-up" ? "next" : "go"}
                   secureTextEntry
-                  textAlign="center"
                   textContentType={
                     flow === "sign-up" ? "newPassword" : "password"
                   }
                   value={password}
-                  className="font-medium"
-                  style={largeInputStyle}
                 />
                 {flow === "sign-up" ? (
-                  <TextField
-                    ref={confirmRef}
-                    variant="plain"
-                    accessibilityLabel="Confirm password"
-                    autoComplete="new-password"
-                    editable={!busy && !handOffActive}
-                    onChangeText={(value) => {
-                      setConfirmPassword(value);
-                      clearMessages();
-                    }}
-                    submitBehavior="submit"
-                    onSubmitEditing={onContinue}
-                    placeholder="Confirm password"
-                    returnKeyType="go"
-                    secureTextEntry
-                    textAlign="center"
-                    textContentType="newPassword"
-                    value={confirmPassword}
-                    className="font-medium"
-                    style={largeInputStyle}
-                  />
+                  <>
+                    <TextField
+                      ref={confirmRef}
+                      accessibilityLabel="Confirm password"
+                      autoComplete="new-password"
+                      editable={!busy && !handOffActive}
+                      onChangeText={(value) => {
+                        setConfirmPassword(value);
+                        clearMessages();
+                      }}
+                      submitBehavior="submit"
+                      onSubmitEditing={onContinue}
+                      label="Confirm password"
+                      placeholder="Confirm password"
+                      returnKeyType="go"
+                      secureTextEntry
+                      textContentType="newPassword"
+                      value={confirmPassword}
+                    />
+                    <View className="min-h-11 gap-1 px-1">
+                      <Text
+                        variant="secondary"
+                        tone={passwordPolicy.longEnough && passwordPolicy.shortEnough ? "muted" : "destructive"}
+                      >
+                        {passwordPolicy.longEnough && passwordPolicy.shortEnough ? "✓" : "○"} 8–128 characters
+                      </Text>
+                      <Text
+                        variant="secondary"
+                        tone={confirmPassword.length === 0 || passwordPolicy.matches ? "muted" : "destructive"}
+                      >
+                        {confirmPassword.length > 0 && passwordPolicy.matches ? "✓" : "○"} Passwords match
+                      </Text>
+                    </View>
+                  </>
                 ) : null}
               </View>
             )}
-          </View>
+          </Animated.View>
+        </Animated.View>
 
-          <View
+        <KeyboardStickyView
+          offset={{ opened: insets.bottom + 6 }}
+        >
+          <Animated.View
             className="w-full max-w-md self-center gap-2"
-            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+            style={[
+              { paddingBottom: Math.max(insets.bottom, 16) },
+              ctaEntranceStyle,
+            ]}
           >
-            {flow === "sign-in" && step === "password" && !handOffActive ? (
+            {step === "verification" &&
+            DEMO_EMAIL_CODE_ENABLED &&
+            !handOffActive ? (
+              <Pressable
+                accessibilityRole="button"
+                className="min-h-11 items-center justify-center"
+                disabled={busy || resendWait > 0}
+                onPress={() => {
+                  void resendVerificationEmail(trimmedEmail).then((sent) => {
+                    if (sent) setResendWait(30);
+                  });
+                }}
+              >
+                <Text variant="body" tone="muted" className="text-center">
+                  {resendWait > 0
+                    ? `Resend email in ${resendWait}s`
+                    : "Resend verification email"}
+                </Text>
+              </Pressable>
+            ) : flow === "sign-in" && step === "password" && !handOffActive ? (
               <Pressable
                 accessibilityRole="button"
                 className="min-h-11 items-center justify-center"
@@ -836,6 +1185,7 @@ export function SignInScreen({
                   setStep("email");
                   setPassword("");
                   setConfirmPassword("");
+                  prepareFormStep();
                 }}
               >
                 <Text variant="body" tone="muted" className="text-center">
@@ -855,9 +1205,9 @@ export function SignInScreen({
                 onPress={onContinue}
               />
             </View>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+          </Animated.View>
+        </KeyboardStickyView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -869,6 +1219,26 @@ const styles = StyleSheet.create({
   },
   gateChrome: {
     flex: 1,
+  },
+  backGlass: {
+    width: 78,
+    height: 42,
+    borderRadius: 21,
+  },
+  backGlassContent: {
+    flex: 1,
+  },
+  backButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    paddingRight: 7,
+  },
+  backButtonPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.97 }],
   },
   socialButton: {
     flex: 1,
@@ -883,5 +1253,23 @@ const styles = StyleSheet.create({
   },
   controlDisabled: {
     opacity: 0.5,
+  },
+  verificationCard: {
+    width: "100%",
+    minHeight: 76,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 13,
+  },
+  verificationIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

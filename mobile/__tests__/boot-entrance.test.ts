@@ -1,6 +1,7 @@
 import {
   BOOT_ENTRANCE_WINDOW_MS,
   isBootEntranceActive,
+  markActivationHandoff,
   markBootStarted,
   resetBootEntranceForTests,
 } from "@/components/shell/boot-entrance";
@@ -29,6 +30,13 @@ describe("boot entrance window", () => {
     // Window is still measured from the first (cold-launch) mark.
     expect(isBootEntranceActive(50_000)).toBe(false);
     expect(isBootEntranceActive(10_500)).toBe(true);
+  });
+
+  test("activation handoff intentionally re-arms the coordinated home entrance", () => {
+    markBootStarted(10_000);
+    markActivationHandoff(50_000);
+    expect(isBootEntranceActive(50_000)).toBe(true);
+    expect(isBootEntranceActive(10_500)).toBe(false);
   });
 
   test("reset clears the latch for the next cold launch", () => {

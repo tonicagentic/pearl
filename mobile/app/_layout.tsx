@@ -2,7 +2,7 @@ import { Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { Platform, View } from "react-native";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "@/src/keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -54,6 +54,7 @@ import {
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
 import { NetworkStatusProvider } from "@/src/network-status";
+import { OnboardingProvider, useOnboarding } from "@/src/onboarding";
 import { Observe, ObserveRoot, observeAvailable } from "@/src/observe";
 import { OfflineMutationProvider } from "@/src/offline-mutation-queue";
 import { OfflineBoundary } from "@/src/offline/boundary";
@@ -106,20 +107,43 @@ export default function RootLayout() {
       {posthog ? (
         <PostHogProvider client={posthog}>
           <AuthProvider>
-            <AuthenticatedLayout />
+            <OnboardingAuthBoundary>
+              <AuthenticatedLayout />
+            </OnboardingAuthBoundary>
           </AuthProvider>
         </PostHogProvider>
       ) : (
         <AuthProvider>
-          <AuthenticatedLayout />
+          <OnboardingAuthBoundary>
+            <AuthenticatedLayout />
+          </OnboardingAuthBoundary>
         </AuthProvider>
       )}
     </ObserveRoot>
   );
 }
 
+function OnboardingAuthBoundary({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  const { isAnonymous, signedIn, viewerId } = useAuth();
+  const enabled = signedIn && !isAnonymous && Boolean(viewerId);
+  return (
+    <OnboardingProvider
+      key={enabled ? viewerId : "signed-out"}
+      enabled={enabled}
+      accountId={viewerId}
+    >
+      {children}
+    </OnboardingProvider>
+  );
+}
+
 function AuthenticatedLayout() {
   const { isAnonymous, signedIn, restoring, viewerEmail, viewerId } = useAuth();
+  const { loading: onboardingLoading, state: onboarding } = useOnboarding();
   const navigationTheme = usePearlNavigationTheme();
   const backgroundColor = usePearlScreenBackground();
   const headerTintColor = usePearlHeaderTint();
@@ -160,7 +184,10 @@ function AuthenticatedLayout() {
   const signedOut = !hasAccount;
   // Billing is an empty-state on chats, not a Stack lock — Profile and other
   // tabs stay reachable while checkout is pending.
-  const appReady = hasAccount;
+  const onboardingRequired =
+    hasAccount && !onboardingLoading && onboarding.status === "pending";
+  const appReady =
+    hasAccount && !onboardingLoading && onboarding.status !== "pending";
 
   return (
     <NetworkStatusProvider>
@@ -184,7 +211,7 @@ function AuthenticatedLayout() {
                 >
                   <StatusBar style="auto" />
                   <WhatsNewCard enabled={hasAccount && !restoring} />
-                  {restoring ? (
+                  {restoring || (hasAccount && onboardingLoading) ? (
                     // Don't mount the navigator until we know the zone — otherwise
                     // restore paints sign-in then pushes (home), and the nav chrome
                     // slides in with the default stack animation. Native splash
@@ -216,7 +243,7 @@ function AuthenticatedLayout() {
                   >
                     <Stack.Protected
                       guard={signedOut}
-                      redirectTo="/"
+                      redirectTo={onboardingRequired ? "/onboarding" : "/"}
                     >
                       <Stack.Screen
                         name="sign-in"
@@ -227,7 +254,17 @@ function AuthenticatedLayout() {
                         }}
                       />
                     </Stack.Protected>
-                    <Stack.Protected guard={signedOut} redirectTo="/">
+                    <Stack.Protected
+                      guard={signedOut}
+                      redirectTo={onboardingRequired ? "/onboarding" : "/"}
+                    >
+                      <Stack.Screen
+                        name="verify-email"
+                        options={{
+                          headerShown: false,
+                          animation: "fade",
+                        }}
+                      />
                       <Stack.Screen
                         name="reset-password"
                         options={{
@@ -277,7 +314,25 @@ function AuthenticatedLayout() {
                       />
                     </Stack.Protected>
 
-                    <Stack.Protected guard={appReady} redirectTo="/sign-in">
+                    <Stack.Protected
+                      guard={onboardingRequired}
+                      redirectTo={signedOut ? "/sign-in" : "/"}
+                    >
+                      <Stack.Screen
+                        name="onboarding"
+                        options={{
+                          headerShown: false,
+                          animation: "fade",
+                        }}
+                      />
+                    </Stack.Protected>
+
+                    <Stack.Protected
+                      guard={appReady}
+                      redirectTo={
+                        onboardingRequired ? "/onboarding" : "/sign-in"
+                      }
+                    >
                       <Stack.Screen
                         name="(drawer)"
                         options={{
