@@ -1,8 +1,14 @@
 import { Resend } from "resend";
+import {
+  type EmailTemplateId,
+  type EmailTemplateVariables,
+  renderEmail,
+} from "@/lib/email/templates";
 
-const DEFAULT_FROM = "Pearl <noreply@tonicagentic.com>";
+const DEFAULT_FROM = "Pearl <noreply@pearl.diy>";
+const DEFAULT_REPLY_TO = "support@pearl.diy";
 
-function getResendClient(): Resend | null {
+export function getResendClient(): Resend | null {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
     return null;
@@ -14,13 +20,20 @@ function getFromAddress(): string {
   return process.env.RESEND_FROM_EMAIL?.trim() || DEFAULT_FROM;
 }
 
+function getReplyToAddress(): string {
+  return process.env.RESEND_REPLY_TO_EMAIL?.trim() || DEFAULT_REPLY_TO;
+}
+
 /** Send a transactional email via Resend. Throws if the API key is missing. */
 export async function sendEmail(options: {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
   readonly html?: string;
-}): Promise<void> {
+  readonly replyTo?: string;
+  readonly tags?: readonly { readonly name: string; readonly value: string }[];
+  readonly idempotencyKey?: string;
+}): Promise<string> {
   const client = getResendClient();
   if (!client) {
     throw new Error(
@@ -28,17 +41,48 @@ export async function sendEmail(options: {
     );
   }
 
-  const { error } = await client.emails.send({
-    from: getFromAddress(),
-    to: options.to,
-    subject: options.subject,
-    text: options.text,
-    html: options.html,
-  });
+  const { data, error } = await client.emails.send(
+    {
+      from: getFromAddress(),
+      replyTo: options.replyTo ?? getReplyToAddress(),
+      to: options.to,
+      subject: options.subject,
+      text: options.text,
+      html: options.html,
+      tags: options.tags ? [...options.tags] : undefined,
+    },
+    options.idempotencyKey
+      ? { idempotencyKey: options.idempotencyKey }
+      : undefined,
+  );
 
   if (error) {
     throw new Error(error.message || "Failed to send email via Resend.");
   }
+  if (!data?.id) {
+    throw new Error("Resend accepted the email without returning an id.");
+  }
+  return data.id;
+}
+
+export async function sendTemplateEmail<K extends EmailTemplateId>(options: {
+  readonly to: string;
+  readonly template: K;
+  readonly variables: EmailTemplateVariables[K];
+  readonly idempotencyKey?: string;
+}): Promise<string> {
+  const email = renderEmail(options.template, options.variables);
+  return sendEmail({
+    to: options.to,
+    subject: email.subject,
+    text: email.text,
+    html: email.html,
+    idempotencyKey: options.idempotencyKey,
+    tags: [
+      { name: "template", value: email.id.replaceAll(".", "_") },
+      { name: "category", value: email.category.replaceAll("-", "_") },
+    ],
+  });
 }
 
 /** Password-reset mail used by Better Auth's sendResetPassword hook. */
@@ -46,27 +90,10 @@ export async function sendPasswordResetEmail(options: {
   readonly to: string;
   readonly url: string;
 }): Promise<void> {
-  const text = [
-    "Reset your Pearl password",
-    "",
-    "Click the link below to choose a new password. This link expires in one hour.",
-    "",
-    options.url,
-    "",
-    "If you did not request a reset, you can ignore this email.",
-  ].join("\n");
-
-  const html = `
-    <p>Reset your Pearl password</p>
-    <p><a href="${options.url}">Choose a new password</a></p>
-    <p>This link expires in one hour. If you did not request a reset, you can ignore this email.</p>
-  `.trim();
-
-  await sendEmail({
+  await sendTemplateEmail({
     to: options.to,
-    subject: "Reset your Pearl password",
-    text,
-    html,
+    template: "auth.password-reset",
+    variables: { url: options.url },
   });
 }
 
@@ -77,38 +104,15 @@ export async function sendAutomationFinishedEmail(options: {
   readonly chatUrl: string;
   readonly failed?: boolean;
 }): Promise<void> {
-  const name = options.automationName.trim() || "Automation";
-  const subject = options.failed
-    ? `Pearl couldn't finish “${name}”`
-    : `Your automation “${name}” finished`;
-  const text = options.failed
-    ? [
-        subject,
-        "",
-        "Pearl ran into a problem finishing this automation.",
-        "",
-        `Open the chat: ${options.chatUrl}`,
-      ].join("\n")
-    : [
-        subject,
-        "",
-        "Pearl finished the scheduled run.",
-        "",
-        `Open the chat: ${options.chatUrl}`,
-      ].join("\n");
-  const html = options.failed
-    ? `
-      <p>${subject}</p>
-      <p>Pearl ran into a problem finishing this automation.</p>
-      <p><a href="${options.chatUrl}">Open the chat</a></p>
-    `.trim()
-    : `
-      <p>${subject}</p>
-      <p>Pearl finished the scheduled run.</p>
-      <p><a href="${options.chatUrl}">Open the chat</a></p>
-    `.trim();
-
-  await sendEmail({ to: options.to, subject, text, html });
+  await sendTemplateEmail({
+    to: options.to,
+    template: "automation.finished",
+    variables: {
+      automationName: options.automationName,
+      chatUrl: options.chatUrl,
+      failed: options.failed,
+    },
+  });
 }
 
 /** Email verification / change confirmation used by Better Auth. */
@@ -117,27 +121,12 @@ export async function sendVerificationLinkEmail(options: {
   readonly url: string;
   readonly subject?: string;
 }): Promise<void> {
-  const subject = options.subject ?? "Verify your Pearl email";
-  const text = [
-    subject,
-    "",
-    "Click the link below to continue. This link expires in one hour.",
-    "",
-    options.url,
-    "",
-    "If you did not request this, you can ignore this email.",
-  ].join("\n");
-
-  const html = `
-    <p>${subject}</p>
-    <p><a href="${options.url}">Continue</a></p>
-    <p>This link expires in one hour. If you did not request this, you can ignore this email.</p>
-  `.trim();
-
-  await sendEmail({
+  await sendTemplateEmail({
     to: options.to,
-    subject,
-    text,
-    html,
+    template: "auth.verify-email",
+    variables: {
+      url: options.url,
+      subject: options.subject,
+    },
   });
 }

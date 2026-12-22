@@ -608,6 +608,73 @@ Cloud stay unavailable until their connector env vars are set and the
 connectors are attached. Pearl Finances needs
 `FINANCE_DATABASE_URL`, Plaid env, and (in production) webhook + `CRON_SECRET`.
 
+### Pearl email delivery (Resend)
+
+Pearl's own auth, account, billing, lifecycle, support, and product-update
+mail uses the Resend SDK and is separate from the optional user-scoped
+`RESEND_CONNECTOR` above.
+
+1. Verify `pearl.diy` for sending and receiving in Resend. Publish the exact
+   DKIM, SPF, MX, and return-path records shown in the Resend dashboard.
+2. Set `RESEND_API_KEY`, `RESEND_FROM_EMAIL="Pearl <noreply@pearl.diy>"`, and
+   `RESEND_REPLY_TO_EMAIL=support@pearl.diy`.
+3. Use a temporary **full-access** Resend key and run `pnpm email:sync`.
+   A production send-only key cannot provision topics, templates, Automations,
+   inboxes, or webhooks. The command publishes the four lifecycle templates, creates
+   the onboarding and product-update topics, the product-update segment, the
+   `user.created` / `onboarding.completed` events, the enabled onboarding
+   Automation, the `support@pearl.diy` inbox, and the signed inbound webhook.
+4. Copy the resource ids and one-time `RESEND_WEBHOOK_SECRET` printed by the
+   command into Vercel production/preview environment variables, then
+   redeploy. Replace the temporary provisioning key with a restricted send-only
+   key afterward. Rerunning sync is safe; an existing webhook keeps its current
+   signing secret.
+5. Add the same resource ids as GitHub Actions repository variables and
+   `RESEND_API_KEY` as a repository secret for
+   `.github/workflows/product-update-draft.yml`.
+
+Preview every fixture locally:
+
+```bash
+pnpm email:previews
+pnpm dev
+# Open http://localhost:3000/dev/email-previews
+```
+
+The preview route is unavailable in production. It shows HTML/plain text,
+desktop/mobile widths, inbox surroundings, metadata, and direct standalone
+renders.
+
+For a real provider check, set a private test mailbox and run:
+
+```bash
+RESEND_E2E_INBOX=you@example.com pnpm email:smoke
+```
+
+With only a restricted send key, provider acceptance can still be checked
+without account reads by using Resend's test domain:
+
+```bash
+RESEND_FROM_EMAIL='Pearl <onboarding@resend.dev>' pnpm email:smoke -- --send-only
+```
+
+The smoke check verifies the domain, sends password-reset and support
+fixtures, emits a lifecycle event, inspects recent Automation runs, and
+creates a **non-sending** product-update draft. Confirm in Resend that:
+
+- both transactional messages progress to `delivered`;
+- the lifecycle run starts and respects the onboarding topic;
+- topic unsubscribe updates only onboarding/product-update preferences;
+- mail to `support@pearl.diy` creates one acknowledgement, including after a
+  webhook replay;
+- the product-update item remains a draft until a person reviews and sends it.
+
+The scheduled GitHub workflow runs on the 1st and 15th at 16:00 UTC. It reads
+released sections of `CHANGELOG.md`, never `Unreleased`, and creates a Resend
+draft only when a new release exists. Review the draft against the changelog,
+check mobile/desktop previews and links, then send it from Resend and merge the
+state PR.
+
 ### Wiki encryption
 
 Set `WIKI_MASTER_KEY` (32-byte base64 or 64-hex) to enable the personal Wiki.

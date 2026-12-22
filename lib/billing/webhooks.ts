@@ -13,6 +13,7 @@ import {
 } from "@/lib/billing/config";
 import { ensureMetronomeCustomer } from "@/lib/billing/metronome";
 import { getStripe, subscriptionPeriod } from "@/lib/billing/stripe";
+import { sendUserAlert } from "@/lib/email/alerts";
 import { captureProductEvent } from "@/lib/observability/product-events";
 
 function customerIdOf(
@@ -35,6 +36,7 @@ function subscriptionIdOf(
 async function syncSubscription(
   subscription: Stripe.Subscription,
   userIdHint?: string | null,
+  sourceEventId?: string,
 ): Promise<void> {
   const stripeCustomerId = customerIdOf(subscription.customer);
   if (!stripeCustomerId) {
@@ -108,6 +110,28 @@ async function syncSubscription(
         : "stripe",
     ...(replacingSandbox ? clearTestFlightPlan : {}),
   });
+
+  const wasActive =
+    previous?.status === "active" || previous?.status === "trialing";
+  const isActive =
+    subscription.status === "active" || subscription.status === "trialing";
+  if (wasActive && !isActive) {
+    try {
+      await sendUserAlert({
+        userId,
+        eventKey: `stripe:${sourceEventId || subscription.id}:${subscription.status}`,
+        template: "billing.subscription-ended",
+        variables: {
+          billingUrl: "https://pearl.diy/settings/billing",
+          accessEndsAt: period?.end?.toLocaleDateString("en-US", {
+            dateStyle: "long",
+          }),
+        },
+      });
+    } catch (error) {
+      console.error("[billing/webhooks] subscription email failed", error);
+    }
+  }
 
   if (subscription.status === "active" || subscription.status === "trialing") {
     captureProductEvent({
@@ -331,7 +355,11 @@ export async function handleStripeEvent(
     case "customer.subscription.created":
     case "customer.subscription.updated":
     case "customer.subscription.deleted": {
-      await syncSubscription(event.data.object as Stripe.Subscription);
+      await syncSubscription(
+        event.data.object as Stripe.Subscription,
+        undefined,
+        event.id,
+      );
       break;
     }
     case "invoice.paid": {
@@ -355,6 +383,19 @@ export async function handleStripeEvent(
         metronomeCustomerId: account.metronomeCustomerId,
         usageCapCents: account.usageCapCents,
       });
+      try {
+        await sendUserAlert({
+          userId: account.userId,
+          eventKey: `stripe:${event.id}:payment-failed`,
+          template: "billing.payment-failed",
+          variables: {
+            billingUrl: "https://pearl.diy/settings/billing",
+            provider: "Stripe",
+          },
+        });
+      } catch (error) {
+        console.error("[billing/webhooks] payment email failed", error);
+      }
       break;
     }
     case "charge.dispute.created": {

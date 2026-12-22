@@ -1,0 +1,46 @@
+name: Product update draft
+
+on:
+  schedule:
+    - cron: "0 16 1,15 * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  create-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create non-sending Resend draft
+        run: pnpm email:product-update
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM_EMAIL: ${{ vars.RESEND_FROM_EMAIL }}
+          RESEND_REPLY_TO_EMAIL: ${{ vars.RESEND_REPLY_TO_EMAIL }}
+          RESEND_PRODUCT_UPDATES_SEGMENT_ID: ${{ vars.RESEND_PRODUCT_UPDATES_SEGMENT_ID }}
+          RESEND_PRODUCT_UPDATES_TOPIC_ID: ${{ vars.RESEND_PRODUCT_UPDATES_TOPIC_ID }}
+      - name: Open state-review pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/product-update-draft
+          delete-branch: true
+          commit-message: "docs: record product update draft"
+          title: "Review Pearl product update draft"
+          body: |
+            A non-sending Resend broadcast draft was generated from released
+            entries in `CHANGELOG.md`.
+
+            Review factual accuracy, desktop/mobile previews, links, and the
+            product-updates unsubscribe before sending from Resend. Merge this
+            PR only after the draft is approved.
+          labels: product-update

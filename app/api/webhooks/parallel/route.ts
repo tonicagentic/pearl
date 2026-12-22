@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { verifyParallelWebhookSignature } from "@/lib/agent/parallel-api";
+import { sendUserAlert } from "@/lib/email/alerts";
 
 /**
  * Signed webhook receiver for Parallel Web Monitor events
@@ -59,12 +60,51 @@ export async function POST(request: Request) {
             ?.monitor_id === "string"
         ? ((payload.data as Record<string, unknown>).monitor_id as string)
         : null;
+  const data =
+    payload.data && typeof payload.data === "object"
+      ? (payload.data as Record<string, unknown>)
+      : {};
+  const metadata =
+    data.metadata && typeof data.metadata === "object"
+      ? (data.metadata as Record<string, unknown>)
+      : payload.metadata && typeof payload.metadata === "object"
+        ? (payload.metadata as Record<string, unknown>)
+        : {};
+  const userId =
+    typeof metadata.userId === "string" ? metadata.userId.trim() : "";
 
   console.info("[webhooks/parallel] received", {
     eventType,
     monitorId,
     webhookId,
   });
+
+  if (eventType === "monitor.event.detected" && monitorId && userId) {
+    const label =
+      typeof metadata.label === "string" && metadata.label.trim()
+        ? metadata.label.trim()
+        : "Web monitor";
+    const summaryValue =
+      typeof data.summary === "string"
+        ? data.summary
+        : typeof data.result === "string"
+          ? data.result
+          : "A monitored page or result changed.";
+    try {
+      await sendUserAlert({
+        userId,
+        eventKey: `parallel:${webhookId || monitorId}:${eventType}`,
+        template: "monitor.detected",
+        variables: {
+          monitorName: label,
+          summary: summaryValue.slice(0, 500),
+          resultUrl: "https://pearl.diy/",
+        },
+      });
+    } catch (error) {
+      console.error("[webhooks/parallel] alert email failed", error);
+    }
+  }
 
   return NextResponse.json({
     ok: true,

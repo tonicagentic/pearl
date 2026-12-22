@@ -16,6 +16,7 @@ const root = join(__dirname, "..");
 const BRAND_DIR = join(root, "brand/pearl");
 const SYMBOL_SVG = join(BRAND_DIR, "symbol.svg");
 const WORDMARK_SVG = join(BRAND_DIR, "wordmark.svg");
+const LOCKUP_SVG = join(BRAND_DIR, "lockup.svg");
 const PEARL_PATHS_OUT = join(root, "lib/brand/pearl-paths.ts");
 const LOGOTYPE_PATHS = join(root, "components/brand/logotype-paths.ts");
 
@@ -203,6 +204,14 @@ async function generateRasters(symbol) {
     writeFileSync(out, png);
     console.log(`Wrote ${out}`);
   }
+
+  // Transparent 3× lockup for email clients, which often block or mishandle
+  // SVG images. Display at 156×34 for a crisp lifted-L wordmark.
+  await sharp(LOCKUP_SVG)
+    .resize({ width: 468 })
+    .png()
+    .toFile(join(root, "public/pearl-email-lockup.png"));
+  console.log("Wrote public/pearl-email-lockup.png");
 
   // Android adaptive: ~66% safe zone
   const adaptiveSize = 1024;

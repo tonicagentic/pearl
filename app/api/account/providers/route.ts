@@ -1,10 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { after } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { getConfiguredSocialProviders } from "@/lib/auth-social";
 import { db } from "@/lib/db/client";
 import { account } from "@/lib/db/schema";
+import { sendUserAlert } from "@/lib/email/alerts";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -111,6 +113,18 @@ export async function POST(request: Request) {
         body: { newPassword },
         headers: request.headers,
       });
+      after(async () => {
+        try {
+          await sendUserAlert({
+            userId: authResult.viewer.id,
+            eventKey: `password-set:${authResult.viewer.id}`,
+            template: "account.password-changed",
+            variables: { securityUrl: "https://pearl.diy/settings/account" },
+          });
+        } catch (error) {
+          console.error("[account/providers] password alert failed", error);
+        }
+      });
       const summary = await listUserProviders(authResult.viewer.id);
       return NextResponse.json({ ok: true, ...summary }, { headers: PRIVATE });
     } catch (error) {
@@ -174,6 +188,22 @@ export async function POST(request: Request) {
         );
 
     await db.delete(account).where(where);
+    after(async () => {
+      try {
+        await sendUserAlert({
+          userId: authResult.viewer.id,
+          eventKey: `provider-unlinked:${matching.map((item) => item.id).join(",")}`,
+          template: "account.signin-method-changed",
+          variables: {
+            provider: providerId,
+            action: "unlinked",
+            securityUrl: "https://pearl.diy/settings/account",
+          },
+        });
+      } catch (error) {
+        console.error("[account/providers] unlink alert failed", error);
+      }
+    });
     const summary = await listUserProviders(authResult.viewer.id);
     return NextResponse.json({ ok: true, ...summary }, { headers: PRIVATE });
   }

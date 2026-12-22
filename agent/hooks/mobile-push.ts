@@ -1,6 +1,4 @@
 import { defineHook } from "eve/hooks";
-import { eq } from "drizzle-orm";
-
 import { getAutomationByChatId } from "@/lib/automations";
 import { getEffectiveAppUrl } from "@/lib/auth-url";
 import { filterAlertPushTokens } from "@/lib/attention/filter-alert-tokens";
@@ -17,9 +15,7 @@ import {
   listDevicePushTokensForUser,
   type PushDeliveryKind,
 } from "@/lib/db/push";
-import { db } from "@/lib/db/client";
-import { user } from "@/lib/db/schema";
-import { sendAutomationFinishedEmail } from "@/lib/email/resend";
+import { sendUserAlert } from "@/lib/email/alerts";
 import { sendExpoPush } from "@/lib/push/expo";
 
 function truncate(text: string, max: number): string {
@@ -186,21 +182,17 @@ async function notifyAutomationSettled(input: {
 
   if (automation.notifyEmail) {
     try {
-      const [owner] = await db
-        .select({ email: user.email })
-        .from(user)
-        .where(eq(user.id, input.userId))
-        .limit(1);
-      const to = owner?.email?.trim();
-      if (to && !to.endsWith(".pearl.local") && to !== "local@eve.dev") {
-        const base = getEffectiveAppUrl().replace(/\/$/, "");
-        await sendAutomationFinishedEmail({
-          to,
+      const base = getEffectiveAppUrl().replace(/\/$/, "");
+      await sendUserAlert({
+        userId: input.userId,
+        eventKey: `automation:${input.sessionId}:${input.turnId}`,
+        template: "automation.finished",
+        variables: {
           automationName: title,
           chatUrl: `${base}/chat/${input.chatId}`,
           failed: input.failed,
-        });
-      }
+        },
+      });
     } catch {
       // Email is best-effort; never fail the turn.
     }

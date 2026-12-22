@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { after } from "next/server";
 import { parseSetCookieHeader, stripSecureCookiePrefix } from "better-auth/cookies";
 import { auth } from "@/lib/auth";
 import {
@@ -8,6 +9,7 @@ import {
   isSecureAuthHintCookie,
 } from "@/lib/auth-hint";
 import { withTrustedNativeOrigin } from "@/lib/auth-native-origin";
+import { sendUserAlert } from "@/lib/email/alerts";
 import { getSetupStatus } from "@/lib/setup";
 
 const BETTER_AUTH_SESSION_COOKIE_NAME = "better-auth.session_token";
@@ -35,8 +37,30 @@ async function handleAuth(request: Request) {
     return redirectToAuthError(request, "auth_env_missing");
   }
 
+  const pathname = new URL(request.url).pathname;
+  const passwordChanged = pathname.endsWith("/change-password");
+  const session = passwordChanged
+    ? await auth.api.getSession({ headers: request.headers })
+    : null;
+
   // Phone apps cannot set Origin; stamp the canonical host so CSRF passes.
   const response = await auth.handler(withTrustedNativeOrigin(request));
+
+  if (response.ok && passwordChanged && session?.user.id) {
+    const bucket = Math.floor(Date.now() / 60_000);
+    after(async () => {
+      try {
+        await sendUserAlert({
+          userId: session.user.id,
+          eventKey: `password-changed:${session.session.id}:${bucket}`,
+          template: "account.password-changed",
+          variables: { securityUrl: "https://pearl.diy/settings/account" },
+        });
+      } catch (error) {
+        console.error("[auth] password-change alert failed", error);
+      }
+    });
+  }
 
   return withAuthHintCookie(response);
 }

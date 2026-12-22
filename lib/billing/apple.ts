@@ -29,6 +29,7 @@ import {
 } from "@/lib/billing/accounts";
 import { db } from "@/lib/db/client";
 import { appleIapTransaction, billingAccount } from "@/lib/db/schema";
+import { sendUserAlert } from "@/lib/email/alerts";
 
 let rootCerts: Buffer[] | null = null;
 
@@ -442,6 +443,10 @@ export async function handleAppleNotification(
       (transaction.expiresDate ?? 0) < (account.periodEnd?.getTime() ?? 0))) return;
 
   const type = notification.notificationType;
+  const alertEventId =
+    notification.notificationUUID ||
+    transaction.transactionId ||
+    `${originalTransactionId}:${String(type)}`;
 
   if (
     type === NotificationTypeV2.EXPIRED ||
@@ -464,6 +469,22 @@ export async function handleAppleNotification(
       appleEnvironment: account.appleEnvironment,
       prepaidCreditCents: account.prepaidCreditCents,
     });
+    try {
+      await sendUserAlert({
+        userId: account.userId,
+        eventKey: `apple:${alertEventId}:subscription-ended`,
+        template: "billing.subscription-ended",
+        variables: {
+          billingUrl: "https://pearl.diy/settings/billing",
+          accessEndsAt: msToDate(transaction.expiresDate)?.toLocaleDateString(
+            "en-US",
+            { dateStyle: "long" },
+          ),
+        },
+      });
+    } catch (error) {
+      console.error("[billing/apple] expiration email failed", error);
+    }
     return;
   }
 
@@ -489,6 +510,19 @@ export async function handleAppleNotification(
         appleEnvironment: account.appleEnvironment,
         prepaidCreditCents: account.prepaidCreditCents,
       });
+      try {
+        await sendUserAlert({
+          userId: account.userId,
+          eventKey: `apple:${alertEventId}:payment-failed`,
+          template: "billing.payment-failed",
+          variables: {
+            billingUrl: "https://pearl.diy/settings/billing",
+            provider: "Apple",
+          },
+        });
+      } catch (error) {
+        console.error("[billing/apple] payment email failed", error);
+      }
     }
     return;
   }
@@ -531,6 +565,22 @@ export async function handleAppleNotification(
         appleEnvironment: account.appleEnvironment,
         prepaidCreditCents: account.prepaidCreditCents,
       });
+      try {
+        await sendUserAlert({
+          userId: account.userId,
+          eventKey: `apple:${alertEventId}:subscription-ended`,
+          template: "billing.subscription-ended",
+          variables: {
+            billingUrl: "https://pearl.diy/settings/billing",
+            accessEndsAt: msToDate(transaction.expiresDate)?.toLocaleDateString(
+              "en-US",
+              { dateStyle: "long" },
+            ),
+          },
+        });
+      } catch (error) {
+        console.error("[billing/apple] refund email failed", error);
+      }
     }
     return;
   }

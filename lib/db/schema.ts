@@ -1039,6 +1039,41 @@ export const pushDelivery = pgTable(
 
 export type PushDelivery = typeof pushDelivery.$inferSelect;
 
+/**
+ * At-most-once gate for product email and Resend lifecycle events. The
+ * recipient address and message body intentionally stay out of this ledger.
+ */
+export const emailDelivery = pgTable(
+  "email_delivery",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id"),
+    eventKey: text("event_key").notNull(),
+    template: text("template").notNull(),
+    status: text("status", { enum: ["claimed", "sent", "failed"] })
+      .notNull()
+      .default("claimed"),
+    providerMessageId: text("provider_message_id"),
+    error: text("error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    sentAt: timestamp("sent_at"),
+  },
+  (table) => [
+    uniqueIndex("idx_email_delivery_event_template").on(
+      table.eventKey,
+      table.template,
+    ),
+    index("idx_email_delivery_user_created").on(
+      table.userId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export type EmailDelivery = typeof emailDelivery.$inferSelect;
+
 /** Subscription state. Signed-in users without an active plan get the trial. */
 export const billingAccount = pgTable(
   "billing_account",

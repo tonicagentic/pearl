@@ -210,6 +210,61 @@ export const auth = betterAuth({
       generateId: () => randomUUID(),
     },
   },
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (createdUser) => {
+          const { emitLifecycleEvent } = await import("@/lib/email/lifecycle");
+          void emitLifecycleEvent({
+            event: "user.created",
+            userId: createdUser.id,
+            email: createdUser.email,
+            name: createdUser.name,
+            isAnonymous: createdUser.isAnonymous === true,
+          }).catch((error) => {
+            console.error("[auth] failed to enroll lifecycle email", error);
+          });
+        },
+      },
+      update: {
+        after: async (updatedUser, context) => {
+          if (!context?.path.includes("change-email")) return;
+          const { sendUserAlert } = await import("@/lib/email/alerts");
+          void sendUserAlert({
+            userId: updatedUser.id,
+            eventKey: `email-changed:${updatedUser.id}:${updatedUser.email}`,
+            template: "account.email-changed",
+            variables: {
+              newEmail: updatedUser.email,
+              securityUrl: "https://pearl.diy/settings/account",
+            },
+          }).catch((error) => {
+            console.error("[auth] email-change alert failed", error);
+          });
+        },
+      },
+    },
+    account: {
+      create: {
+        after: async (createdAccount) => {
+          if (createdAccount.providerId === "credential") return;
+          const { sendUserAlert } = await import("@/lib/email/alerts");
+          void sendUserAlert({
+            userId: createdAccount.userId,
+            eventKey: `provider-linked:${createdAccount.id}`,
+            template: "account.signin-method-changed",
+            variables: {
+              provider: createdAccount.providerId,
+              action: "linked",
+              securityUrl: "https://pearl.diy/settings/account",
+            },
+          }).catch((error) => {
+            console.error("[auth] provider-link alert failed", error);
+          });
+        },
+      },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     disableSignUp: false,
@@ -302,6 +357,16 @@ export const auth = betterAuth({
         await reassignAnonymousUserData({
           fromUserId: anonymousUser.user.id,
           toUserId: newUser.user.id,
+        });
+        const { emitLifecycleEvent } = await import("@/lib/email/lifecycle");
+        void emitLifecycleEvent({
+          event: "user.created",
+          userId: newUser.user.id,
+          email: newUser.user.email,
+          name: newUser.user.name,
+          isAnonymous: false,
+        }).catch((error) => {
+          console.error("[auth] failed to enroll linked lifecycle email", error);
         });
       },
     }),

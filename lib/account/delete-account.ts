@@ -12,6 +12,7 @@ import {
   connectionSubjectForUser,
 } from "@/lib/connections/catalog";
 import { db } from "@/lib/db/client";
+import { runClaimedEmail } from "@/lib/db/email-delivery";
 import {
   agentAttachment,
   agentFile,
@@ -21,6 +22,7 @@ import {
   user,
 } from "@/lib/db/schema";
 import { decryptSecret } from "@/lib/finance/crypto";
+import { sendTemplateEmail } from "@/lib/email/resend";
 import {
   financeAccounts,
   financeAgentCategoryMemory,
@@ -317,6 +319,12 @@ async function collectUserBlobTargets(userId: string): Promise<string[]> {
  */
 export async function deleteUserAccount(userId: string): Promise<void> {
   const subject = connectionSubjectForUser(userId);
+  const [deletingUser] = await db
+    .select({ email: user.email, name: user.name })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const deletingBilling = await getBillingAccount(userId);
 
   try {
     await cancelStripeSubscriptionsForUser(userId);
@@ -367,4 +375,53 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   // deletion if the copy outside the Postgres cascade could not be removed.
   await deleteLegacyMemory(userId);
   await db.delete(user).where(eq(user.id, userId));
+
+  if (
+    deletingUser?.email &&
+    process.env.RESEND_API_KEY?.trim() &&
+    !deletingUser.email.endsWith("@anonymous.pearl.local")
+  ) {
+    try {
+      await runClaimedEmail({
+        eventKey: `account-deleted:${userId}`,
+        template: "account.deleted",
+        userId,
+        send: (idempotencyKey) =>
+          sendTemplateEmail({
+            to: deletingUser.email,
+            template: "account.deleted",
+            variables: {
+              name: deletingUser.name,
+              supportUrl: "https://pearl.diy/about",
+            },
+            idempotencyKey,
+          }),
+      });
+      if (
+        deletingBilling?.paymentProvider === "apple" &&
+        ["active", "trialing"].includes(deletingBilling.status)
+      ) {
+        await runClaimedEmail({
+          eventKey: `account-deleted:${userId}`,
+          template: "billing.apple-cancel-reminder",
+          userId,
+          send: (idempotencyKey) =>
+            sendTemplateEmail({
+              to: deletingUser.email,
+              template: "billing.apple-cancel-reminder",
+              variables: {
+                name: deletingUser.name,
+                subscriptionsUrl:
+                  "https://apps.apple.com/account/subscriptions",
+              },
+              idempotencyKey,
+            }),
+        });
+      }
+    } catch (error) {
+      // Deletion has already completed; a delivery outage must not recreate or
+      // retain the account.
+      console.error("[account] deletion confirmation email failed", error);
+    }
+  }
 }
