@@ -200,7 +200,7 @@ export function MemoryScreen() {
 
       <Section
         title="Add memory"
-        footer="Pearl searches saved memories when relevant and prioritizes pinned ones. Manage your name and birthday in Personal profile."
+        footer="Pearl searches saved memories when relevant and prioritizes pinned ones. Manage your name and birthday in Account."
       >
         <View className="px-4 pt-3.5 pb-3">
           <TextField

@@ -161,7 +161,7 @@ test("large offline stores accept additions and corrections; only pins use recal
 test("identity and secrets stay out of the offline facts queue", async () => {
   const client = hydrated();
   for (const text of ["My name is Example", "The password is a placeholder"]) {
-    await expect(memories.write(client, { op: { type: "add", text } })).rejects.toThrow("Personal profile");
+    await expect(memories.write(client, { op: { type: "add", text } })).rejects.toThrow("Account profile");
   }
   expect(queuedActions()).toHaveLength(0);
   expect(memories.cached(client)).toBeUndefined();

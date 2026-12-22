@@ -18,6 +18,19 @@ export function subscribeLocal(listener: () => void) {
   };
 }
 
+/** Allocated bytes for the encrypted on-device SQLite database. */
+export function localStorageBytes(): number | null {
+  const db = active?.db;
+  if (!db) return null;
+  const pageCount =
+    db.getFirstSync<{ page_count: number }>("PRAGMA page_count")?.page_count;
+  const pageSize =
+    db.getFirstSync<{ page_size: number }>("PRAGMA page_size")?.page_size;
+  return typeof pageCount === "number" && typeof pageSize === "number"
+    ? pageCount * pageSize
+    : null;
+}
+
 function notify() {
   if (notifying) return;
   notifying = true;

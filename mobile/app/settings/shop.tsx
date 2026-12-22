@@ -1,6 +1,5 @@
-import { ShopScreen } from "@/components/settings/shop-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
 
 export default function Shop() {
-  return <RequireSignedIn><ShopScreen /></RequireSignedIn>;
+  return <Redirect href="/settings/account" />;
 }

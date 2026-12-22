@@ -1,6 +1,5 @@
-import { PlanScreen } from "@/components/settings/plan-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
 
 export default function Plan() {
-  return <RequireSignedIn><PlanScreen /></RequireSignedIn>;
+  return <Redirect href="/settings/account" />;
 }

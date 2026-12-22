@@ -15,11 +15,13 @@ import {
   BellIcon,
   Code2Icon,
   CoinsIcon,
+  DownloadIcon,
+  HardDriveIcon,
+  InfoIcon,
   LandmarkIcon,
   Link2Icon,
   LogOutIcon,
   MoonIcon,
-  NotebookPenIcon,
   ShieldCheckIcon,
   SparklesIcon,
   WalletIcon,
@@ -29,18 +31,20 @@ import {
 import { SearchDock } from "@/components/search/search-dock";
 import { useSettingsModalChromeOptional } from "@/components/settings/settings-modal-chrome";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { useAccountDataExport } from "@/components/settings/use-account-data-export";
 import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { getAppVersionDetail } from "@/src/app-version";
+import { getAppVersion } from "@/src/app-version";
+import { listArtifacts } from "@/src/artifacts-client";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
 import { queuedActions } from "@/src/offline/actions";
 import { fetchBillingStatus } from "@/src/billing-client";
-import { capabilities, memories, skills } from "@/src/offline/settings";
+import { capabilities, skills } from "@/src/offline/settings";
 import { getConnectionGrants } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
 import {
@@ -59,7 +63,6 @@ import {
   getModelSelection,
   subscribeModelSelection,
 } from "@/src/model-selection";
-import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   getPushPermissionStatus,
   requestPushNotificationPermission,
@@ -75,9 +78,6 @@ import {
 } from "@/src/theme-preference";
 import { fetchUsageSummary, formatSpendCents } from "@/src/usage-client";
 import { useStackSearch } from "@/src/use-stack-search";
-
-const PRIVACY_URL = "https://pearl.diy/privacy";
-const TERMS_URL = "https://pearl.diy/terms";
 
 export function SettingsScreen() {
   const { viewerEmail, viewerName, viewerImage, signOut } = useAuth();
@@ -101,6 +101,7 @@ export function SettingsScreen() {
     getThemePreference,
   );
   const themeDetail = themePreferenceLabel(themePreference);
+  const versionDetail = getAppVersion();
   const selectedLabel =
     COMPOSER_MODELS.find((model) => model.key === selectedKey)?.label ??
     selectedKey;
@@ -108,12 +109,8 @@ export function SettingsScreen() {
     "granted" | "denied" | "undetermined" | "loading"
   >("loading");
   const [pushPending, setPushPending] = useState(false);
+  const dataExport = useAccountDataExport();
 
-  const memoriesQuery = useQuery({
-    queryKey: queryKeys.memories,
-    queryFn: memories.read,
-    staleTime: DOMAIN_LIST_STALE_MS,
-  });
   const skillsQuery = useQuery({
     queryKey: queryKeys.skills,
     queryFn: skills.read,
@@ -159,6 +156,11 @@ export function SettingsScreen() {
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: FINANCES_ENABLED,
   });
+  const storageQuery = useQuery({
+    queryKey: queryKeys.library,
+    queryFn: () => listArtifacts(),
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -172,9 +174,6 @@ export function SettingsScreen() {
     }, []),
   );
 
-  const memoryDetail = memoriesQuery.data
-    ? memoryCountLabel(memoriesQuery.data.entries.length)
-    : "Facts Pearl keeps";
   const skillsDetail = skillsQuery.data
     ? skillCountLabel(skillsQuery.data.skills.length)
     : "Instructions";
@@ -218,6 +217,16 @@ export function SettingsScreen() {
       : 0;
     const total = oauthCount + credCount + appleCount;
     return total > 0 ? `${String(total)} connected` : "Add accounts";
+  })();
+  const storageDetail = (() => {
+    if (storageQuery.isError) return "Unavailable";
+    if (!storageQuery.data) return "Calculating…";
+    const count = storageQuery.data.artifacts.length;
+    const bytes = storageQuery.data.artifacts.reduce(
+      (total, artifact) => total + artifact.size,
+      0,
+    );
+    return `${formatBytes(bytes)} in ${count === 1 ? "1 file" : `${count} files`}`;
   })();
 
   const financesDetail = (() => {
@@ -288,6 +297,11 @@ export function SettingsScreen() {
     "Account",
     "Profile",
     "Edit profile",
+    "Personal profile",
+    "Birthday",
+    "Clothing sizes",
+    "Preferences",
+    "Memory",
     accountHeading,
     viewerName,
     viewerEmail,
@@ -342,10 +356,15 @@ export function SettingsScreen() {
     );
   const showCoder =
     CODER_SETTINGS_ENABLED &&
-    search.matches("Coder", "Build, PR, deploy", "Sandboxes", "Repos", "GitHub");
+    search.matches(
+      "Cloud Coding",
+      "Coder",
+      "Build, PR, deploy",
+      "Sandboxes",
+      "Repos",
+      "GitHub",
+    );
   const showModels = MODELS_ENABLED && search.matches("Models", selectedLabel);
-  const showMemory = search.matches("Memory", memoryDetail);
-  const showProfile = search.matches("Personal profile", "Birthday", "Clothing sizes", "Travel preferences");
   const showCapabilities =
     CAPABILITIES_ENABLED &&
     search.matches(
@@ -385,12 +404,39 @@ export function SettingsScreen() {
     "Log",
   );
   const showSignOut = search.matches("Sign out");
+  const showAbout = search.matches(
+    "About",
+    "Privacy",
+    "Terms",
+    "Legal",
+    "Homepage",
+    "Support",
+    "GitHub",
+    "Tonic Agentic",
+    versionDetail,
+  );
+  const showData = search.matches(
+    "Data",
+    "Storage",
+    "Pearl Cloud",
+    "Encrypted",
+    "Offline",
+    "Export",
+    "Account",
+    "Memory",
+    "Files",
+    "Finances",
+    "Business entities",
+    "Chats",
+    "Projects",
+    storageDetail,
+  );
 
   const showUsageSubscriptionSection = showUsage || showSubscription;
   const showPreferencesSection = showAppearance || showNotifications;
   const showPersonalizationAgentSection =
-    showProfile || showMemory || showSkills || showModels || showCoder || showCapabilities;
-  const showConnectedMoneySection = showConnections || showFinances;
+    showSkills || showModels || showCapabilities;
+  const showConnectedMoneySection = showConnections || showCoder || showFinances;
   const showSecurityActivitySection = showActivity || showSignOut;
 
   return (
@@ -477,31 +523,6 @@ export function SettingsScreen() {
 
         {showPersonalizationAgentSection ? (
           <Section title="Personalization & agent">
-            {showProfile ? (
-              <SettingsRow
-                icon={<Icon as={NotebookPenIcon} className="size-5 text-foreground" />}
-                label="Personal profile"
-                detail="Birthday, travel, sizes"
-                onPress={() => router.push("/settings/identity")}
-                showSeparator={showMemory || showSkills || showModels || showCoder || showCapabilities}
-              />
-            ) : null}
-            {showMemory ? (
-              <SettingsRow
-                icon={
-                  <Icon
-                    as={NotebookPenIcon}
-                    className="size-5 text-foreground"
-                  />
-                }
-                label="Memory"
-                detail={memoryDetail}
-                onPress={() => router.push("/settings/memory")}
-                showSeparator={
-                  showSkills || showModels || showCoder || showCapabilities
-                }
-              />
-            ) : null}
             {showSkills ? (
               <SettingsRow
                 icon={
@@ -510,7 +531,7 @@ export function SettingsScreen() {
                 label="Skills"
                 detail={skillsDetail}
                 onPress={() => router.push("/settings/skills")}
-                showSeparator={showModels || showCoder || showCapabilities}
+                showSeparator={showModels || showCapabilities}
               />
             ) : null}
             {showModels ? (
@@ -521,15 +542,6 @@ export function SettingsScreen() {
                 label="Models"
                 detail={selectedLabel}
                 onPress={() => router.push("/settings/models")}
-                showSeparator={showCoder || showCapabilities}
-              />
-            ) : null}
-            {showCoder ? (
-              <SettingsRow
-                icon={<Icon as={Code2Icon} className="size-5 text-foreground" />}
-                label="Coder"
-                detail="Sandboxes & repos"
-                onPress={() => router.push("/settings/plugins/coder")}
                 showSeparator={showCapabilities}
               />
             ) : null}
@@ -554,6 +566,15 @@ export function SettingsScreen() {
                 label="Connections"
                 detail={connectionsDetail}
                 onPress={() => router.push("/settings/plugins")}
+                showSeparator={showCoder || showFinances}
+              />
+            ) : null}
+            {showCoder ? (
+              <SettingsRow
+                icon={<Icon as={Code2Icon} className="size-5 text-foreground" />}
+                label="Cloud Coding"
+                detail="Sandboxes & repos"
+                onPress={() => router.push("/settings/plugins/coder")}
                 showSeparator={showFinances}
               />
             ) : null}
@@ -568,6 +589,50 @@ export function SettingsScreen() {
               />
             ) : null}
           </Section>
+        ) : null}
+
+        {showData ? (
+          <>
+            <Section
+              title="Data"
+              footer="Review what Pearl stores, category counts, cloud and device usage, database region, and encryption."
+            >
+              <SettingsRow
+                icon={
+                  <Icon
+                    as={HardDriveIcon}
+                    className="size-5 text-foreground"
+                  />
+                }
+                label="Data & storage"
+                detail={storageDetail}
+                onPress={() => router.push("/settings/data")}
+                showSeparator
+              />
+              <SettingsRow
+                icon={
+                  <Icon
+                    as={DownloadIcon}
+                    className="size-5 text-foreground"
+                  />
+                }
+                label={dataExport.busy ? "Exporting data…" : "Export all data"}
+                detail="ZIP archive"
+                onPress={dataExport.exportData}
+                accessibilityLabel="Export all data"
+              />
+            </Section>
+            {dataExport.error ? (
+              <Text
+                accessibilityRole="alert"
+                variant="secondary"
+                tone="destructive"
+                className="px-1"
+              >
+                {dataExport.error}
+              </Text>
+            ) : null}
+          </>
         ) : null}
 
         {showSecurityActivitySection ? (
@@ -599,36 +664,16 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
-        {search.active || searchOpen ? null : (
-          <View className="items-center gap-2 px-1 pb-2">
-            <View className="flex-row items-center gap-3">
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="Privacy policy"
-                onPress={() => openWebUrlExternally(PRIVACY_URL)}
-              >
-                <Text variant="caption" className="opacity-70 underline">
-                  Privacy
-                </Text>
-              </Pressable>
-              <Text variant="caption" className="opacity-40">
-                ·
-              </Text>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="Terms of service"
-                onPress={() => openWebUrlExternally(TERMS_URL)}
-              >
-                <Text variant="caption" className="opacity-70 underline">
-                  Terms
-                </Text>
-              </Pressable>
-            </View>
-            <Text variant="caption" className="opacity-70">
-              Pearl {getAppVersionDetail()}
-            </Text>
-          </View>
-        )}
+        {showAbout ? (
+          <Section>
+            <SettingsRow
+              icon={<Icon as={InfoIcon} className="size-5 text-foreground" />}
+              label="About Pearl"
+              detail={versionDetail}
+              onPress={() => router.push("/settings/about")}
+            />
+          </Section>
+        ) : null}
       </SheetScaffold>
       {searchOpen ? (
         <SearchDock
@@ -669,7 +714,15 @@ function ProfileHeaderCard({
   const title = accountTitle(name, email);
   return (
     <SettingsCard>
-      <View className="items-center gap-2.5 px-5 py-5">
+      <Pressable
+        testID="e2e-open-account"
+        accessibilityRole="button"
+        accessibilityLabel={
+          email ? `Edit profile, ${title}, ${email}` : `Edit profile, ${title}`
+        }
+        onPress={onPress}
+        className="items-center gap-2.5 px-5 py-5 active:bg-muted/50"
+      >
         <UserAvatar
           image={image}
           name={name}
@@ -687,20 +740,12 @@ function ProfileHeaderCard({
             </Text>
           ) : null}
         </View>
-        <Pressable
-          testID="e2e-open-account"
-          accessibilityRole="button"
-          accessibilityLabel={
-            email ? `Edit profile, ${title}, ${email}` : `Edit profile, ${title}`
-          }
-          onPress={onPress}
-          className="mt-1 rounded-full bg-muted px-4 py-1.5 active:opacity-70"
-        >
+        <View className="mt-1 rounded-full bg-muted px-4 py-1.5">
           <Text variant="secondary" weight="medium">
             Edit profile
           </Text>
-        </Pressable>
-      </View>
+        </View>
+      </Pressable>
     </SettingsCard>
   );
 }
@@ -764,16 +809,19 @@ function AppearanceInlineRow({
   );
 }
 
-function memoryCountLabel(count: number): string {
-  if (count === 0) return "None yet";
-  if (count === 1) return "1 saved";
-  return `${count} saved`;
-}
-
 function skillCountLabel(count: number): string {
   if (count === 0) return "None yet";
   if (count === 1) return "1 skill";
   return `${count} skills`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 function DailyLimitSummaryBlock({

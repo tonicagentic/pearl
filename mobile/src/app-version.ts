@@ -32,28 +32,28 @@ export function getPearlOta(): string | null {
   return value ? value : null;
 }
 
-/**
- * Short line for Settings: app version, OTA label, channel, and update id /
- * embedded so you can confirm which bundle is running.
- */
-export function getAppVersionDetail(): string {
-  const version = getAppVersion();
+/** Native build, OTA bundle, and non-production channel diagnostics. */
+export function getAppBuildDetail(): string {
+  const nativeBuild = Constants.nativeBuildVersion?.trim();
   const ota = getPearlOta();
-  const parts = [version];
-  if (ota) parts.push(`ota ${ota}`);
+  const parts: string[] = [];
+  if (nativeBuild) parts.push(nativeBuild);
+  if (ota) parts.push(`OTA ${ota}`);
 
   if (__DEV__) {
     parts.push("dev");
-    return parts.join(" · ");
+    return parts.join(" · ") || "dev";
   }
 
   const Updates = loadUpdates();
   if (!Updates?.isEnabled) {
-    return parts.join(" · ");
+    return parts.join(" · ") || "unknown";
   }
 
   const channel = Updates.channel?.trim();
-  if (channel) parts.push(channel);
+  if (channel && channel.toLowerCase() !== "production") {
+    parts.push(channel);
+  }
 
   if (Updates.isEmbeddedLaunch) {
     parts.push("embedded");
@@ -62,5 +62,13 @@ export function getAppVersionDetail(): string {
     if (updateId) parts.push(updateId);
   }
 
-  return parts.join(" · ");
+  return parts.join(" · ") || "unknown";
+}
+
+/**
+ * Short line for Settings: app version, OTA label, channel, and update id /
+ * embedded so you can confirm which bundle is running.
+ */
+export function getAppVersionDetail(): string {
+  return `${getAppVersion()} · ${getAppBuildDetail()}`;
 }

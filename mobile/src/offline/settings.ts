@@ -343,7 +343,7 @@ export const memories = {
     const current = memoryResource.cached(client);
     const { op } = change;
     if ((op.type === "add" || op.type === "update") && privateFact(normalizeMemoryText(op.text))) {
-      throw new Error("Use Personal profile for identity details. Don’t save sensitive information or secrets in memory.");
+      throw new Error("Use your Account profile for identity details. Don’t save sensitive information or secrets in memory.");
     }
     if (op.type === "add") {
       const last = current?.lastLocalIndex ?? current?.entries.reduce((min, entry) => Math.min(min, entry.index), 0) ?? 0;

@@ -85,6 +85,7 @@ export const queryKeys = {
   tasks: ["tasks"] as const,
   task: (id: string) => ["tasks", id] as const,
   library: ["library"] as const,
+  dataStorage: ["data-storage"] as const,
   quotes: ["quotes"] as const,
   quotesForChat: (chatId: string) => ["quotes", "chat", chatId] as const,
   projects: ["projects"] as const,

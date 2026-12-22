@@ -5,14 +5,11 @@ import {
   Alert,
   Platform,
   Pressable,
-  Share,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
-import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import * as Sharing from "expo-sharing";
 import { router, useFocusEffect } from "expo-router";
 import { CameraIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
@@ -27,7 +24,9 @@ import {
   SettingsSection,
   SettingsSecureField,
 } from "@/components/ui/settings-form";
+import { AccountPersonalProfile } from "@/components/settings/account-personal-profile";
 import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
+import { useProfileEditor } from "@/components/settings/use-profile-editor";
 import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { SettingsRow } from "@/components/ui/settings-row";
@@ -41,7 +40,6 @@ import {
   updateAccountPhoto,
 } from "@/src/profile-photo";
 import { sessionInvalid } from "@/src/session-store";
-import { deleteTempFileSafe } from "@/src/local-data-wipe";
 import {
   appLockPreferenceLabel,
   getAppLockPreference,
@@ -79,8 +77,8 @@ type AccountProvidersResponse = {
 
 /**
  * Account settings: better-auth name, email, password (change or initial set),
- * linked OAuth sign-in providers (Google / Apple), ZIP data export, and
- * account deletion (cancels active Stripe subscriptions automatically).
+ * linked OAuth sign-in providers (Google / Apple), and account deletion
+ * (cancels active Stripe subscriptions automatically).
  */
 export function AccountScreen() {
   const {
@@ -92,6 +90,7 @@ export function AccountScreen() {
     setViewerEmail,
     signOut,
   } = useAuth();
+  const profileEditor = useProfileEditor();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
@@ -134,8 +133,6 @@ export function AccountScreen() {
 
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [exportBusy, setExportBusy] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (viewerName != null) {
@@ -200,63 +197,6 @@ export function AccountScreen() {
     providersState?.providers.find((p) => p.providerId === "google") ?? null;
   const appleLink =
     providersState?.providers.find((p) => p.providerId === "apple") ?? null;
-
-  const onExportData = useCallback(() => {
-    if (exportBusy) return;
-    setExportBusy(true);
-    setExportError(null);
-    void (async () => {
-      try {
-        const auth = await requireStepUpAuth("Confirm exporting your Pearl data");
-        if (!auth.ok) {
-          if (auth.error) setExportError(auth.error);
-          return;
-        }
-        const credential = getAuthCookie();
-        const response = await fetch(`${AGENT_URL}/api/account/export`, {
-          headers: credential
-            ? { authorization: `Bearer ${credential}` }
-            : undefined,
-        });
-        if (response.status === 401) {
-          sessionInvalid();
-          throw new Error("Signed out. Sign in again.");
-        }
-        if (!response.ok) {
-          throw new Error(
-            await authErrorMessage(response, "Could not export data."),
-          );
-        }
-        const stamp = new Date().toISOString().slice(0, 10);
-        const filename = `pearl-export-${stamp}.zip`;
-        const buffer = await response.arrayBuffer();
-        const file = new File(Paths.cache, filename);
-        file.create({ overwrite: true });
-        file.write(new Uint8Array(buffer));
-        try {
-          if (Platform.OS === "ios") {
-            await Share.share({ url: file.uri, title: filename });
-          } else if (await Sharing.isAvailableAsync()) {
-            await Sharing.shareAsync(file.uri, {
-              dialogTitle: filename,
-              mimeType: "application/zip",
-              UTI: "public.zip-archive",
-            });
-          } else {
-            await Share.share({ url: file.uri, title: filename });
-          }
-        } finally {
-          deleteTempFileSafe(file);
-        }
-      } catch (cause) {
-        setExportError(
-          cause instanceof Error ? cause.message : "Could not export data.",
-        );
-      } finally {
-        setExportBusy(false);
-      }
-    })();
-  }, [exportBusy]);
 
   const applyPickedPhoto = useCallback(
     async (asset: ImagePicker.ImagePickerAsset) => {
@@ -436,6 +376,7 @@ export function AccountScreen() {
         setViewerName(trimmed);
         setName(trimmed);
         setNameDraft(trimmed);
+        await profileEditor.save({ displayName: trimmed }, () => {});
         setNameHint("Saved");
       } catch (cause) {
         setNameError(
@@ -445,7 +386,7 @@ export function AccountScreen() {
         setNameSaving(false);
       }
     })();
-  }, [name, nameDraft, nameSaving, setViewerName]);
+  }, [name, nameDraft, nameSaving, profileEditor, setViewerName]);
 
   const onSaveEmail = useCallback(() => {
     const trimmed = emailDraft.trim().toLowerCase();
@@ -1023,6 +964,8 @@ export function AccountScreen() {
           <SettingsFormText tone="destructive">{nameError}</SettingsFormText>
         ) : null}
 
+        <AccountPersonalProfile editor={profileEditor} />
+
         <SettingsSection title="Security">
           <SettingsRow
             label={hasPassword ? "Change password" : "Set password"}
@@ -1085,22 +1028,6 @@ export function AccountScreen() {
         ) : null}
         {emailHint ? (
           <SettingsFormText tone="secondary">{emailHint}</SettingsFormText>
-        ) : null}
-
-        <SettingsSection
-          title="Data & privacy"
-          footer="Downloads a ZIP archive containing your profile, memory, projects, goals, tasks, documents, decrypted wiki, scheduled jobs, and activity log."
-        >
-          <SettingsRow
-            label={exportBusy ? "Exporting data…" : "Export all data"}
-            detail="ZIP archive"
-            onPress={onExportData}
-            accessibilityLabel="Export all data"
-          />
-        </SettingsSection>
-
-        {exportError ? (
-          <SettingsFormText tone="destructive">{exportError}</SettingsFormText>
         ) : null}
 
         {passwordHint ? (

@@ -1,6 +1,5 @@
-import { IdentityScreen } from "@/components/settings/identity-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
 
 export default function Identity() {
-  return <RequireSignedIn><IdentityScreen /></RequireSignedIn>;
+  return <Redirect href="/settings/account" />;
 }

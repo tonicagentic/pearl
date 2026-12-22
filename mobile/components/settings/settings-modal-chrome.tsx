@@ -25,6 +25,7 @@ import { getPluginById } from "../../../lib/plugins/catalog";
 const TITLE_BY_SEGMENT: Record<string, string> = {
   index: "Settings",
   account: "Account",
+  data: "Data & Storage",
   appearance: "Appearance",
   identity: "Identity",
   memory: "Memory",

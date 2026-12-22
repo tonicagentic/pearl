@@ -52,9 +52,9 @@ export function ChatScreen() {
           icon={
             <Icon as={ClipboardListIcon} className="size-5 text-foreground" />
           }
-          label="Plan"
-          detail="Travel and how you plan"
-          onPress={() => router.push("/settings/plan")}
+          label="Personal details"
+          detail="Preferences and sizes"
+          onPress={() => router.push("/settings/account")}
           showSeparator
         />
         <SettingsRow
