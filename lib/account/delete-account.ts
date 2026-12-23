@@ -166,7 +166,7 @@ async function cancelStripeSubscriptionsForUser(userId: string): Promise<void> {
  */
 async function deleteFinanceDataForUser(userId: string): Promise<string[]> {
   if (!process.env.FINANCE_DATABASE_URL?.trim()) {
-    return [];
+    throw new Error("Finance database is unavailable; account deletion aborted.");
   }
 
   const taxBlobUrls: string[] = [];
@@ -339,12 +339,10 @@ export async function deleteUserAccount(userId: string): Promise<void> {
     console.error("[account] Stripe subscription cleanup error", error);
   }
 
-  let financeBlobUrls: string[] = [];
-  try {
-    financeBlobUrls = await deleteFinanceDataForUser(userId);
-  } catch (error) {
-    console.error("[account] finance schema cleanup error", error);
-  }
+  // Finance tables intentionally have no FK to public.user. If this cleanup
+  // fails, abort before deleting the main user or the ledger rows become
+  // ownerless and production verification can no longer prove isolation.
+  const financeBlobUrls = await deleteFinanceDataForUser(userId);
 
   let mainBlobTargets: string[] = [];
   try {

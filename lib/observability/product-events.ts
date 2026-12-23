@@ -1,4 +1,6 @@
-import { after } from "next/server";
+// Include the file extension so this shared module also loads under Node ESM
+// tests; Next publishes server.js with matching server.d.ts declarations.
+import { after } from "next/server.js";
 
 import {
   distinctIdFromHeaders,

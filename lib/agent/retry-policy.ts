@@ -308,6 +308,9 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Businesses hub detail read, no side effect.",
   ),
+  list_business_payees: read,
+  list_1099_candidates: read,
+  upsert_business_payee: write,
   list_business_obligations: policy(
     true,
     ["network", "timeout"],
@@ -330,7 +333,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     false,
     [],
     1,
-    "Creates an issue and links it; blind retry may duplicate tasks.",
+    "Creates an issue and links it; re-read obligations and issues before retrying to avoid double tasks.",
   ),
   write_project_file: policy(
     true,
@@ -351,6 +354,9 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "DB read of one routine or template, no side effect.",
   ),
+  mark_responsibility_routine_done: write,
+  upsert_responsibility_routine: write,
+  upsert_responsibility_template: write,
   list_wiki_pages: policy(
     true,
     ["network", "timeout"],
@@ -423,6 +429,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Blob content read (URL-restricted), no side effect.",
   ),
+  open_document: read,
   // Issues (docs/issues-areas-plan.md).
   list_issues: policy(
     true,
@@ -726,6 +733,8 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     1,
     "Creates a Typefully draft after approval; a blind retry can double drafts — re-read the draft list first.",
   ),
+  read_tax_workspace: read,
+  write_tax_workspace: write,
   list_luma_events: policy(
     true,
     ["network", "timeout"],
@@ -756,6 +765,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Read-only iCloud Mail IMAP inbox search, no side effect.",
   ),
+  modify_gmail_threads: write,
   list_shopify_orders: policy(
     true,
     ["network", "timeout"],

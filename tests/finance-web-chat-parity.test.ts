@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import {
   bankFeedState,
@@ -193,7 +194,7 @@ test("chat reflects stored feed, review and spend data without inferring stateme
 
 test("finances playbook reflects confirmed reconciliation writes", async () => {
   const file = await readFile(
-    "/Users/alex/Projects/pearl/pearl/agent/instructions/lib/playbooks.md",
+    join(import.meta.dirname, "../agent/instructions/lib/playbooks.md"),
     "utf8",
   );
   assert.ok(!file.includes("Ledger reads are read-only here"));

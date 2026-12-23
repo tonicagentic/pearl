@@ -1,4 +1,5 @@
 import { defineTool } from "eve/tools";
+import { always } from "eve/tools/approval";
 import { z } from "zod";
 
 import { loadBusinessHub, upsertBusinessResource } from "@/lib/business/hubs";
@@ -10,6 +11,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 export default defineTool({
   description:
     "Create an issue task from a Businesses obligation and link it back to the obligation.",
+  approval: always(),
   inputSchema: z.object({
     businessId: z.string().min(1),
     obligationId: z.string().min(1),

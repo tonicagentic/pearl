@@ -67,6 +67,26 @@ test("quarantine only unmatched books, restore proven routes and isolate both ru
     [{ cursor: "cursor-absent", access_token_enc: "synthetic" }]);
   assert.deepEqual((await db.query(`SELECT * FROM public.plaid_item_index`)).rows,
     [{ user_id: "present", item_id: "item-present" }]);
+  // A later deletion incident must append to the existing quarantine without
+  // replacing its prior evidence or attempting to recreate the runtime role.
+  await db.query(`
+    INSERT INTO finance.entities (id, user_id, name, slug, tax_class)
+      VALUES ('absent-2', 'absent-2', 'Personal', 'me-2', 'individual');
+    INSERT INTO finance.accounts (id,user_id,entity_id,name,type)
+      VALUES ('absent-2','absent-2','absent-2','Bank','bank');
+    INSERT INTO finance.transactions (id,user_id,account_id,entity_id,date,amount,type)
+      VALUES ('absent-2','absent-2','absent-2','absent-2','2026-12-16',-5,'expense');
+  `);
+  assert.deepEqual(await recoverOwners(db, {
+    ...options,
+    expected: { users: 1, routes: 0, tables: {
+      accounts: 1, entities: 1, transactions: 1,
+    } },
+    commit: true,
+  }), {
+    committed: true, quarantinedOwners: 1, restoredRoutes: 0,
+  });
+  assert.equal((await db.query(`SELECT * FROM finance_quarantine.transactions`)).rowCount, 2);
   const client = (user: string) => new Client({ host: db.host, port: 5432, database: "postgres", user });
   const main = client("pearl_main_runtime");
   const app = client("finance_app");

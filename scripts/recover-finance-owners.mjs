@@ -21,14 +21,16 @@ function check(ok, reason) {
 async function provisionRuntime(db, password) {
   check(/^[0-9a-f]{64}$/.test(password ?? ""), "Invalid runtime configuration");
   // Parameterize the secret and keep it out of the command line and SQL text.
-  // CREATE (not ALTER) prevents taking over an existing role on retry.
+  // Never alter an existing role or its password during an incident recovery.
   await db.query("SELECT set_config('pearl.runtime_password', $1, true)", [password]);
   await db.query(`
     SET LOCAL password_encryption = 'scram-sha-256';
     DO $$
     BEGIN
-      EXECUTE format('CREATE ROLE pearl_main_runtime LOGIN NOINHERIT PASSWORD %L',
-        current_setting('pearl.runtime_password'));
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pearl_main_runtime') THEN
+        EXECUTE format('CREATE ROLE pearl_main_runtime LOGIN NOINHERIT PASSWORD %L',
+          current_setting('pearl.runtime_password'));
+      END IF;
     END $$;
     GRANT USAGE ON SCHEMA public, body TO pearl_main_runtime;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, body TO pearl_main_runtime;
@@ -38,6 +40,12 @@ async function provisionRuntime(db, password) {
     ALTER DEFAULT PRIVILEGES IN SCHEMA public, body
       GRANT USAGE, SELECT ON SEQUENCES TO pearl_main_runtime;
   `);
+  const { rows } = await db.query(`
+    SELECT rolcanlogin, rolinherit, rolsuper, rolbypassrls
+    FROM pg_roles WHERE rolname = 'pearl_main_runtime'
+  `);
+  check(rows.length === 1 && rows[0].rolcanlogin && !rows[0].rolinherit &&
+    !rows[0].rolsuper && !rows[0].rolbypassrls, "Unsafe existing main runtime role");
 }
 
 export async function recoverOwners(db, { password, expected, commit = false }) {
@@ -87,23 +95,35 @@ export async function recoverOwners(db, { password, expected, commit = false }) 
     check(!external.rowCount, "External ledger references need review");
     await provisionRuntime(db, password);
     await db.query(`
-      CREATE SCHEMA finance_quarantine;
+      CREATE SCHEMA IF NOT EXISTS finance_quarantine;
       REVOKE ALL ON SCHEMA finance_quarantine FROM PUBLIC, finance_app, pearl_main_runtime;
     `);
+    const archive = await db.query(`
+      SELECT pg_get_userbyid(nspowner) = current_user AS owner
+      FROM pg_namespace WHERE nspname = 'finance_quarantine'
+    `);
+    check(archive.rows.length === 1 && archive.rows[0].owner,
+      "Unexpected quarantine schema owner");
     // Copy every column before removing any active row. Typed, owner-only
     // tables preserve the original IDs, encrypted values and timestamps.
     for (const name of childFirst.filter(key => affected[key])) {
-      await db.query(`CREATE TABLE finance_quarantine."${name}" AS
+      const recoveryTable = `finance_recovery_${name}`;
+      await db.query(`CREATE TEMP TABLE "${recoveryTable}" ON COMMIT DROP AS
         SELECT * FROM finance."${name}" WHERE user_id=ANY($1::text[])`, [missing]);
       const { rows } = await db.query(`
         SELECT user_id AS principal, count(*) AS records,
           ${name === "transactions" ? "sum(amount)" : "NULL::numeric"} AS total,
           sha256(string_agg(digest, ''::bytea ORDER BY digest)) AS checksum
         FROM (SELECT user_id, ${name === "transactions" ? "amount," : ""}
-          sha256(convert_to(to_jsonb(t)::text,'UTF8')) AS digest FROM finance_quarantine."${name}" t) q
+          sha256(convert_to(to_jsonb(t)::text,'UTF8')) AS digest FROM "${recoveryTable}" t) q
         GROUP BY 1 ORDER BY 1`);
       check(isDeepStrictEqual(rows, before.data.get(name).filter(r => principals.has(r.principal))),
         "Archive checksum mismatch");
+      await db.query(`CREATE TABLE IF NOT EXISTS finance_quarantine."${name}" AS
+        SELECT * FROM finance."${name}" WITH NO DATA`);
+      const archived = await db.query(`INSERT INTO finance_quarantine."${name}"
+        SELECT * FROM "${recoveryTable}"`);
+      check(archived.rowCount === affected[name], "Unexpected archive row change");
     }
     await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA finance_quarantine FROM PUBLIC, finance_app, pearl_main_runtime`);
     for (const name of childFirst.filter(key => affected[key])) {

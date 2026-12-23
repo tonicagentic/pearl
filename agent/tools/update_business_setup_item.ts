@@ -1,4 +1,5 @@
 import { defineTool } from "eve/tools";
+import { once } from "eve/tools/approval";
 import { z } from "zod";
 
 import { upsertBusinessResource } from "@/lib/business/hubs";
@@ -9,6 +10,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 export default defineTool({
   description:
     "Update one setup checklist item in a Businesses hub (status/notes).",
+  approval: once(),
   inputSchema: z.object({
     businessId: z.string().min(1),
     itemId: z.string().min(1),

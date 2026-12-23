@@ -62,7 +62,7 @@ describe("subagentRowActivity", () => {
           ],
         },
       ]),
-      "Running pnpm tsc --noEmit",
+      "Running tsc --noEmit",
     );
   });
 

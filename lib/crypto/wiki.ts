@@ -31,7 +31,7 @@ export type WikiCryptoEnv = {
 export function resolveWikiMasterKey(
   env: WikiCryptoEnv = process.env,
 ): Buffer {
-  const raw = (env["WIKI_MASTER_KEY"] ?? process.env["WIKI_MASTER_KEY"])?.trim();
+  const raw = env["WIKI_MASTER_KEY"]?.trim();
   if (!raw) {
     throw new WikiCryptoError("WIKI_MASTER_KEY is not configured.");
   }
