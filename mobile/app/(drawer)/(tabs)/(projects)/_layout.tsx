@@ -15,7 +15,8 @@ export default function ProjectsStackLayout() {
       <Stack.Screen name="projects/index" options={{ title: "Projects" }} />
       <Stack.Screen
         name="projects/[id]/index"
-        options={{ title: "Project" }}
+        // The fixed title and tabs need to lay out below the native header.
+        options={{ title: "Project", headerTransparent: false }}
       />
       <Stack.Screen
         name="projects/[id]/notes/[noteId]"

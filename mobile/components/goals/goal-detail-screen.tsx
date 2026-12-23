@@ -28,6 +28,7 @@ import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
+import { HUB_NAV_GAP } from "@/components/ui/hub-list-padding";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
@@ -124,8 +125,6 @@ function GoalDetailScreenInner({
   const {
     tab,
     setTab,
-    contentTop,
-    scrollInsetAdjustment,
     contentBottom,
     promptNewUpdate: promptUpdate,
   } = useEntityDetailChrome<GoalTab>("overview");
@@ -428,7 +427,7 @@ function GoalDetailScreenInner({
         title="Goal"
         leading="back"
         onBack={leaveGoal}
-        contentPaddingTop={contentTop}
+        contentPaddingTop={HUB_NAV_GAP}
       >
         {offline || error ? (
           <ErrorState variant={offline ? "offline" : undefined}
@@ -444,7 +443,7 @@ function GoalDetailScreenInner({
       leading="back"
       onBack={leaveGoal}
       actions={chromeActions}
-      contentPaddingTop={contentTop}
+      contentPaddingTop={HUB_NAV_GAP}
     >
       <View style={{ flex: 1, backgroundColor }} className="flex-1">
         <View className="gap-3 px-5 pt-3">
@@ -530,7 +529,7 @@ function GoalDetailScreenInner({
             className="flex-1"
             automaticallyAdjustKeyboardInsets
             contentContainerStyle={{ paddingBottom: contentBottom }}
-            contentInsetAdjustmentBehavior={scrollInsetAdjustment}
+            contentInsetAdjustmentBehavior="never"
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
           >

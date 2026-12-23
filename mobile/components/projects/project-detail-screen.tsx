@@ -48,6 +48,7 @@ import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
+import { HUB_NAV_GAP } from "@/components/ui/hub-list-padding";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { AttachNoteSheet } from "@/components/notes/attach-note-sheet";
@@ -202,8 +203,6 @@ function ProjectDetailScreenInner({
   const {
     tab,
     setTab,
-    contentTop,
-    scrollInsetAdjustment,
     contentBottom,
     promptNewUpdate: promptUpdate,
   } = useEntityDetailChrome<ProjectTab>("overview");
@@ -910,7 +909,7 @@ function ProjectDetailScreenInner({
         title="Project"
         leading={chromeLeading}
         onBack={chromeLeading === "back" ? leaveProject : undefined}
-        contentPaddingTop={contentTop}
+        contentPaddingTop={HUB_NAV_GAP}
       >
         {offline || error ? (
           <ErrorState variant={offline ? "offline" : undefined}
@@ -939,7 +938,7 @@ function ProjectDetailScreenInner({
       leading={chromeLeading}
       onBack={chromeLeading === "back" ? leaveProject : undefined}
       actions={chromeActions}
-      contentPaddingTop={contentTop}
+      contentPaddingTop={HUB_NAV_GAP}
     >
       <View className="flex-1">
         <View className="gap-3 px-5 pt-3">
@@ -1043,7 +1042,7 @@ function ProjectDetailScreenInner({
                   paddingTop: 12,
                   paddingBottom: contentBottom,
                 }}
-                contentInsetAdjustmentBehavior={scrollInsetAdjustment}
+                contentInsetAdjustmentBehavior="never"
                 keyboardShouldPersistTaps="handled"
               >
                 <ActivityUpdatesSection
@@ -1107,7 +1106,7 @@ function ProjectDetailScreenInner({
               paddingTop: 12,
               paddingBottom: contentBottom,
             }}
-            contentInsetAdjustmentBehavior={scrollInsetAdjustment}
+            contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
           >
             <View className="gap-2">

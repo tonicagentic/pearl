@@ -93,7 +93,11 @@ export default function WorkspaceStackLayout() {
         options={{ title: "Edit Scheduled Job", headerShown: false, presentation: "modal" }}
       />
       <Stack.Screen name="goals/index" options={{ title: "Goals" }} />
-      <Stack.Screen name="goals/[id]" options={{ title: "Goal" }} />
+      <Stack.Screen
+        name="goals/[id]"
+        // The fixed title and tabs need to lay out below the native header.
+        options={{ title: "Goal", headerTransparent: false }}
+      />
       <Stack.Screen name="tasks/[id]" options={{ title: "Task" }} />
       <Stack.Screen name="goals/task/[id]" options={{ title: "Task" }} />
       <Stack.Screen

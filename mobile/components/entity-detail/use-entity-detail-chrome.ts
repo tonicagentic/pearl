@@ -3,26 +3,12 @@ import { Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { homeTabBarHeight } from "@/components/home/home-tab-bar-layout";
-import {
-  hubContentPaddingTop,
-  hubListContentBottom,
-  hubScrollInsetAdjustment,
-} from "@/components/ui/hub-list-padding";
-import { useStableHeaderHeight } from "@/src/use-stable-header-height";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 
 /** Shared bottom inset + update prompt for goal/project detail hubs. */
 export function useEntityDetailChrome<T extends string>(initialTab: T) {
   const [tab, setTab] = useState<T>(initialTab);
   const insets = useSafeAreaInsets();
-  const headerHeight = useStableHeaderHeight();
-  const contentTop = useMemo(
-    () => hubContentPaddingTop(headerHeight),
-    [headerHeight],
-  );
-  const scrollInsetAdjustment = useMemo(
-    () => hubScrollInsetAdjustment(contentTop),
-    [contentTop],
-  );
 
   const contentBottom = useMemo(
     () =>
@@ -71,8 +57,6 @@ export function useEntityDetailChrome<T extends string>(initialTab: T) {
   return {
     tab,
     setTab,
-    contentTop,
-    scrollInsetAdjustment,
     contentBottom,
     promptNewUpdate,
   };
