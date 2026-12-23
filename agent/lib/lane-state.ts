@@ -4,6 +4,10 @@ import {
   laneNeedsImageSurface,
   type PearlLane,
 } from "@/lib/pearl-lane";
+import {
+  currentTurnBudget,
+  turnBudgetStatus,
+} from "./turn-budget.ts";
 
 /**
  * Lane chosen by the parent model router for this model call.
@@ -27,16 +31,26 @@ export function currentPearlLane(): PearlLane | null {
 
 export function toolSurfaceEnabled(): boolean {
   const lane = currentPearlLane();
-  return lane === null || lane === "tools";
+  return (
+    !turnBudgetStatus(currentTurnBudget(), lane).synthesize &&
+    (lane === null || lane === "tools")
+  );
 }
 
 export function analysisSurfaceEnabled(): boolean {
   const lane = currentPearlLane();
-  return lane === null || lane === "analysis";
+  return (
+    !turnBudgetStatus(currentTurnBudget(), lane).synthesize &&
+    (lane === null || lane === "analysis")
+  );
 }
 
 export function imageSurfaceEnabled(turnHint?: string): boolean {
-  return laneNeedsImageSurface(currentPearlLane(), turnHint ?? "");
+  const lane = currentPearlLane();
+  return (
+    !turnBudgetStatus(currentTurnBudget(), lane).synthesize &&
+    laneNeedsImageSurface(lane, turnHint ?? "")
+  );
 }
 
 function contentText(content: unknown): string {

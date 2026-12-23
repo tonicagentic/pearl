@@ -5,6 +5,7 @@
  */
 
 import type { PearlLane } from "@/lib/pearl-lane";
+import { turnBudgetLimits } from "@/agent/lib/turn-budget";
 
 const MIN_UNIT_CHARS = 16;
 const MAX_UNIT_CHARS = 240;
@@ -254,7 +255,11 @@ export function resolveQuickStepPolicy(input: {
       toolChoice: "auto" as const,
     };
   }
-  if (input.stepNumber > 0 && input.toolRounds >= MAX_QUICK_TOOL_ROUNDS) {
+  const softToolRounds = Math.min(
+    MAX_QUICK_TOOL_ROUNDS,
+    turnBudgetLimits(input.lane).softToolCalls,
+  );
+  if (input.stepNumber > 0 && input.toolRounds >= softToolRounds) {
     return { toolChoice: "none" as const };
   }
   return {};

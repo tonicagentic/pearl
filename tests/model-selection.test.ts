@@ -159,17 +159,17 @@ describe("resolvePinnedModelForStep", () => {
     };
   }
 
-  it("defaults DEFAULT_MODEL to GPT 6.2 Sol with medium thinking effort", () => {
+  it("keeps Sol as the catalog default while routing unpinned traffic cheaply", () => {
     clearOverride();
     assert.equal(DEFAULT_MODEL, "openai/gpt-6.2-sol");
     assert.equal(DEFAULT_MODEL_REASONING, "medium");
     assert.equal(CLIENT_MODEL_REASONING["gpt-6.2-sol"], "medium");
     const selection = resolvePinnedModelForStep([]);
-    assert.equal(selection.model, DEFAULT_MODEL);
-    assert.equal(selection.reasoning, "medium");
+    assert.equal(selection.model, "thinkingmachines/inkling-2-mini");
+    assert.equal(selection.reasoning, "low");
     assert.equal(gatewayOf(selection).zeroDataRetention, true);
     assert.equal(gatewayOf(selection).disallowPromptTraining, true);
-    assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+    assert.equal(gatewayOf(selection).inferenceRegion, undefined);
   });
 
   it("distinguishes explicit auto marker from missing marker", () => {
@@ -197,10 +197,10 @@ describe("resolvePinnedModelForStep", () => {
     }
   });
 
-  it("falls back to the default model when an old picker key is sent", () => {
+  it("treats an old picker key as unpinned balanced traffic", () => {
     clearOverride();
     const selection = resolvePinnedModelForStep([markerMessage("gpt-6-sol")]);
-    assert.equal(selection.model, DEFAULT_MODEL);
+    assert.equal(selection.model, "thinkingmachines/inkling-2-mini");
     assert.equal(gatewayOf(selection).zeroDataRetention, true);
   });
 

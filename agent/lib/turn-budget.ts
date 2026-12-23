@@ -1,0 +1,186 @@
+import { defineState } from "eve/context";
+
+import type { PearlLane } from "@/lib/pearl-lane";
+
+export type TurnBudgetState = {
+  readonly turnId: string | null;
+  readonly modelCalls: number;
+  readonly toolCalls: number;
+  readonly questionRounds: number;
+  readonly toolFamilies: Readonly<Record<string, number>>;
+};
+
+export type TurnBudgetEvent =
+  | { readonly type: "turn_started"; readonly turnId: string }
+  | { readonly type: "model_requested" }
+  | { readonly type: "tool_requested"; readonly toolName: string };
+
+export type TurnBudgetLimits = {
+  readonly softModelCalls: number;
+  readonly hardModelCalls: number;
+  readonly softToolCalls: number;
+  readonly hardToolCalls: number;
+  readonly maxQuestionRounds: number;
+};
+
+const LIMITS: Readonly<Record<PearlLane | "ambiguous", TurnBudgetLimits>> = {
+  voice: {
+    softModelCalls: 2,
+    hardModelCalls: 4,
+    softToolCalls: 1,
+    hardToolCalls: 4,
+    maxQuestionRounds: 1,
+  },
+  think: {
+    softModelCalls: 2,
+    hardModelCalls: 4,
+    softToolCalls: 1,
+    hardToolCalls: 3,
+    maxQuestionRounds: 1,
+  },
+  tools: {
+    softModelCalls: 4,
+    hardModelCalls: 6,
+    softToolCalls: 4,
+    hardToolCalls: 8,
+    maxQuestionRounds: 2,
+  },
+  analysis: {
+    softModelCalls: 5,
+    hardModelCalls: 7,
+    softToolCalls: 5,
+    hardToolCalls: 10,
+    maxQuestionRounds: 2,
+  },
+  ambiguous: {
+    softModelCalls: 4,
+    hardModelCalls: 6,
+    softToolCalls: 4,
+    hardToolCalls: 8,
+    maxQuestionRounds: 2,
+  },
+};
+
+export function emptyTurnBudget(turnId: string | null = null): TurnBudgetState {
+  return {
+    turnId,
+    modelCalls: 0,
+    toolCalls: 0,
+    questionRounds: 0,
+    toolFamilies: {},
+  };
+}
+
+export function normalizeTurnBudget(value: unknown): TurnBudgetState {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return emptyTurnBudget();
+  }
+  const record = value as Record<string, unknown>;
+  const number = (field: unknown) =>
+    typeof field === "number" && Number.isFinite(field) && field >= 0
+      ? Math.floor(field)
+      : 0;
+  const families =
+    record.toolFamilies &&
+    typeof record.toolFamilies === "object" &&
+    !Array.isArray(record.toolFamilies)
+      ? Object.fromEntries(
+          Object.entries(record.toolFamilies as Record<string, unknown>)
+            .filter(([, count]) => typeof count === "number" && count >= 0)
+            .map(([family, count]) => [family, Math.floor(count as number)]),
+        )
+      : {};
+  return {
+    turnId: typeof record.turnId === "string" ? record.turnId : null,
+    modelCalls: number(record.modelCalls),
+    toolCalls: number(record.toolCalls),
+    questionRounds: number(record.questionRounds),
+    toolFamilies: families,
+  };
+}
+
+export function toolFamily(toolName: string): string {
+  if (toolName === "eve__search" || toolName === "web_search") return "search";
+  if (toolName === "web_fetch") return "fetch";
+  const qualified = toolName.lastIndexOf("__");
+  const leaf = qualified >= 0 ? toolName.slice(qualified + 2) : toolName;
+  return leaf.split("_")[0] || leaf;
+}
+
+export function reduceTurnBudget(
+  current: TurnBudgetState,
+  event: TurnBudgetEvent,
+): TurnBudgetState {
+  if (event.type === "turn_started") return emptyTurnBudget(event.turnId);
+  if (event.type === "model_requested") {
+    return { ...current, modelCalls: current.modelCalls + 1 };
+  }
+  const family = toolFamily(event.toolName);
+  return {
+    ...current,
+    toolCalls: current.toolCalls + 1,
+    questionRounds:
+      current.questionRounds + (event.toolName === "ask_question" ? 1 : 0),
+    toolFamilies: {
+      ...current.toolFamilies,
+      [family]: (current.toolFamilies[family] ?? 0) + 1,
+    },
+  };
+}
+
+export function turnBudgetLimits(lane: PearlLane | null): TurnBudgetLimits {
+  return LIMITS[lane ?? "ambiguous"];
+}
+
+export function turnBudgetStatus(
+  state: TurnBudgetState,
+  lane: PearlLane | null,
+): {
+  readonly synthesize: boolean;
+  readonly hardStop: boolean;
+  readonly reasons: readonly string[];
+} {
+  const limits = turnBudgetLimits(lane);
+  const reasons: string[] = [];
+  if (state.modelCalls >= limits.softModelCalls) reasons.push("model_calls");
+  if (state.toolCalls >= limits.softToolCalls) reasons.push("tool_calls");
+  if (state.questionRounds >= limits.maxQuestionRounds) {
+    reasons.push("question_rounds");
+  }
+  if ((state.toolFamilies.search ?? 0) >= 3) reasons.push("search_fanout");
+  if ((state.toolFamilies.fetch ?? 0) >= 5) reasons.push("fetch_fanout");
+  return {
+    synthesize: reasons.length > 0,
+    hardStop:
+      state.modelCalls > limits.hardModelCalls ||
+      state.toolCalls > limits.hardToolCalls ||
+      state.questionRounds > limits.maxQuestionRounds ||
+      (state.toolFamilies.search ?? 0) > 5 ||
+      (state.toolFamilies.fetch ?? 0) > 7,
+    reasons,
+  };
+}
+
+export const turnBudgetState = defineState<TurnBudgetState>(
+  "pearl.turn-budget",
+  emptyTurnBudget,
+);
+
+export function updateTurnBudget(event: TurnBudgetEvent): TurnBudgetState {
+  let next = emptyTurnBudget();
+  turnBudgetState.update((current) => {
+    next = reduceTurnBudget(normalizeTurnBudget(current), event);
+    return next;
+  });
+  return next;
+}
+
+export function currentTurnBudget(): TurnBudgetState {
+  try {
+    return normalizeTurnBudget(turnBudgetState.get());
+  } catch {
+    // Pure unit tests invoke dynamic tool definitions without an eve context.
+    // Runtime hooks and dynamic capabilities always have one.
+    return emptyTurnBudget();
+  }
+}

@@ -145,6 +145,26 @@ test("languageModelMicros uses list rates when the gateway omits cost", () => {
   assert.equal(decided.costUsd, 0.042);
 });
 
+test("routine Mini routing is materially cheaper than the Sol baseline", () => {
+  const usage = {
+    inputTokens: 25_000,
+    outputTokens: 500,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  };
+  const mini = languageModelMicros({
+    modelId: "thinkingmachines/inkling-2-mini",
+    ...usage,
+  });
+  const sol = languageModelMicros({
+    modelId: "openai/gpt-6.2-sol",
+    ...usage,
+  });
+  assert.ok(mini);
+  assert.ok(sol);
+  assert.ok(mini.micros <= sol.micros * 0.15);
+});
+
 test("imageMicros prices token-metered image models from tokens", () => {
   assert.deepEqual(
     imageMicros({

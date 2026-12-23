@@ -45,6 +45,7 @@
     "bench:quick:models": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/benchmark.ts",
     "bench:quick:ttft": "node --env-file-if-exists=.env.local scripts/quick-path-ttft.mjs",
     "bench:chat": "node --env-file-if-exists=.env.local scripts/chat-benchmark.mjs",
+    "report:routing": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local scripts/router-history-report.ts",
     "generate:logotypes": "node scripts/generate-logotypes.mjs",
     "sync:pearl-brand": "node scripts/sync-pearl-brand.mjs",
     "secrets:sync:tracing:prod": "node scripts/sync-infisical-to-vercel.mjs --from-env=prod --to-envs=production",

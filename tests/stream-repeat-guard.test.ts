@@ -94,6 +94,17 @@ describe("resolveQuickStepPolicy", () => {
     );
   });
 
+  it("uses a smaller soft synthesis budget for voice turns", () => {
+    assert.deepEqual(
+      resolveQuickStepPolicy({
+        lane: "voice",
+        stepNumber: 1,
+        toolRounds: 1,
+      }),
+      { toolChoice: "none" },
+    );
+  });
+
   it("uses the tools-lane bundle on step 0", () => {
     assert.deepEqual(
       resolveQuickStepPolicy({ lane: "tools", stepNumber: 0, toolRounds: 0 }),

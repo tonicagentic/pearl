@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { PEARL_QUICK_MODEL } from "@/agent/model-router";
-import { resolveClientModelKey } from "@/agent/model-selection";
+import { shouldForceFreeTierAuto } from "@/agent/model-router";
 import { getProfileForPrincipal } from "@/agent/lib/user-profile";
 import { maybeUpgradeChatTitle } from "@/lib/chat/generate-title";
 import { getChatMessageLengthError, MAX_CHAT_MESSAGE_CHARS } from "@/lib/chat/limits";
@@ -19,6 +18,7 @@ import {
   recordUsage,
   releaseReservation,
 } from "@/lib/billing/ledger";
+import { getBillingAccess } from "@/lib/billing/accounts";
 import {
   createChat,
   getChatForUser,
@@ -116,9 +116,6 @@ export async function POST(request: Request) {
     readonly model?: string | null;
   } | null;
 
-  const pinnedModel = resolveClientModelKey(body?.model);
-  const quickModelId = pinnedModel?.model ?? PEARL_QUICK_MODEL;
-
   const parsed = body?.temporary === undefined ? null : temporaryTurn.safeParse(body.temporary);
   if (parsed && (!parsed.success || body?.chatId != null || body?.message !== undefined)) {
     return NextResponse.json({ error: "Invalid temporary chat." }, { status: 400 });
@@ -167,7 +164,7 @@ export async function POST(request: Request) {
   let existingChat: Awaited<ReturnType<typeof getChatForUser>> | null = null;
   let createdChat: Awaited<ReturnType<typeof createChat>> | null = null;
 
-  const [rl, spendGate, chatRow, preloadedMemories] = await Promise.all([
+  const [rl, spendGate, billingAccess, chatRow, preloadedMemories] = await Promise.all([
     enforceRateLimit({
       prefix: "chat-quick",
       key: viewer.id,
@@ -185,6 +182,7 @@ export async function POST(request: Request) {
       userId: viewer.id,
       reason: "quick-path",
     }),
+    getBillingAccess(viewer.id),
     temporary
       ? null
       : requestedChatId
@@ -194,6 +192,7 @@ export async function POST(request: Request) {
   ]);
   rateLimitResult = rl;
   gate = spendGate;
+  const forceFreeTier = shouldForceFreeTierAuto(billingAccess);
   if (requestedChatId) {
     existingChat = chatRow as Awaited<ReturnType<typeof getChatForUser>>;
   } else if (!temporary) {
@@ -276,6 +275,7 @@ export async function POST(request: Request) {
     readonly firstUserText: string;
     readonly runId: string;
     readonly usagePromise: PromiseLike<unknown>;
+    readonly modelId: string;
   };
   let resolvePostStream: (work: PostStreamWork | null) => void = () => {};
   let settledPostStream = false;
@@ -314,7 +314,7 @@ export async function POST(request: Request) {
           reservationId: gate.reservationId,
           metadata: {
             path: "quick",
-            modelId: quickModelId,
+            modelId: work.modelId,
             inputTokens: usageRecord?.inputTokens ?? null,
             outputTokens: usageRecord?.outputTokens ?? null,
             ...(!temporary ? { chatId: work.chatId } : {}),
@@ -339,6 +339,7 @@ export async function POST(request: Request) {
           messages: historyMessages,
           latestUserMessage: message,
           modelKey: body?.model ?? null,
+          forceFreeTier,
           resolveUsage: request.headers.get("x-pearl-benchmark") === "1",
           memories: preloadedMemories,
           abortSignal: request.signal,
@@ -440,6 +441,7 @@ export async function POST(request: Request) {
             resolvePostStream({
               chatId, firstUserText: message, runId,
               usagePromise: turnResult.rawUsagePromise ?? Promise.resolve(null),
+              modelId: turnResult.modelId,
             });
             controller.enqueue(encodeEvent({
               type: "error",
@@ -469,6 +471,7 @@ export async function POST(request: Request) {
           firstUserText,
           runId,
           usagePromise: turnResult.rawUsagePromise ?? Promise.resolve(null),
+          modelId: turnResult.modelId,
         });
         controller.close();
       } catch (error) {

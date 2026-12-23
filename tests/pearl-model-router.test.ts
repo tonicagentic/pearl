@@ -15,6 +15,7 @@ import {
   PEARL_AUTO_MODEL_IDS,
   PEARL_AUTO_OPTION_DESCRIPTIONS,
   PEARL_CONVERSATION_MODEL,
+  PEARL_DOCUMENT_MODEL,
   PEARL_FREE_MODEL_IDS,
   PEARL_FREE_MODELS,
   PEARL_QUICK_FALLBACK,
@@ -23,6 +24,7 @@ import {
   PEARL_REASONING_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
   PEARL_ROUTINE_MODEL,
+  balancedRouteForMessages,
   freeTierSelectionForMessages,
   latestUserText,
   pearlRouteForStep,
@@ -51,6 +53,7 @@ import {
   QUICK_VOICE_ACTIVE_TOOLS,
   resolveQuickStepPolicy,
 } from "../lib/chat/stream-repeat-guard.ts";
+import { resolveQuickModelSelection } from "../lib/chat/quick-path-runner.ts";
 
 it("forces free accounts onto server-side Auto routing", () => {
   assert.equal(
@@ -496,6 +499,113 @@ describe("pearl auto options", () => {
   });
 });
 
+describe("balanced paid routing", () => {
+  const route = (content: string) =>
+    balancedRouteForMessages([{ role: "user", content }]);
+
+  it("uses Mini for routine chat and ordinary connected tools", () => {
+    assert.deepEqual(route("Hello Pearl"), {
+      kind: "selected",
+      model: PEARL_ROUTINE_MODEL,
+      reasoning: "low",
+      reason: "routine",
+      confidence: "high",
+    });
+    assert.equal(route("What's on my calendar tomorrow?").kind, "selected");
+    assert.equal(
+      route("What's on my calendar tomorrow?").kind === "selected"
+        ? route("What's on my calendar tomorrow?").model
+        : null,
+      PEARL_ROUTINE_MODEL,
+    );
+  });
+
+  it("reserves stronger cheap models for clear reasoning, documents, and writing", () => {
+    assert.equal(
+      route("Prove this theorem step by step").kind === "selected"
+        ? route("Prove this theorem step by step").model
+        : null,
+      PEARL_REASONING_MODEL,
+    );
+    assert.equal(
+      route("Analyze this contract for diligence").kind === "selected"
+        ? route("Analyze this contract for diligence").model
+        : null,
+      PEARL_DOCUMENT_MODEL,
+    );
+    assert.equal(
+      route("Draft a careful launch memo").kind === "selected"
+        ? route("Draft a careful launch memo").model
+        : null,
+      PEARL_CONVERSATION_MODEL,
+    );
+  });
+
+  it("returns an explicit ambiguous result for context-heavy prompts", () => {
+    const result = route(
+      "I have been wondering about the relationship between cities and memory " +
+        "for a while, across history, architecture, and personal association, " +
+        "and I want to explore it carefully before settling anywhere. There are " +
+        "several competing frames, none of them obviously primary, and the answer " +
+        "depends on how personal recollection, public history, and physical space " +
+        "should be weighted against each other over time.",
+    );
+    assert.deepEqual(result, {
+      kind: "ambiguous",
+      reason: "ambiguous",
+      confidence: "low",
+    });
+  });
+
+  it("keeps quick and durable high-confidence routes in parity", () => {
+    for (const content of [
+      "Hello Pearl",
+      "What's on my calendar tomorrow?",
+      "Prove this theorem step by step",
+      "Analyze this contract for diligence",
+      "Draft a careful launch note",
+    ]) {
+      const messages = [{ role: "user" as const, content }];
+      const durable = pearlRouteForStep(messages).selection;
+      const quick = resolveQuickModelSelection({ messages });
+      assert.equal(quick.modelId, durable?.model, content);
+      assert.equal(quick.reasoning, durable?.reasoning, content);
+    }
+  });
+
+  it("keeps the deterministic choice stable across later tool results", () => {
+    const opening = [{ role: "user", content: "What's on my calendar tomorrow?" }];
+    const first = balancedRouteForMessages(opening);
+    const later = balancedRouteForMessages([
+      ...opening,
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolName: "list_calendar_events",
+            output: { events: [] },
+          },
+        ],
+      },
+    ]);
+    assert.deepEqual(later, first);
+  });
+
+  it("forces quick free-tier turns onto Token Pass models despite a paid pin", () => {
+    const messages = [{ role: "user" as const, content: "Hello Pearl" }];
+    const quick = resolveQuickModelSelection({
+      messages,
+      modelKey: "gpt-6.3-astra",
+      forceFreeTier: true,
+    });
+    assert.equal(quick.source, "free");
+    assert.ok(PEARL_FREE_MODEL_IDS.includes(
+      quick.modelId as (typeof PEARL_FREE_MODEL_IDS)[number],
+    ));
+  });
+});
+
 describe("resolvePinnedModelForStep", () => {
   const originalOverride = process.env.AGENT_MODEL_OVERRIDE;
 
@@ -544,27 +654,31 @@ describe("resolvePinnedModelForStep", () => {
     }
   });
 
-  it("keeps Sol pinned unless auto router is explicitly enabled", () => {
+  it("uses balanced routing by default, preserves explicit Sol, and can roll back", () => {
     clearOverride();
     assert.equal(
       readClientModelSelection([markerMessage(AUTO_MODEL_KEY)]),
       undefined,
     );
     const turn = { role: "user", content: "Hi" };
-    const previous = process.env.PEARL_ENABLE_AUTO_ROUTER;
-    delete process.env.PEARL_ENABLE_AUTO_ROUTER;
+    const previousMode = process.env.PEARL_ROUTER_MODE;
+    delete process.env.PEARL_ROUTER_MODE;
     assert.equal(
       pearlRouteForStep([markerMessage("auto"), turn]).selection?.model,
+      PEARL_ROUTINE_MODEL,
+    );
+    assert.equal(pearlRouteForStep([turn]).selection?.model, PEARL_ROUTINE_MODEL);
+    assert.equal(
+      pearlRouteForStep([markerMessage("gpt-6.2-sol"), turn]).selection?.model,
       PEARL_QUICK_MODEL,
     );
-    process.env.PEARL_ENABLE_AUTO_ROUTER = "1";
-    assert.equal(pearlRouteForStep([markerMessage("auto"), turn]).selection, null);
-    if (previous === undefined) delete process.env.PEARL_ENABLE_AUTO_ROUTER;
-    else process.env.PEARL_ENABLE_AUTO_ROUTER = previous;
+    process.env.PEARL_ROUTER_MODE = "sol";
     assert.equal(pearlRouteForStep([turn]).selection?.model, PEARL_QUICK_MODEL);
+    if (previousMode === undefined) delete process.env.PEARL_ROUTER_MODE;
+    else process.env.PEARL_ROUTER_MODE = previousMode;
   });
 
-  it("uses low effort only for unambiguous, self-contained Sol turns", () => {
+  it("uses low effort and Mini for unambiguous, self-contained turns", () => {
     clearOverride();
     for (const content of [
       "Hi Pearl!",
@@ -578,31 +692,36 @@ describe("resolvePinnedModelForStep", () => {
         { role: "user", kind: "context.instruction", content: 'Client context:\n{"eveChatId":"abc","eveAgentMode":"agent"}' },
         { role: "user", kind: "user", content: [{ type: "text", text: content }] },
       ]);
-      assert.equal(selection.model, "openai/gpt-6.2-sol");
+      assert.equal(selection.model, PEARL_ROUTINE_MODEL);
       assert.equal(selection.reasoning, "low", content);
       assert.equal(gatewayOf(selection).zeroDataRetention, true);
-      assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+      assert.equal(gatewayOf(selection).inferenceRegion, undefined);
     }
   });
 
-  it("keeps medium on ambiguity, reflection, context, difficult work and steering", () => {
+  it("uses stronger effort for ambiguity and hard reasoning while keeping routine tools cheap", () => {
     clearOverride();
     const first = { role: "user", content: "What is the capital of Portugal?" };
     for (const content of [
-      "why?", "the playfulness", "Which river flows through it?",
-      "What’s the capital of that country?", "Who wrote this?",
-      "Why do I keep pulling away?", "I'm sad.", "What do I actually think now?",
-      "Compare both offers", "Prove P=NP", "What's on my calendar?",
-      "Search for flights", "What is entropy?", "What do you remember about me?",
-      "What is the capital of Portugal? Explain the history.",
+      "why?", "Which river flows through it?", "What’s the capital of that country?",
+      "Who wrote this?", "Compare both offers", "Prove P=NP",
     ]) {
       assert.equal(resolvePinnedModelForStep([first, { role: "user", content }]).reasoning, "medium", content);
+    }
+    for (const content of [
+      "the playfulness", "Why do I keep pulling away?", "I'm sad.",
+      "What do I actually think now?", "What's on my calendar?",
+      "Search for flights", "What is entropy?",
+      "What do you remember about me?",
+      "What is the capital of Portugal? Explain the history.",
+    ]) {
+      assert.equal(resolvePinnedModelForStep([first, { role: "user", content }]).reasoning, "low", content);
     }
     assert.equal(resolvePinnedModelForStep([
       { role: "user", content: 'Client context:\n{"eveProjectId":"p"}' }, first,
     ]).reasoning, "medium");
-    assert.equal(resolvePinnedModelForStep([first, { role: "tool", content: [] }]).reasoning, "medium");
-    assert.equal(resolvePinnedModelForStep([first, { role: "user", kind: "task.result", content: "hi" }]).reasoning, "medium");
+    assert.equal(resolvePinnedModelForStep([first, { role: "tool", content: [] }]).reasoning, "low");
+    assert.equal(resolvePinnedModelForStep([first, { role: "user", kind: "task.result", content: "hi" }]).reasoning, "low");
   });
 
   it("honors an explicit Sol pin, even if a low-effort answer would suffice", () => {

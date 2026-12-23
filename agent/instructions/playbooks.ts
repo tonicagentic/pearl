@@ -1,5 +1,10 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
 import { currentToolNames, latestUserTextFromMessages } from "../lib/lane-tools.ts";
+import { currentPearlLane } from "../lib/lane-state.ts";
+import {
+  currentTurnBudget,
+  turnBudgetStatus,
+} from "../lib/turn-budget.ts";
 import { workProfile } from "../lib/work-mode.ts";
 import type { WorkMode } from "@/lib/work-mode";
 import playbooks from "./lib/playbooks.md?raw";
@@ -75,9 +80,24 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
   return result.join("\n\n");
 }
 
+function turnBudgetInstruction(): string {
+  try {
+    const budget = turnBudgetStatus(currentTurnBudget(), currentPearlLane());
+    return budget.synthesize
+      ? "Turn budget: stop discovering or calling optional tools. Synthesize the best direct answer from evidence already gathered. If essential information is missing, ask one batched question containing every required field; do not ask serial follow-up questions."
+      : "";
+  } catch {
+    // Unit tests can invoke the dynamic definition without an active eve
+    // context. Runtime calls always have state; no instruction is needed here.
+    return "";
+  }
+}
+
 export default defineDynamic(async ctx => {
   const messages = await ctx.messages();
-  const content = relevantGuides(latestUserTextFromMessages(messages),
+  const guides = relevantGuides(latestUserTextFromMessages(messages),
     currentToolNames(messages), workProfile.get()?.mode ?? "auto");
+  const budgetInstruction = turnBudgetInstruction();
+  const content = [guides, budgetInstruction].filter(Boolean).join("\n\n");
   return content ? defineInstructions({ role: "system", content }) : null;
 });

@@ -36,8 +36,8 @@ import {
 /**
  * Parent Pearl model routing.
  *
- * Precedence: AGENT_MODEL_OVERRIDE → pinned client picker key → Sol default.
- * Auto / coder split routers are opt-in via env flags to keep Sol-first routing.
+ * Precedence: AGENT_MODEL_OVERRIDE → pinned client picker key → balanced route.
+ * `PEARL_ROUTER_MODE=sol` is the rollback path for unpinned paid traffic.
  * Tool surfaces stay on pearl-lane heuristics (setPearlLane).
  */
 
@@ -56,6 +56,8 @@ export const PEARL_QUICK_REASONING: ClientModelReasoning =
 /** Harder conversation Auto option and quick-path fallback. */
 export const PEARL_CONVERSATION_MODEL = "meta/muse-spark-open";
 export const PEARL_QUICK_FALLBACK = PEARL_CONVERSATION_MODEL;
+/** Long-document and research synthesis model. */
+export const PEARL_DOCUMENT_MODEL = "paperinstruments/ultramarine-1-flash";
 
 /** Free-account models covered by Vercel Token Pass. */
 export const PEARL_FREE_MODELS = {
@@ -80,7 +82,7 @@ export const PEARL_ROUTINE_GATEWAY_OPTIONS = {
 
 const DYNAMIC = Symbol.for("eve.dynamic");
 
-type AutoSelection = {
+export type AutoSelection = {
   readonly model: string;
   readonly reasoning?: "low" | "medium" | "high";
   readonly modelOptions?: {
@@ -89,6 +91,119 @@ type AutoSelection = {
     };
   };
 };
+
+export type PearlRouteReason =
+  | "routine"
+  | "tools"
+  | "hard_reasoning"
+  | "document_analysis"
+  | "nuanced_writing"
+  | "ambiguous";
+
+export type BalancedRouteDecision =
+  | {
+      readonly kind: "selected";
+      readonly model: string;
+      readonly reasoning: ClientModelReasoning;
+      readonly reason: Exclude<PearlRouteReason, "ambiguous">;
+      readonly confidence: "high" | "medium";
+    }
+  | {
+      readonly kind: "ambiguous";
+      readonly reason: "ambiguous";
+      readonly confidence: "low";
+    };
+
+const HARD_REASONING_CUES =
+  /\b(prove|proof|theorem|formal logic|logical proof|derive|derivation|puzzle|olympiad|complexity class|p\s*=\s*np|np[- ]complete|step[- ]by[- ]step reasoning|multi[- ]step conceptual)\b/i;
+const DOCUMENT_ANALYSIS_CUES =
+  /\b(summarize|analyse|analyze|diligence|contract|research|lead list|lead gen|prospecting|ideal customer|\bICP\b|market size|competitive landscape)\b/i;
+const NUANCED_CONVERSATION_CUES =
+  /\b(draft|rewrite|revise|help me write|tone|voice|essay|blog post|i(?:'m| am) sad|i feel|feeling|pulling away|what do i actually think|sit with|playfulness)\b/i;
+const CONTEXT_REFERENCE_CUES =
+  /\b(it|this|that|these|those|they|them|its|above|same|why|which|country|document|email|letter|file|both|first|second|last|next)\b/i;
+
+/**
+ * Cheap-first routing for paid, unpinned traffic. This function is pure so
+ * quick chat, durable eve turns, tests, and offline reports share one policy.
+ */
+export function balancedRouteForMessages(
+  messages: ScannedMessageLike,
+): BalancedRouteDecision {
+  const latest = latestUserTextFromMessages(messages);
+  const contextSensitive = messages.some((message) => {
+    if (
+      message.role === "user" &&
+      Array.isArray(message.content) &&
+      message.content.some(
+        (part) =>
+          part &&
+          typeof part === "object" &&
+          "type" in part &&
+          part.type !== "text",
+      )
+    ) {
+      return true;
+    }
+    if (
+      message.role !== "user" ||
+      typeof message.content !== "string" ||
+      !message.content.startsWith("Client context:")
+    ) {
+      return false;
+    }
+    return /"eve(?:ProjectId|CustomAgentId|RemoteAgentId|BuiltinSpecialist)"\s*:\s*"[^"]+"|"eveAgentMode"\s*:\s*"plan"/.test(
+      message.content,
+    );
+  });
+  const lane = contextSensitive ? null : classifyPearlHeuristic(latest);
+
+  if (HARD_REASONING_CUES.test(latest)) {
+    return {
+      kind: "selected",
+      model: PEARL_REASONING_MODEL,
+      reasoning: "medium",
+      reason: "hard_reasoning",
+      confidence: "high",
+    };
+  }
+  if (
+    lane === "think" ||
+    (NUANCED_CONVERSATION_CUES.test(latest) &&
+      !DOCUMENT_ANALYSIS_CUES.test(latest) &&
+      latest.length < 1_200)
+  ) {
+    return {
+      kind: "selected",
+      model: PEARL_CONVERSATION_MODEL,
+      reasoning: "low",
+      reason: "nuanced_writing",
+      confidence: "medium",
+    };
+  }
+  if (lane === "analysis") {
+    return {
+      kind: "selected",
+      model: PEARL_DOCUMENT_MODEL,
+      reasoning: "medium",
+      reason: "document_analysis",
+      confidence: "high",
+    };
+  }
+  if (CONTEXT_REFERENCE_CUES.test(latest)) {
+    return { kind: "ambiguous", reason: "ambiguous", confidence: "low" };
+  }
+  if (lane === "tools" || lane === "voice") {
+    return {
+      kind: "selected",
+      model: PEARL_ROUTINE_MODEL,
+      reasoning: "low",
+      reason: lane === "tools" ? "tools" : "routine",
+      confidence: "high",
+    };
+  }
+  return { kind: "ambiguous", reason: "ambiguous", confidence: "low" };
+}
 
 function selectionWithGateway(
   model: string,
@@ -149,7 +264,7 @@ export const PEARL_AUTO_OPTION_DESCRIPTIONS = {
     "sit-with turns where a quiet accompanying voice matters — plain " +
     "reflection without therapist/person-performing care, when nuance beats " +
     "speed.",
-  "paperinstruments/ultramarine-1-flash":
+  [PEARL_DOCUMENT_MODEL]:
     "Long documents, diligence, research synthesis, lead/ICP analysis, and " +
     "other professional knowledge work on pasted or fetched material.",
 } as const;
@@ -215,10 +330,10 @@ export const pearlAutoModel = auto({
         },
       },
     },
-    "paperinstruments/ultramarine-1-flash": {
+    [PEARL_DOCUMENT_MODEL]: {
       description:
-        PEARL_AUTO_OPTION_DESCRIPTIONS["paperinstruments/ultramarine-1-flash"],
-      model: "paperinstruments/ultramarine-1-flash",
+        PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_DOCUMENT_MODEL],
+      model: PEARL_DOCUMENT_MODEL,
       reasoning: "medium",
       // Ultramarine often lacks a catalog US zone pin; ZDR only.
       modelOptions: {
@@ -255,6 +370,22 @@ function pinnedSelection(
   reasoning: ClientModelReasoning = "low",
 ) {
   return selectionWithGateway(model, gatewayPolicyForPinnedModel(model), reasoning);
+}
+
+function balancedSelection(route: Extract<BalancedRouteDecision, { kind: "selected" }>) {
+  return selectionWithGateway(
+    route.model,
+    {
+      ...gatewayPolicyForPinnedModel(route.model),
+      tags: [
+        "agent:pearl",
+        "router:balanced",
+        `route:${route.reason}`,
+        `confidence:${route.confidence}`,
+      ],
+    },
+    route.reasoning,
+  );
 }
 
 /**
@@ -301,10 +432,14 @@ export function usesCoderRouter(messages: ScannedMessageLike): boolean {
 }
 
 function autoRouterEnabled(): boolean {
-  return process.env.PEARL_ENABLE_AUTO_ROUTER === "1";
+  return process.env.PEARL_ENABLE_AUTO_ROUTER !== "0";
 }
 
-/** Pure routing decision, shared with tests. Only explicit Auto runs Decide. */
+export function balancedRouterEnabled(): boolean {
+  return process.env.PEARL_ROUTER_MODE !== "sol";
+}
+
+/** Pure routing decision, shared with tests. Only ambiguous Auto runs Decide. */
 export function pearlRouteForStep(messages: ScannedMessageLike) {
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
   if (override) {
@@ -318,6 +453,40 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
 
   const { lane, simple } = turnSignals(messages);
   const autoRequested = isExplicitAutoSelection(messages);
+  if (balancedRouterEnabled()) {
+    const route = balancedRouteForMessages(messages);
+    if (route.kind === "selected") {
+      const thinking = readClientThinkingLevel(messages);
+      const selectedRoute = thinking
+        ? { ...route, reasoning: thinking }
+        : route;
+      return {
+        lane,
+        selection: balancedSelection(selectedRoute),
+        route: selectedRoute,
+      };
+    }
+    if (autoRequested && autoRouterEnabled()) {
+      return { lane, selection: null, route };
+    }
+    return {
+      lane,
+      selection: selectionWithGateway(
+        DEFAULT_MODEL,
+        {
+          ...gatewayPolicyForPinnedModel(DEFAULT_MODEL),
+          tags: [
+            "agent:pearl",
+            "router:balanced",
+            "route:ambiguous",
+            "confidence:low",
+          ],
+        },
+        readClientThinkingLevel(messages) ?? DEFAULT_MODEL_REASONING,
+      ),
+      route,
+    };
+  }
   return {
     lane,
     selection: autoRequested && autoRouterEnabled()

@@ -7,13 +7,15 @@ import {
 } from "ai";
 
 import {
+  balancedRouteForMessages,
+  balancedRouterEnabled,
+  freeTierSelectionForMessages,
   gatewayPolicyForPinnedModel,
   PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
   PEARL_QUICK_REASONING,
-  PEARL_ROUTINE_GATEWAY_OPTIONS,
-  PEARL_ROUTINE_MODEL,
 } from "@/agent/model-router";
+import { TOKEN_PASS_GATEWAY_OPTIONS } from "@/agent/gateway-policy";
 import {
   AUTO_MODEL_KEY,
   DEFAULT_CLIENT_MODEL_KEY,
@@ -91,6 +93,8 @@ export type RunQuickPathTurnInput = {
   readonly tools: ToolSet;
   readonly modelKey?: string | null;
   readonly modelIdOverride?: string | null;
+  /** Force Token Pass routing and ignore paid-model pins. */
+  readonly forceFreeTier?: boolean;
   readonly systemPrompt?: string;
   /** Optional compact user memories from MEMORY.md preloaded into the prompt. */
   readonly memories?: readonly string[] | null;
@@ -125,6 +129,75 @@ export type QuickPathTurnResult = {
   readonly usage: QuickPathUsage | null;
   readonly rawUsagePromise: PromiseLike<unknown> | null;
 };
+
+export type QuickModelSelection = {
+  readonly modelId: string;
+  readonly reasoning: "low" | "medium" | "high" | undefined;
+  readonly modelKey: string;
+  readonly source: "free" | "override" | "pinned" | "balanced" | "fallback";
+  readonly routeReason?: string;
+  readonly routeConfidence?: string;
+};
+
+/** Pure model resolution shared by production and parity tests. */
+export function resolveQuickModelSelection(input: {
+  readonly messages: readonly QuickHistoryMessage[];
+  readonly modelKey?: string | null;
+  readonly modelIdOverride?: string | null;
+  readonly forceFreeTier?: boolean;
+}): QuickModelSelection {
+  const explicitAuto = input.modelKey === AUTO_MODEL_KEY;
+  const pinnedModel = resolveClientModelKey(input.modelKey);
+  const overrideId = input.modelIdOverride?.trim() || null;
+  if (input.forceFreeTier) {
+    const selection = freeTierSelectionForMessages(input.messages);
+    return {
+      modelId: selection.model,
+      reasoning: selection.reasoning,
+      modelKey: AUTO_MODEL_KEY,
+      source: "free",
+      routeReason: "free_tier",
+      routeConfidence: "high",
+    };
+  }
+  if (overrideId) {
+    return {
+      modelId: overrideId,
+      reasoning: undefined,
+      modelKey: overrideId,
+      source: "override",
+    };
+  }
+  if (pinnedModel) {
+    return {
+      modelId: pinnedModel.model,
+      reasoning: pinnedModel.reasoning,
+      modelKey: pinnedModel.key,
+      source: "pinned",
+    };
+  }
+  if (balancedRouterEnabled()) {
+    const route = balancedRouteForMessages(input.messages);
+    if (route.kind === "selected") {
+      return {
+        modelId: route.model,
+        reasoning: route.reasoning,
+        modelKey: explicitAuto ? AUTO_MODEL_KEY : DEFAULT_CLIENT_MODEL_KEY,
+        source: "balanced",
+        routeReason: route.reason,
+        routeConfidence: route.confidence,
+      };
+    }
+  }
+  return {
+    modelId: PEARL_QUICK_MODEL,
+    reasoning: PEARL_QUICK_REASONING,
+    modelKey: explicitAuto ? AUTO_MODEL_KEY : DEFAULT_CLIENT_MODEL_KEY,
+    source: "fallback",
+    routeReason: "ambiguous",
+    routeConfidence: "low",
+  };
+}
 
 const QUICK_PROMPT_BUDGET_CHARS = Number(
   process.env.PEARL_QUICK_PROMPT_BUDGET_CHARS ?? 24_000,
@@ -244,28 +317,21 @@ export async function runQuickPathTurn(
   input: RunQuickPathTurnInput,
 ): Promise<QuickPathTurnResult> {
   const t0 = performance.now();
-  const explicitAuto = input.modelKey === AUTO_MODEL_KEY;
   const pinnedModel = resolveClientModelKey(input.modelKey);
   const overrideId = input.modelIdOverride?.trim() || null;
-  const quickModelId =
-    overrideId ??
-    pinnedModel?.model ??
-    (explicitAuto ? PEARL_ROUTINE_MODEL : PEARL_QUICK_MODEL);
-  const quickReasoning = overrideId
-    ? undefined
-    : pinnedModel
-      ? pinnedModel.reasoning
-      : explicitAuto
-        ? undefined
-        : PEARL_QUICK_REASONING;
-  const modelKey =
-    overrideId ??
-    pinnedModel?.key ??
-    (explicitAuto ? AUTO_MODEL_KEY : DEFAULT_CLIENT_MODEL_KEY);
+  const resolvedModel = resolveQuickModelSelection(input);
+  const quickModelId = resolvedModel.modelId;
+  const quickReasoning = resolvedModel.reasoning;
+  const modelKey = resolvedModel.modelKey;
 
   const lane = classifyPearlHeuristic(input.latestUserMessage);
 
-  const gatewayOptions = pinnedModel
+  const gatewayOptions = resolvedModel.source === "free"
+    ? {
+        ...TOKEN_PASS_GATEWAY_OPTIONS,
+        tags: ["tier:free", "agent:pearl", "path:quick"],
+      }
+    : pinnedModel
     ? {
         ...gatewayPolicyForPinnedModel(pinnedModel.model),
         tags: [
@@ -280,13 +346,17 @@ export async function runQuickPathTurn(
           ...gatewayPolicyForPinnedModel(overrideId),
           tags: ["override", `model:${overrideId}`, "agent:pearl", "path:quick"],
         }
-      : explicitAuto
+      : resolvedModel.source === "balanced"
         ? {
-            // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
-            // the primary is unavailable.
-            ...PEARL_ROUTINE_GATEWAY_OPTIONS,
+            ...gatewayPolicyForPinnedModel(quickModelId),
             models: [PEARL_QUICK_FALLBACK],
-            tags: ["auto:mini", "agent:pearl", "path:quick"],
+            tags: [
+              "router:balanced",
+              `route:${resolvedModel.routeReason ?? "unknown"}`,
+              `confidence:${resolvedModel.routeConfidence ?? "unknown"}`,
+              "agent:pearl",
+              "path:quick",
+            ],
           }
         : {
             ...gatewayPolicyForPinnedModel(PEARL_QUICK_MODEL),
@@ -352,6 +422,7 @@ export async function runQuickPathTurn(
   };
 
   let rawUsagePromise: PromiseLike<unknown> | null = null;
+  let responseModelId = quickModelId;
 
   try {
     const result = streamText({
@@ -545,11 +616,14 @@ export async function runQuickPathTurn(
       }
     }
 
+    responseModelId = await Promise.resolve(result.finalStep)
+      .then((step) => step.response.modelId || quickModelId)
+      .catch(() => quickModelId);
     const totalMs = performance.now() - t0;
     const stepsCount = Math.max(0, stepIndex + 1);
     const usage = input.resolveUsage
       ? await Promise.resolve(rawUsagePromise)
-          .then((raw) => extractQuickUsage(raw, quickModelId))
+          .then((raw) => extractQuickUsage(raw, responseModelId))
           .catch(() => null)
       : null;
 
@@ -563,7 +637,7 @@ export async function runQuickPathTurn(
         preToolText: preToolText.trim(),
         lane,
         modelKey,
-        modelId: quickModelId,
+        modelId: responseModelId,
         stepsCount,
         toolRounds: toolRoundSteps.size,
         toolCalls,
@@ -586,7 +660,7 @@ export async function runQuickPathTurn(
         preToolText: sawAnyToolCall ? preToolText.trim() : "",
         lane,
         modelKey,
-        modelId: quickModelId,
+        modelId: responseModelId,
         stepsCount,
         toolRounds: toolRoundSteps.size,
         toolCalls,
@@ -610,7 +684,7 @@ export async function runQuickPathTurn(
         preToolText: sawAnyToolCall ? preToolText.trim() : "",
         lane,
         modelKey,
-        modelId: quickModelId,
+        modelId: responseModelId,
         stepsCount,
         toolRounds: toolRoundSteps.size,
         toolCalls,
@@ -637,7 +711,7 @@ export async function runQuickPathTurn(
         preToolText: sawAnyToolCall ? preToolText.trim() : "",
         lane,
         modelKey,
-        modelId: quickModelId,
+        modelId: responseModelId,
         stepsCount,
         toolRounds: toolRoundSteps.size,
         toolCalls,
@@ -659,7 +733,7 @@ export async function runQuickPathTurn(
       preToolText: sawAnyToolCall ? preToolText.trim() : "",
       lane,
       modelKey,
-      modelId: quickModelId,
+      modelId: responseModelId,
       stepsCount,
       toolRounds: toolRoundSteps.size,
       toolCalls,
@@ -682,7 +756,7 @@ export async function runQuickPathTurn(
         preToolText: sawAnyToolCall ? preToolText.trim() : "",
         lane,
         modelKey,
-        modelId: quickModelId,
+        modelId: responseModelId,
         stepsCount: Math.max(0, stepIndex + 1),
         toolRounds: toolRoundSteps.size,
         toolCalls,
@@ -705,7 +779,7 @@ export async function runQuickPathTurn(
       preToolText: sawAnyToolCall ? preToolText.trim() : "",
       lane,
       modelKey,
-      modelId: quickModelId,
+      modelId: responseModelId,
       stepsCount: Math.max(0, stepIndex + 1),
       toolRounds: toolRoundSteps.size,
       toolCalls,
