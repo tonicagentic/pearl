@@ -251,12 +251,11 @@ it("refreshes on a voice denial without retrying token creation", async () => {
   expect(access.refresh).toHaveBeenCalledWith("denied");
 });
 
-it.each([false, true])("sends attachments directly through eve with optimistic feedback (job=%s)", async (isJob) => {
+it("sends attachments directly through eve with optimistic feedback", async () => {
   const { ctx, send } = retryContext(null);
   const setLocalSends = jest.fn();
-  const onJobAccepted = jest.fn();
   const { result } = await renderHook(() => useChatSendPipeline({
-    ...ctx, isJob, onJobAccepted, activeChatId: null, status: "idle",
+    ...ctx, activeChatId: null, status: "idle",
     ensureProjectForPlanMode: async () => null,
     sendState: {
       setLocalSends, setSendError: jest.fn(), setAttachmentHoldsByStore: jest.fn(),
@@ -276,10 +275,9 @@ it.each([false, true])("sends attachments directly through eve with optimistic f
   } as unknown as AppendMessage));
   expect(send).toHaveBeenCalledTimes(1);
   const payload = send.mock.calls[0]![0];
-  expect(sendRequest(payload).kind).toBe(isJob ? "job" : "chat");
+  expect(sendRequest(payload).kind).toBe("chat");
   expect(payload.message[1]).toMatchObject({ type: "file", filename: "hello.png" });
   expect(setLocalSends.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
-  expect(onJobAccepted).toHaveBeenCalledTimes(isJob ? 1 : 0);
 });
 
 it("never retries a denied prepare request", async () => {

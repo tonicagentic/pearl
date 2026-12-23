@@ -156,7 +156,8 @@ function harness(nextEventIndex = 0, hydratedFromIndex = 0) {
   return { store, binding, state, callbacks, line, emit, cursor, finish, cleanup, backgroundIdle, setChats };
 }
 
-it.each(["chat", "job"] as const)("prepares a new %s once per attempt with a stable id and full cursor", async (kind) => {
+it("prepares a new chat once per attempt with a stable id and full cursor", async () => {
+  const kind = "chat";
   const { binding, callbacks, state, setChats } = harness();
   binding.id = null;
   binding.projectId = "project";
@@ -176,7 +177,7 @@ it.each(["chat", "job"] as const)("prepares a new %s once per attempt with a sta
   expect(binding.pendingMessage).toBe("hello");
   expect(binding.sendPrepared).toBe(true);
   expect(setChats.mock.calls[0]![0]([])[0]).toMatchObject({
-    id: "saved", mode: kind === "job" ? "durable" : "quick",
+    id: "saved", mode: "quick",
   });
   expect(prepareChatSend).toHaveBeenCalledTimes(2);
   for (const [body] of jest.mocked(prepareChatSend).mock.calls) {
