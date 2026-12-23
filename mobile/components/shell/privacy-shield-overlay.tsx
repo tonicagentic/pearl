@@ -34,12 +34,8 @@ const SHIELD_BG = {
 } as const;
 
 /**
- * Protects sensitive content on iOS:
- * 1. Always covers the window on `inactive` / `background` so iOS App Switcher
- *    snapshots never leak bank balances, SSNs, credentials, or chats.
- * 2. When optional App Lock (Face ID / Passcode) is enabled and the grace
- *    window has elapsed, keeps the app locked until biometric/passcode auth
- *    succeeds.
+ * Leaves the current screen visible in the iOS app switcher. Optional App Lock
+ * still requires biometric/passcode auth when returning after its grace period.
  */
 export function PrivacyShieldOverlay({
   enabled,
@@ -100,6 +96,7 @@ export function PrivacyShieldOverlay({
       return;
     }
     if (Platform.OS === "web") return;
+    const coverPreview = Platform.OS !== "ios";
 
     const sub = AppState.addEventListener("change", (nextState) => {
       const prevState = appStateRef.current;
@@ -107,13 +104,12 @@ export function PrivacyShieldOverlay({
 
       if (nextState === "background") {
         backgroundedAtRef.current = Date.now();
-        setShielded(true);
+        if (coverPreview) setShielded(true);
         return;
       }
 
       if (nextState === "inactive") {
-        // Don't double-shield during our own Face ID prompt (iOS momentarily goes inactive).
-        if (!promptingRef.current) {
+        if (coverPreview && !promptingRef.current) {
           setShielded(true);
         }
         return;
