@@ -1,9 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
-import { saveFinance } from "@/src/offline/finance";
 
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -11,20 +10,21 @@ import { reviewBlocker } from "@/lib/finance/transaction-status";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import {
   fetchFinanceAccounts,
-  fetchFinanceBills,
-  fetchFinanceCategories,
   fetchUncleared,
-  patchFinanceTransaction,
   reconcileFinanceAccount,
   runFinanceClassify,
+  type FinancesTransaction,
   type UnclearedItem,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryKeys } from "@/src/query-client";
 import { StatementPanel } from "./statement-panel";
 import { FinanceAutomationReview } from "./finance-automation-review";
+import { TransactionDetailSheet, transactionAmount, transactionTitle } from "./transaction-detail-sheet";
 
-function blocker(row: UnclearedItem) {
+type ReviewTransaction = FinancesTransaction & Pick<UnclearedItem, "ruleMatch">;
+
+function blocker(row: ReviewTransaction) {
   return reviewBlocker({
     pending: false, // The review endpoint excludes pending transactions.
     plaidReviewReason: row.plaidReviewReason,
@@ -35,8 +35,8 @@ function blocker(row: UnclearedItem) {
   });
 }
 
-function groupByRule(items: UnclearedItem[]) {
-  const groups = new Map<string, { title: string; order: number; rows: UnclearedItem[] }>();
+function groupByRule(items: ReviewTransaction[]) {
+  const groups = new Map<string, { title: string; order: number; rows: ReviewTransaction[] }>();
   for (const row of items) {
     const key = row.ruleMatch?.id ?? "__unmatched__";
     const group = groups.get(key);
@@ -54,44 +54,10 @@ function groupByRule(items: UnclearedItem[]) {
     }));
 }
 
-type Choice = { id: string; label: string };
-function Choices({ options, disabled, choose }: {
-  options: Choice[];
-  disabled: boolean;
-  choose: (id: string) => void;
-}) {
-  const [text, setText] = useState("");
-  const visible = options.filter((o) => o.label.toLowerCase().includes(text.trim().toLowerCase()));
-  return (
-    <View className="gap-1">
-      <TextInput
-        accessibilityLabel="Filter choices"
-        placeholder="Search"
-        className="min-h-11 rounded-xl border border-border px-3 text-foreground"
-        value={text}
-        autoCorrect={false}
-        onChangeText={setText}
-      />
-      {!visible.length && <Text variant="secondary">No matches.</Text>}
-      {visible.map((option) => (
-        <Pressable
-          key={option.id}
-          accessibilityRole="button"
-          className="min-h-11 justify-center border-b border-border px-1"
-          disabled={disabled}
-          onPress={() => choose(option.id)}
-        >
-          <Text>{option.label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
-function ReviewQueue({ accountId }: { accountId: string }) {
+function ReviewQueue({ account }: { account: ReviewAccount }) {
+  const accountId = account.id;
   const { offline } = useNetworkStatus();
-  const { ready, pending } = useFinanceState();
-  const local = useFinanceRegister(`accountId=${encodeURIComponent(accountId)}`);
+  const { pending } = useFinanceState();
   const client = useQueryClient();
   const [selected, setSelected] = useState(new Set<string>());
   const [busy, setBusy] = useState(false);
@@ -99,9 +65,7 @@ function ReviewQueue({ accountId }: { accountId: string }) {
   const [skipDetails, setSkipDetails] = useState("");
   const [showSkipped, setShowSkipped] = useState(false);
   const [error, setError] = useState("");
-  const [picker, setPicker] = useState<{ row: string; kind: "category" | "bill" } | null>(null);
-  const categories = useQuery({ queryKey: queryKeys.financesCategories, queryFn: fetchFinanceCategories });
-  const bills = useQuery({ queryKey: queryKeys.financesBills, queryFn: fetchFinanceBills });
+  const [detail, setDetail] = useState<ReviewTransaction | null>(null);
   const queue = useInfiniteQuery({
     enabled: !offline,
     queryKey: [...queryKeys.financesUncleared(accountId), "pages"],
@@ -109,39 +73,35 @@ function ReviewQueue({ accountId }: { accountId: string }) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
   });
+  const local = useFinanceRegister(`accountId=${encodeURIComponent(accountId)}`, queue);
   useFocusEffect(useCallback(() => {
     if (!offline) void client.refetchQueries({ queryKey: queryKeys.financesUncleared(accountId), stale: true });
   }, [accountId, client, offline]));
   const items = useMemo(() => {
-    if (local) return local.items.filter(r => !r.pending && !r.reconciledAt).map((row): UnclearedItem => ({
-      ...row, amountLabel: row.amountLabel ?? String(row.amount),
-      category: row.category ? { ...row.category, slug: row.category.slug ?? "" } : null,
-    }));
-    const byId = new Map<string, UnclearedItem>();
+    if (local) return local.items.filter(r => !r.pending && !r.reconciledAt);
+    const byId = new Map<string, ReviewTransaction>();
     for (const page of queue.data?.pages ?? []) {
-      for (const row of page.items) byId.set(row.id, row);
+      const rows: readonly (UnclearedItem & Partial<FinancesTransaction>)[] = page.items;
+      for (const row of rows) {
+        byId.set(row.id, {
+          ...row,
+          amount: Number(row.amount ?? 0),
+          type: row.type ?? "expense",
+          account: row.account ?? { id: account.id, name: account.name, type: account.type ?? "unknown" },
+        });
+      }
     }
     return [...byId.values()];
-  }, [queue.data, local]);
+  }, [account, queue.data, local]);
   const groups = useMemo(() => groupByRule(items), [items]);
   const eligible = items.filter((row) => !blocker(row));
   const selectedIds = eligible.filter((i) => selected.has(i.id)).map((i) => i.id);
   const total = local ? items.length : queue.data?.pages[0]?.total ?? 0;
-  const blocked = offline || pending || busy || queue.isFetching;
-  const manualBlocked = (offline && !ready) || busy || queue.isFetching;
-  const queryError = queue.error || categories.error || bills.error;
-  const categoryOptions = (categories.data?.groups ?? []).flatMap((g) =>
-    g.categories.map((c) => ({ id: c.id, label: `${g.name} · ${c.name}` })),
-  );
-  const billOptions = [
-    { id: "", label: "No bill" },
-    ...(bills.data?.bills ?? []).map((b) => ({
-      id: b.id, label: `${b.name} · ${b.amountLabel} · ${b.cadence}${b.isActive ? "" : " · inactive"}`,
-    })),
-  ];
+  const blocked = offline || pending || busy || queue.isFetching || Boolean(local);
+  const queryError = queue.error;
 
-  async function write(operation: () => Promise<string>, manual = false) {
-    if (manual ? manualBlocked : blocked) return;
+  async function write(operation: () => Promise<string>) {
+    if (blocked) return;
     setBusy(true);
     setMessage("");
     setSkipDetails("");
@@ -149,7 +109,6 @@ function ReviewQueue({ accountId }: { accountId: string }) {
     setError("");
     try {
       setMessage(await operation());
-      setPicker(null);
       await invalidateFinanceQueries(client);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save review. Try again.");
@@ -167,7 +126,7 @@ function ReviewQueue({ accountId }: { accountId: string }) {
         const byId = new Map(items.map(row => [row.id, row]));
         setSkipDetails(skippedRows.map(({ id, reason }) => {
           const row = byId.get(id);
-          return row ? `${row.date.slice(0, 10)} · ${row.memo || "Untitled"} · ${row.amountLabel}\n${reason}` : reason;
+          return row ? `${row.date.slice(0, 10)} · ${transactionTitle(row)} · ${transactionAmount(row)}\n${reason}` : reason;
         }).join("\n\n"));
       }
       const detail = Object.entries(reasons ?? {}).map(([reason, count]) => `${count} · ${reason}`).join("\n");
@@ -187,7 +146,7 @@ function ReviewQueue({ accountId }: { accountId: string }) {
 
   return (
     <View className="gap-3">
-      <Text tone="muted">Review posted transactions and assign categories or bills. Pending items wait until they post. Review never verifies a statement.</Text>
+      <Text tone="muted">Open a posted transaction to edit or review it, or select ready transactions to review together. Review never verifies a statement.</Text>
       <Button label="Run classify across accounts" variant="secondary" disabled={blocked} onPress={classify} />
       {message ? <Text>{message}</Text> : null}
       {skipDetails ? (
@@ -225,13 +184,15 @@ function ReviewQueue({ accountId }: { accountId: string }) {
             const reason = blocker(row);
             const canReview = !reason;
             const checked = canReview && selected.has(row.id);
-            const open = picker?.row === row.id ? picker.kind : null;
+            const title = transactionTitle(row);
             return (
-              <View key={row.id} className="gap-2 rounded-2xl border border-border p-3">
+              <View key={row.id} className="flex-row items-start rounded-2xl border border-border">
                 <Pressable
                   accessibilityRole="checkbox"
+                  accessibilityLabel={`Select ${title} for batch review`}
                   accessibilityState={{ checked, disabled: !canReview || blocked }}
                   disabled={!canReview || blocked}
+                  className="size-12 items-center justify-center"
                   onPress={() => setSelected((previous) => {
                     const next = new Set(previous);
                     if (checked) next.delete(row.id);
@@ -239,43 +200,21 @@ function ReviewQueue({ accountId }: { accountId: string }) {
                     return next;
                   })}
                 >
-                  <Text weight="medium">{checked ? "✓ " : ""}{row.memo || "Untitled"}</Text>
+                  <View className={`size-5 items-center justify-center rounded border ${checked ? "border-primary bg-primary" : "border-border"}`}>
+                    {checked && <Text variant="caption" className="text-primary-foreground">✓</Text>}
+                  </View>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`}
+                  disabled={busy} onPress={() => setDetail(row)}
+                  className="min-h-12 flex-1 gap-1 py-2.5 pr-3 active:opacity-70">
+                  <Text weight="medium">{title}</Text>
                   <Text variant="secondary" tone="muted">
-                    {row.date.slice(0, 10)} · {row.amountLabel}
+                    {row.date.slice(0, 10)} · {transactionAmount(row)}
                     {row.contact?.name ? ` · ${row.contact.name}` : ""}
-                    {row.merchant?.name ? ` · ${row.merchant.name}` : ""}
+                    {row.category?.name ? ` · ${row.category.name}` : ""}
                   </Text>
                   {reason && <Text variant="secondary">{reason}</Text>}
                 </Pressable>
-                <View className="flex-row flex-wrap gap-2">
-                  <Button
-                    label={open === "category" ? "Hide categories" : row.category?.name ?? "Choose category"}
-                    variant="secondary"
-                    size="sm"
-                    disabled={manualBlocked || !categories.data}
-                    onPress={() => setPicker(open === "category" ? null : { row: row.id, kind: "category" })}
-                  />
-                  <Button
-                    label={open === "bill" ? "Hide bills" : row.bill?.name ?? "Link bill"}
-                    variant="secondary"
-                    size="sm"
-                    disabled={manualBlocked || !bills.data}
-                    onPress={() => setPicker(open === "bill" ? null : { row: row.id, kind: "bill" })}
-                  />
-                </View>
-                {open && (
-                  <Choices
-                    key={open}
-                    options={open === "category" ? categoryOptions : billOptions}
-                    disabled={manualBlocked}
-                    choose={(id) => void write(async () => {
-                      const fields = open === "category" ? { categoryId: id } : { billId: id || null };
-                      if (ready) saveFinance("transaction.patch", fields, row.id);
-                      else await patchFinanceTransaction(row.id, fields);
-                      return open === "category" ? "Category saved." : id ? "Bill linked." : "Bill unlinked.";
-                    }, true)}
-                  />
-                )}
               </View>
             );
           })}
@@ -284,6 +223,19 @@ function ReviewQueue({ accountId }: { accountId: string }) {
       {!local && queue.hasNextPage && (
         <Button label={`Load more (${items.length} of ${total})`} variant="secondary" loading={queue.isFetchingNextPage} disabled={blocked} onPress={() => void queue.fetchNextPage()} />
       )}
+      {detail && <TransactionDetailSheet key={detail.id} transaction={detail}
+        onClose={() => setDetail(null)} onRefresh={() => void queue.refetch()}
+        staleReason={queryError ? "Refresh the review queue before confirming changes."
+          : local ? "Refreshing transactions…" : undefined}
+        onConfirmed={row => {
+          if (row.status === "cleared" || blocker(row)) {
+            setSelected(previous => {
+              const next = new Set(previous);
+              next.delete(row.id);
+              return next;
+            });
+          }
+        }} />}
     </View>
   );
 }
@@ -312,7 +264,7 @@ export function FinancesReconcilePanel({ initialAccountId = "" }: { readonly ini
   );
 }
 
-type ReviewAccount = { id: string; name: string; entityName: string; unclearedCount: number | null };
+type ReviewAccount = { id: string; name: string; type?: string; entityName: string; unclearedCount: number | null };
 
 function AccountReview({ rows, initialAccountId }: { rows: ReviewAccount[]; initialAccountId: string }) {
   const [accountId, setAccountId] = useState(() =>
@@ -338,13 +290,13 @@ function AccountReview({ rows, initialAccountId }: { rows: ReviewAccount[]; init
         <StatementPanel key={accountId} accountId={accountId} />
       ) : account && (
         <>
-          <View className="flex-row gap-2">
-            <Button label="Review" size="inline" variant={statements ? "secondary" : "primary"} onPress={() => setStatements(false)} />
+          <View className="flex-row flex-wrap gap-2">
+            <Button label="Review transactions" size="inline" variant={statements ? "secondary" : "primary"} onPress={() => setStatements(false)} />
             <Button label="Statements" size="inline" variant={statements ? "primary" : "secondary"} onPress={() => setStatements(true)} />
           </View>
           {statements
             ? <StatementPanel key={accountId} accountId={accountId} />
-            : <ReviewQueue key={accountId} accountId={accountId} />}
+            : <ReviewQueue key={accountId} account={account} />}
         </>
       )}
     </View>

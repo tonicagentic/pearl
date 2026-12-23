@@ -8,6 +8,7 @@ import {
   type FinancesTxnListFilters,
 } from "@/components/finances/finances-transaction-list";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 function paramOne(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -50,11 +51,11 @@ export function FinancesTransactionsScreen() {
 function TransactionRegister({ initial }: { readonly initial: FinancesTxnListFilters }) {
   const backgroundColor = useCSSVariable("--color-background") as string | undefined;
   const [filters, setFilters] = useState(initial);
-  const title = filters.inboxOnly === "1" ? "Inbox" : "Transactions";
+  const headerHeight = useStableHeaderHeight();
 
   return (
-    <ScreenChrome title={title} leading="back">
-      <View style={{ flex: 1, backgroundColor }}>
+    <ScreenChrome title="Transactions" leading="back">
+      <View style={{ flex: 1, backgroundColor, paddingTop: headerHeight }}>
         <FinancesTransactionList
           filters={filters}
           onFiltersChange={setFilters}

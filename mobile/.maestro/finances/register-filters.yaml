@@ -1,0 +1,22 @@
+appId: com.tonicagentic.pearl
+name: Finances — register filters
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- openLink: pearl:///finances/transactions
+- extendedWaitUntil:
+    visible: "Search transactions"
+    timeout: 20000
+- tapOn: "Dates"
+- assertVisible: "Transaction dates"
+- tapOn: "Custom range"
+- tapOn: "Start date"
+- assertVisible:
+    id: transaction-start-date
+- scrollUntilVisible:
+    element: "Apply date range"
+- tapOn: "Apply date range"
+- assertVisible: "Remove .* filter"
+- tapOn: "Remove .* filter"
+- assertNotVisible: "Remove .* filter"

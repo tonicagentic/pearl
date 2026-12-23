@@ -7,6 +7,9 @@ export const PLAID_SYNC_STALE_MS = 24 * 60 * 60 * 1000;
 /** Client debounce for open-Finances sync-all. */
 export const PLAID_OPEN_SYNC_DEBOUNCE_MS = 5 * 60 * 1000;
 
+/** Server claim timeout; clients can check for abandoned imports after this interval. */
+export const PLAID_IMPORT_LEASE_SECONDS = 5 * 60;
+
 export type PlaidFeedFreshnessInput = {
   status: string;
   lastSyncedAt: Date | string | null;

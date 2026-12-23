@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
 import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
-import { ChevronRightIcon, PlusIcon } from "@/components/ui/icons";
+import { ChevronRightIcon, LandmarkIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {
@@ -147,12 +146,12 @@ export function FinancesAccountsListScreen() {
       {
         type: "button",
         label: "Connected banks",
-        systemImage: "plus",
-        icon: PlusIcon,
-        onPress: () => router.push("/settings/money/bank-feeds" as never),
+        systemImage: "building.columns",
+        icon: LandmarkIcon,
+        onPress: () => openFinance("/finances/connections"),
       },
     ],
-    [],
+    [openFinance],
   );
 
   const showOfflineEmpty =
@@ -236,9 +235,7 @@ export function FinancesAccountsListScreen() {
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() =>
-                    router.push("/settings/money/bank-feeds" as never)
-                  }
+                  onPress={() => openFinance("/finances/connections")}
                   className="bg-foreground min-h-11 justify-center rounded-full px-4 py-2 active:opacity-80"
                 >
                   <Text

@@ -431,7 +431,7 @@ export async function fetchPlanSummary(year: number, month: number) {
 }
 
 export async function fetchBudget(year: number, month: number) {
-  const response = await fetch(`${AGENT_URL}/api/v1/finances/budget?year=${year}&month=${month}`, {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/budget?year=${year}&month=${month}&cashFlow=1`, {
     headers: authHeaders(),
   });
   return readJson<import("@/lib/finance/budget-contract").BudgetSummary>(response);
@@ -439,7 +439,7 @@ export async function fetchBudget(year: number, month: number) {
 
 export async function saveBudget(input: import("@/lib/finance/budget-contract").BudgetChange) {
   requireConnection();
-  const response = await fetch(`${AGENT_URL}/api/v1/finances/budget`, {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/budget?cashFlow=1`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(input),

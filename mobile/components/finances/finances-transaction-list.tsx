@@ -1,102 +1,36 @@
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactElement } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  SectionList,
-  View,
-  type StyleProp,
-  type ViewStyle } from "react-native";
-import {
-  useInfiniteQuery,
-  useQueryClient } from "@tanstack/react-query";
+  ActivityIndicator, Pressable, ScrollView, SectionList, View, type StyleProp, type ViewStyle,
+} from "react-native";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { TextField } from "@/components/ui/text-field";
-import { Icon } from "@/components/ui/icon";
-import { ChevronRightIcon } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { Icon } from "@/components/ui/icon";
+import { ChevronRightIcon } from "@/components/ui/icons";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
-import { Button } from "@/components/ui/button";
-import { ManualTransaction } from "./manual-transaction";
-import {
-  fetchFinanceAccounts,
-  fetchFinanceCategories,
-  fetchFinanceMerchants,
-  fetchFinancesTransactions,
-  patchFinanceTransaction,
-  reviewFinanceTransaction,
-  type FinanceMerchant,
-  type FinancesTransaction } from "@/src/finances-client";
-import { HttpError } from "@/src/http";
-import { invalidateFinanceQueries } from "@/src/finance-invalidation";
-import { isTransferCategory, stillInRegister } from "@/lib/finance/transaction-edit";
-import { reviewBlocker } from "@/lib/finance/transaction-status";
+import { TextField } from "@/components/ui/text-field";
 import { formatPlaidFreshnessLabel } from "@/lib/finance/plaid-freshness";
 import { validBillDate } from "@/lib/finance/report-policy";
-import { patchFinanceRegisters, useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
+import { stillInRegister } from "@/lib/finance/transaction-edit";
 import {
-  queryErrorMessage,
-  queryKeys,
-  showQueryErrorBanner } from "@/src/query-client";
-
-function moneyLabel(amount: number, amountLabel?: string) {
-  if (amountLabel) return amountLabel;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    signDisplay: "exceptZero",
-  }).format(amount);
-}
-
-function dayKeyFromIso(iso: string) {
-  return iso.slice(0, 10);
-}
+  fetchFinanceAccounts, fetchFinanceCategories, fetchFinancesTransactions, type FinancesTransaction,
+} from "@/src/finances-client";
+import { useFinanceQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
+import { queryErrorMessage, queryKeys, showQueryErrorBanner } from "@/src/query-client";
+import { ManualTransaction } from "./manual-transaction";
+import { TransactionDateFilter, transactionDateLabel, type TransactionDateBounds } from "./transaction-date-filter";
+import { TransactionDetailSheet, transactionAmount, transactionStatus, transactionTitle } from "./transaction-detail-sheet";
 
 function dayHeaderLabel(dayKey: string) {
-  const [y, m, d] = dayKey.split("-").map(Number);
-  if (!y || !m || !d) return dayKey;
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric" });
+  return new Date(`${dayKey}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function amountColor(amount: number, muted?: string) {
-  if (amount > 0) return "#059669";
-  return muted;
-}
-
-function statusLabel(status: FinancesTransaction["status"]) {
-  switch (status) {
-    case "pending":
-      return "Pending";
-    case "inbox":
-      return "Inbox";
-    case "categorized":
-      return "Categorized";
-    case "cleared":
-      return "Reviewed";
-    default:
-      return "Unknown";
-  }
-}
-
-export type FinancesTxnListFilters = {
-  readonly from?: string;
-  readonly to?: string;
-  readonly year?: string;
-  readonly month?: string;
+export type FinancesTxnListFilters = TransactionDateBounds & {
   readonly categoryId?: string;
   readonly groupId?: string;
   readonly groupName?: string;
@@ -107,927 +41,238 @@ export type FinancesTxnListFilters = {
   readonly q?: string;
 };
 
-/** Infinite transaction list — date sections and detail sheet. */
+function selected(value?: string) {
+  return value === "1" || value === "true";
+}
+
+function FilterChip({ label, remove }: { label: string; remove: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${label} filter`}
+      className="min-h-11 flex-row items-center gap-1 self-start rounded-full bg-muted px-3"
+      onPress={remove}>
+      <Text variant="caption" weight="medium">{label}</Text>
+      <Text variant="caption" accessible={false}>×</Text>
+    </Pressable>
+  );
+}
+
+/** Search and filters stay mounted while the transaction sheet is open. */
 export function FinancesTransactionList({
-  filters,
-  onFiltersChange,
-  ListHeaderComponent,
-  contentContainerStyle,
-  style }: {
+  filters, onFiltersChange, ListHeaderComponent, contentContainerStyle, style,
+}: {
   readonly filters: FinancesTxnListFilters;
   readonly onFiltersChange?: (next: FinancesTxnListFilters) => void;
   readonly ListHeaderComponent?: ReactElement;
   readonly contentContainerStyle?: StyleProp<ViewStyle>;
   readonly style?: StyleProp<ViewStyle>;
 }) {
-  const queryClient = useQueryClient();
   const { ready, pending, offline } = useFinanceState();
   const [adding, setAdding] = useState(false);
-  const [correcting, setCorrecting] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [detail, setDetail] = useState<FinancesTransaction | null>(null);
-  const [detailCategoryId, setDetailCategoryId] = useState("");
-  const [detailMerchantId, setDetailMerchantId] = useState("");
-  const [detailBillId, setDetailBillId] = useState("");
-  const [detailWhy, setDetailWhy] = useState("");
-  const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
-  const [learnMerchant, setLearnMerchant] = useState(false);
-  const [saveConflict, setConflict] = useState("");
-  const [notice, setNotice] = useState("");
-  const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
-  const [categorySearch, setCategorySearch] = useState("");
-  const [localOverridesFilters, setLocalOverridesFilters] = useState<{
-    q?: string;
-    from?: string;
-    to?: string;
-    accountId?: string;
-  }>({});
-  const [searchDraft, setSearchDraft] = useState(filters.q ?? "");
+  const [datesOpen, setDatesOpen] = useState(false);
+  const [overrides, setOverrides] = useState<Partial<FinancesTxnListFilters>>({});
+  const [search, setSearch] = useState(filters.q ?? "");
+  const backgroundColor = useCSSVariable("--color-background") as string | undefined;
 
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
-  const borderColor = useCSSVariable("--color-border") as string | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
-
-  const effectiveFilters = useMemo(
-    () => ({ ...filters, ...localOverridesFilters }),
-    [filters, localOverridesFilters],
-  );
-
-  const inboxOnly = effectiveFilters.inboxOnly === "1";
-
-  const pushFilters = useCallback(
-    (next: FinancesTxnListFilters) => {
-      if (onFiltersChange) {
-        onFiltersChange(next);
-        return;
-      }
-      setLocalOverridesFilters({
-        q: next.q,
-        from: next.from,
-        to: next.to,
-        accountId: next.accountId });
-    },
-    [onFiltersChange],
-  );
-
-  const accountsQuery = useQuery({
-    queryKey: queryKeys.financesAccounts,
-    queryFn: fetchFinanceAccounts,
-    staleTime: 60_000,
-    enabled: adding || detail !== null || Boolean(effectiveFilters.accountId) });
-
-  const categoriesQuery = useQuery({
-    queryKey: queryKeys.financesCategories,
-    queryFn: fetchFinanceCategories,
-    staleTime: 60_000,
-    enabled: adding || detail !== null });
-
-  const merchantsQuery = useQuery({
-    queryKey: queryKeys.financesMerchants,
-    queryFn: fetchFinanceMerchants,
-    staleTime: 60_000,
-    enabled: detail !== null });
-
+  const effective = useMemo(() => ({ ...filters, ...overrides }), [filters, overrides]);
+  const pushFilters = useCallback((changes: Partial<FinancesTxnListFilters>) => {
+    if (onFiltersChange) onFiltersChange({ ...effective, ...changes });
+    else setOverrides(previous => ({ ...previous, ...changes }));
+  }, [effective, onFiltersChange]);
   useEffect(() => {
-    const trimmed = searchDraft.trim();
-    if (trimmed === (effectiveFilters.q ?? "").trim()) return;
-    const t = setTimeout(() => {
-      pushFilters({
-        ...effectiveFilters,
-        ...(trimmed ? { q: trimmed } : { q: undefined }) });
-    }, 250);
-    return () => clearTimeout(t);
-  }, [searchDraft, effectiveFilters, pushFilters]);
+    const trimmed = search.trim();
+    if (trimmed === (effective.q ?? "")) return;
+    const timer = setTimeout(() => pushFilters({ q: trimmed || undefined }), 250);
+    return () => clearTimeout(timer);
+  }, [search, effective.q, pushFilters]);
 
-  const openDetail = useCallback((item: FinancesTransaction) => {
-    setCorrecting(false);
-    setLearnMerchant(false);
-    setConflict("");
-    setNotice("");
-    setDetail(item);
-    setDetailCategoryId(item.category?.id ?? "");
-    setDetailMerchantId(item.merchant?.id ?? "");
-    setDetailBillId(item.billId ?? item.bill?.id ?? "");
-    setDetailWhy(item.why ?? "");
-    setDetailCounterpartyId(item.counterpartyAccount?.id ?? "");
-    setCategorySearch("");
-    setCategoryPickerOpen(false);
-  }, []);
-
-  const buildParams = useCallback(
-    (cursor?: string | null) => {
-      const p = new URLSearchParams();
-      if (effectiveFilters.from) p.set("from", effectiveFilters.from);
-      if (effectiveFilters.to) p.set("to", effectiveFilters.to);
-      if (effectiveFilters.year) p.set("year", effectiveFilters.year);
-      if (effectiveFilters.month) p.set("month", effectiveFilters.month);
-      if (effectiveFilters.categoryId)
-        p.set("categoryId", effectiveFilters.categoryId);
-      if (effectiveFilters.groupId) p.set("groupId", effectiveFilters.groupId);
-      if (effectiveFilters.groupName)
-        p.set("groupName", effectiveFilters.groupName);
-      if (effectiveFilters.accountId)
-        p.set("accountId", effectiveFilters.accountId);
-      if (effectiveFilters.inboxOnly)
-        p.set("inboxOnly", effectiveFilters.inboxOnly);
-      if (effectiveFilters.spendOnly) p.set("spendOnly", effectiveFilters.spendOnly);
-      if (effectiveFilters.entityId) p.set("entityId", effectiveFilters.entityId);
-      if (effectiveFilters.q) p.set("q", effectiveFilters.q);
-      p.set("limit", "50");
-      if (cursor) p.set("cursor", cursor);
-      return p;
-    },
-    [effectiveFilters],
-  );
-
+  const buildParams = useCallback((cursor?: string | null) => {
+    const params = new URLSearchParams();
+    for (const key of ["from", "to", "year", "month", "categoryId", "groupId", "groupName",
+      "accountId", "inboxOnly", "spendOnly", "entityId", "q"] as const) {
+      const value = effective[key];
+      if (value) params.set(key, value);
+    }
+    params.set("limit", "50");
+    if (cursor) params.set("cursor", cursor);
+    return params;
+  }, [effective]);
   const paramsKey = buildParams().toString();
-  const { from, to } = effectiveFilters;
-  const invalidDates = !validBillDate(from ?? "") || !validBillDate(to ?? "") ||
-    !!(from && to && from >= to);
-
-  const transactionsQuery = useInfiniteQuery({
+  const { from, to } = effective;
+  const invalidDates = !validBillDate(from ?? "") || !validBillDate(to ?? "") || Boolean(from && to && from >= to);
+  const transactions = useInfiniteQuery({
     queryKey: queryKeys.financesTransactions(paramsKey),
     enabled: !invalidDates && !offline && !pending,
-    queryFn: ({ pageParam }) =>
-      fetchFinancesTransactions(buildParams(pageParam), {
-        includeMeta: pageParam == null,
-      }),
+    queryFn: ({ pageParam }) => fetchFinancesTransactions(buildParams(pageParam), { includeMeta: pageParam == null }),
     initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    getNextPageParam: page => page.nextCursor ?? undefined,
     staleTime: 30_000,
   });
-  const local = useFinanceRegister(paramsKey, invalidDates ? undefined : transactionsQuery);
-  const freshness = transactionsQuery.data?.pages[0]?.freshness;
+  const local = useFinanceRegister(paramsKey, invalidDates ? undefined : transactions);
+  const freshness = transactions.data?.pages[0]?.freshness;
   const bankNotice = !local && freshness?.staleItemCount
     ? formatPlaidFreshnessLabel(freshness, { formatDistance: date => date.toLocaleDateString() })
     : null;
+  const options = local?.filterOptions ?? transactions.data?.pages[0]?.filterOptions;
+  const accountsQuery = useFinanceQuery({
+    queryKey: queryKeys.financesAccounts, queryFn: fetchFinanceAccounts, staleTime: 60_000,
+    enabled: adding || Boolean(effective.accountId || effective.entityId),
+  });
+  const categoriesQuery = useFinanceQuery({
+    queryKey: queryKeys.financesCategories, queryFn: fetchFinanceCategories, staleTime: 60_000,
+    enabled: adding || Boolean(effective.categoryId || effective.groupId),
+  });
+  const accounts = accountsQuery.data?.accounts ?? [];
+  const categoryGroups = categoriesQuery.data?.groups ?? [];
+  const account = accounts.find(row => row.id === effective.accountId);
+  const entity = accounts.find(row => row.entityId === effective.entityId);
 
-  const items = useMemo(() => {
+  const sections = useMemo(() => {
     if (invalidDates) return [];
-    if (local) return local.items;
+    const sectionsByDay = new Map<string, { title: string; key: string; data: FinancesTransaction[] }>();
     const seen = new Set<string>();
-    const merged: FinancesTransaction[] = [];
-    for (const page of transactionsQuery.data?.pages ?? []) {
+    for (const page of local ? [local] : transactions.data?.pages ?? []) {
       for (const item of page.items) {
         if (seen.has(item.id)) continue;
         seen.add(item.id);
-        merged.push(item);
+        const key = item.date.slice(0, 10);
+        const section = sectionsByDay.get(key);
+        if (section) section.data.push(item);
+        else sectionsByDay.set(key, { key, title: dayHeaderLabel(key), data: [item] });
       }
     }
-    return merged;
-  }, [invalidDates, local, transactionsQuery.data?.pages]);
+    return [...sectionsByDay.values()];
+  }, [invalidDates, local, transactions.data?.pages]);
 
-  const sections = useMemo(() => {
-    const out: { title: string; dayKey: string; data: FinancesTransaction[] }[] =
-      [];
-    const indexByKey = new Map<string, number>();
-    for (const item of items) {
-      const dayKey = dayKeyFromIso(item.date);
-      const existing = indexByKey.get(dayKey);
-      if (existing === undefined) {
-        indexByKey.set(dayKey, out.length);
-        out.push({
-          dayKey,
-          title: dayHeaderLabel(dayKey),
-          data: [item] });
-      } else {
-        out[existing]!.data.push(item);
-      }
-    }
-    return out;
-  }, [items]);
-
-  const categoryGroups = useMemo(
-    () => categoriesQuery.data?.groups ?? [],
-    [categoriesQuery.data?.groups],
-  );
-  const merchants: FinanceMerchant[] = merchantsQuery.data?.merchants ?? [];
-  const bills = useMemo(() => {
-    if (local?.filterOptions?.bills) return local.filterOptions.bills;
-    for (const page of transactionsQuery.data?.pages ?? []) {
-      if (page.filterOptions?.bills?.length) return page.filterOptions.bills;
-    }
-    return [] as { id: string; name: string; categoryId: string }[];
-  }, [local, transactionsQuery.data?.pages]);
-  const selectedGroup = categoryGroups.find((group) =>
-    group.categories.some((category) => category.id === detailCategoryId),
-  );
-  const selectedItem = selectedGroup?.categories.find((category) => category.id === detailCategoryId);
-  const selectedCategory = selectedGroup && selectedItem
-    ? { ...selectedItem, groupName: selectedGroup.name }
-    : null;
-
-  const deferredCategorySearch = useDeferredValue(categorySearch);
-
-  const filteredCategoryGroups = useMemo(() => {
-    const q = deferredCategorySearch.trim().toLowerCase();
-    if (!q) return categoryGroups;
-    return categoryGroups
-      .map((g) => ({
-        ...g,
-        categories: g.categories.filter((c) => {
-          const hay = `${c.code ?? ""} ${c.name} ${g.name}`.toLowerCase();
-          return hay.includes(q);
-        }) }))
-      .filter((g) => g.categories.length > 0);
-  }, [categoryGroups, deferredCategorySearch]);
-
-  const accounts = accountsQuery.data?.accounts ?? [];
-  const selectedAccount =
-    accounts.find((a) => a.id === effectiveFilters.accountId) ?? null;
-
-  const nextCursor =
-    local ? null : transactionsQuery.data?.pages.at(-1)?.nextCursor ?? null;
-  const loading =
-    !local && transactionsQuery.isPending &&
-    transactionsQuery.data === undefined;
-  const showError =
-    showQueryErrorBanner(offline, transactionsQuery.error) &&
-    items.length === 0;
-
-  const loadMore = useCallback(() => {
-    if (!nextCursor || transactionsQuery.isFetchingNextPage) return;
-    void transactionsQuery.fetchNextPage();
-  }, [nextCursor, transactionsQuery]);
-
-
-  const setDateFilter = (key: "from" | "to", value: string) => {
-    pushFilters({
-      ...effectiveFilters,
-      ...(value ? { [key]: value } : { [key]: undefined }) });
-  };
-
-  const detailDirty =
-    detail !== null &&
-    (detailCategoryId !== (detail.category?.id ?? "") ||
-      detailMerchantId !== (detail.merchant?.id ?? "") ||
-      detailBillId !== (detail.billId ?? detail.bill?.id ?? "") ||
-      detailWhy.trim() !== (detail.why ?? "").trim() ||
-      detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
-  const canLearn = Boolean(detail && selectedCategory && detailCategoryId !== detail.category?.id &&
-    selectedCategory.slug !== "uncategorized" && !isTransferCategory(selectedCategory.slug) &&
-    !detailCounterpartyId && (detailMerchantId || (!detail.merchant && detail.memo?.trim())));
-  const conflict = saveConflict || (detail?.localPending && !pending
-    ? "Sync finished while this entry was open. Reopen the latest version before editing." : "");
-  const syncReason = offline ? "Reconnect to review or change merchant defaults."
-    : pending ? "Wait for changes to sync before reviewing or setting a default."
-    : transactionsQuery.isError ? "Refresh the register before reviewing or setting a default."
-    : local ? "Refreshing transactions…"
-    : !detail?.revision ? "Reopen this transaction after refreshing."
-    : null;
-  const reviewReason = conflict || syncReason || (correcting ? "Finish correcting the entry first."
-    : detailDirty ? "Save changes before reviewing."
-    : detail && detail.status !== "cleared" ? reviewBlocker({
-      pending: Boolean(detail.pending || detail.status === "pending"),
-      plaidReviewReason: detail.plaidReviewReason,
-      categoryId: detail.status === "inbox" ? null : detail.category?.id ?? null,
-      categorySlug: detail.category?.slug ?? null,
-      uncategorizedId: null,
-    }) : null);
-  const saveBlocked = Boolean(correcting || busyId || conflict || !detailDirty ||
-    (offline && !ready) || (learnMerchant && canLearn && syncReason) ||
-    (!detail?.revision && !detail?.localPending));
-
-  const handleEditError = (cause: unknown, title: string) => {
-    if (cause instanceof HttpError && cause.status === 409) {
-      setConflict(cause.message);
-      void invalidateFinanceQueries(queryClient);
-    } else {
-      Alert.alert(title, queryErrorMessage(cause, "Refresh this transaction and try again."));
-    }
-  };
-
-  const applyConfirmed = (row: FinancesTransaction, item: FinancesTransaction) => {
-    const updated = { ...row, ...item, amountLabel: row.amountLabel ?? item.amountLabel };
-    patchFinanceRegisters(queryClient, item);
-    openDetail(updated);
-    setNotice(stillInRegister(updated, new URLSearchParams(paramsKey))
-      ? "Saved." : "Saved. This transaction no longer matches these filters.");
-    void invalidateFinanceQueries(queryClient);
-  };
-
-  const onClear = async (row: FinancesTransaction) => {
-    if (reviewReason || busyId) return;
-    const clear = row.status !== "cleared";
-    setBusyId(row.id);
-    try {
-      const { item } = await reviewFinanceTransaction(row.id, clear, row);
-      applyConfirmed(row, item);
-    } catch (cause) {
-      handleEditError(cause, "Review not saved");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const onSaveClassify = async (row: FinancesTransaction) => {
-    if (saveBlocked) return;
-    // Never replay a stale copy of every field for a single offline edit.
-    const payload = {
-      ...(detailCategoryId !== (row.category?.id ?? "") && { categoryId: detailCategoryId || null }),
-      ...(detailMerchantId !== (row.merchant?.id ?? "") && { merchantId: detailMerchantId || null }),
-      ...(detailBillId !== (row.billId ?? row.bill?.id ?? "") && { billId: detailBillId || null }),
-      ...(detailWhy.trim() !== (row.why ?? "").trim() && { why: detailWhy.trim() || null }),
-      ...(canLearn && learnMerchant && { learnMerchant: true }),
-      ...(detailCounterpartyId !== (row.counterpartyAccount?.id ?? "") &&
-        { counterpartyAccountId: detailCounterpartyId || null }),
-    };
-
-    setBusyId(row.id);
-    try {
-      const result = await patchFinanceTransaction(row.id, payload, row);
-      if (result.item.localPending) {
-        // Never put the projection in a server cache. Discarding a conflict
-        // must restore the original row, including its filter membership.
-        setDetail(null);
-      } else applyConfirmed(row, result.item);
-    } catch (cause) {
-      handleEditError(cause, "Changes not saved");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const hasAccountFilter = Boolean(effectiveFilters.accountId);
-
-  const renderTransactionItem = useCallback(
-    ({ item }: { item: FinancesTransaction }) => (
+  const accountScoped = Boolean(effective.accountId);
+  const renderItem = useCallback(({ item }: { item: FinancesTransaction }) => {
+    const title = transactionTitle(item);
+    const amount = transactionAmount(item);
+    const subtitle = [
+      item.localPending ? "Waiting to sync" : null,
+      item.counterpartyAccount ? `Transfer → ${item.counterpartyAccount.name}` : item.transferPairId ? "Paired transfer" : null,
+      item.category?.name ?? transactionStatus(item.status),
+      accountScoped ? null : item.account?.name,
+    ].filter(Boolean).join(" · ");
+    return (
       <Pressable
-        accessibilityRole="button"
-        onPress={() => openDetail(item)}
-        style={{
-          paddingVertical: 12,
-          borderBottomWidth: 1,
-          borderBottomColor: borderColor,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12 }}
+        accessibilityRole="button" accessibilityLabel={`${title}, ${amount}`}
+        onPress={() => setDetail(item)}
+        className="flex-row items-center gap-3 border-b border-border py-3 active:bg-muted/50"
       >
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="body" weight="medium" numberOfLines={1}>
-            {item.memo?.trim() || item.merchant?.name || "Transaction"}
-          </Text>
-          <Text variant="secondary" tone="muted" numberOfLines={1}>
-            {item.localPending ? "Waiting to sync · " : ""}
-            {item.transferPairId
-              ? item.counterpartyAccount?.name
-                ? `Paired transfer → ${item.counterpartyAccount.name}`
-                : "Paired transfer"
-              : item.counterpartyAccount?.name
-                ? `Transfer → ${item.counterpartyAccount.name}`
-                : item.merchant?.name
-                  ? item.merchant.name
-                  : item.status
-                    ? statusLabel(item.status)
-                    : ""}
-            {!item.counterpartyAccount?.name &&
-            !item.transferPairId &&
-            item.category?.name
-              ? ` · ${
-                  item.category.code
-                    ? `${item.category.code} ${item.category.name}`
-                    : item.category.name
-                }`
-              : ""}
-            {!hasAccountFilter && item.account?.name
-              ? ` · ${item.account.name}`
-              : ""}
-          </Text>
+        <View className="min-w-0 flex-1">
+          <Text weight="medium" numberOfLines={1}>{title}</Text>
+          <Text variant="secondary" numberOfLines={1}>{subtitle}</Text>
         </View>
-        <View style={{ alignItems: "flex-end" }}>
-          <Text
-            variant="body"
-            weight="medium"
-            className="text-right tabular-nums"
-            style={{ color: amountColor(item.amount, foregroundColor) }}
-          >
-            {moneyLabel(item.amount, item.amountLabel)}
+        <View className="items-end">
+          <Text weight="medium" className={`text-right tabular-nums ${item.amount > 0 ? "text-emerald-600 dark:text-emerald-400" : ""}`}>
+            {amount}
           </Text>
-          {hasAccountFilter && item.balanceAfterLabel ? (
-            <Text variant="caption" tone="muted" className="tabular-nums">
-              Est. balance {item.balanceAfterLabel}
-            </Text>
-          ) : null}
+          {accountScoped && item.balanceAfterLabel &&
+            <Text variant="caption" className="tabular-nums">Est. balance {item.balanceAfterLabel}</Text>}
         </View>
         <Icon as={ChevronRightIcon} size={16} className="text-muted-foreground" />
       </Pressable>
-    ),
-    [borderColor, foregroundColor, hasAccountFilter, openDetail],
-  );
+    );
+  }, [accountScoped]);
 
-  const filterBar = (
-    <View style={{ gap: 10, paddingBottom: 8 }}>
-      {transactionsQuery.data || local ? <OfflineBanner compact /> : null}
-      {bankNotice ? <Text variant="caption" tone="muted">{bankNotice}</Text> : null}
-      {local && !offline && !pending && !transactionsQuery.isError ?
-        <Text variant="caption" tone="muted">Refreshing saved transactions…</Text> : null}
-      {ready && onFiltersChange && (adding ? (
-        <ManualTransaction accounts={accounts} groups={categoryGroups} initialAccount={effectiveFilters.accountId}
-          onDone={() => setAdding(false)} />
-      ) : <Button label="Add transaction" variant="secondary" onPress={() => setAdding(true)} />)}
-      {selectedAccount ? (
-        <View>
-          <Text variant="body" weight="semibold">
-            {selectedAccount.name}
-          </Text>
-          <Text variant="secondary" tone="muted">
-            {selectedAccount.balanceLabel}
-            {selectedAccount.institutionName
-              ? ` · ${selectedAccount.institutionName}`
-              : ""}
-          </Text>
-        </View>
-      ) : null}
-      <TextField
-        size="compact"
-        accessibilityLabel="Search transactions"
-        value={searchDraft}
-        onChangeText={setSearchDraft}
-        placeholder="Search transactions"
-      />
-      {onFiltersChange ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: inboxOnly }}
-          hitSlop={5}
-          onPress={() =>
-            pushFilters({ ...effectiveFilters, inboxOnly: inboxOnly ? undefined : "1" })
-          }
-          className="self-start rounded-full border border-border px-3 py-2"
-          style={{ opacity: inboxOnly ? 1 : 0.7 }}
-        >
-          <Text variant="caption" weight="medium">Inbox</Text>
-        </Pressable>
-      ) : null}
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text variant="caption" tone="muted">
-            From (YYYY-MM-DD)
-          </Text>
-          <TextField
-            size="compact"
-            value={effectiveFilters.from ?? ""}
-            onChangeText={(v) => setDateFilter("from", v.trim())}
-            placeholder="2026-01-01"
-            autoCapitalize="none"
-          />
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text variant="caption" tone="muted">
-            Before (YYYY-MM-DD)
-          </Text>
-          <TextField
-            size="compact"
-            value={effectiveFilters.to ?? ""}
-            onChangeText={(v) => setDateFilter("to", v.trim())}
-            placeholder="2026-12-31"
-            autoCapitalize="none"
-          />
-        </View>
-      </View>
-    </View>
-  );
-
-  const detailContent = (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor,
-          paddingHorizontal: 16,
-          paddingTop: 20,
-          paddingBottom: 32 }}
-      >
-        {detail ? (
-          <>
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 16 }}
-            >
-              <Text variant="body" weight="semibold" style={{ flex: 1 }}>
-                Transaction
-              </Text>
-              <Pressable
-                disabled={Boolean(busyId)}
-                onPress={() => {
-                  setCategoryPickerOpen(false);
-                  setDetail(null);
-                }}
-                hitSlop={8}
-              >
-                <Text variant="secondary" weight="medium">
-                  Close
-                </Text>
-              </Pressable>
-            </View>
-            <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 24 }}>
-              <View>
-                <Text variant="body" weight="semibold">
-                  {detail.memo?.trim() || "Untitled"}
-                </Text>
-                <Text variant="secondary" tone="muted">
-                  {new Date(detail.date).toLocaleDateString("en-US", {
-                    timeZone: "UTC",
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric" })}
-                  {detail.account?.name ? ` · ${detail.account.name}` : ""}
-                </Text>
-              </View>
-              <View>
-                <Text variant="caption" tone="muted">
-                  Amount
-                </Text>
-                <Text
-                  variant="body"
-                  weight="semibold"
-                  style={{
-                    fontSize: 28,
-                    color: amountColor(detail.amount, foregroundColor) }}
-                >
-                  {moneyLabel(detail.amount, detail.amountLabel)}
-                </Text>
-                {effectiveFilters.accountId && detail.balanceAfterLabel ? (
-                  <Text variant="secondary" tone="muted">
-                    Estimated balance {detail.balanceAfterLabel}
-                  </Text>
-                ) : null}
-              </View>
-              <View>
-                <Text variant="caption" tone="muted">
-                  Status
-                </Text>
-                <Text variant="body">{statusLabel(detail.status)}</Text>
-              </View>
-              {ready && detail.manual && !detail.pending && !detail.plaidReviewReason && !detail.reconciledAt && !detail.transferPairId &&
-                !detail.counterpartyAccount && ["income", "expense"].includes(detail.type) &&
-                (correcting ? <ManualTransaction row={detail} accounts={accounts} groups={categoryGroups} onDone={() => setDetail(null)} />
-                  : <Button label="Correct or delete entry" variant="secondary" onPress={() => setCorrecting(true)} />)}
-              <View style={{ gap: 8 }}>
-                <Text variant="caption" tone="muted">
-                  Merchant · {merchants.find(m => m.id === detailMerchantId)?.name ?? (detailMerchantId ? detail.merchant?.name : "None")}
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8 }}>
-                    <Pressable
-                      disabled={busyId === detail.id}
-                      onPress={() => { setDetailMerchantId(""); setLearnMerchant(false); }}
-                    >
-                      <Text variant="caption">No merchant</Text>
-                    </Pressable>
-                    {merchants.map((m) => (
-                      <Pressable
-                        key={m.id}
-                        disabled={busyId === detail.id}
-                        onPress={() => { setDetailMerchantId(m.id); setLearnMerchant(false); }}
-                      >
-                        <Text variant="caption">{m.name}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-              <View style={{ gap: 8 }}>
-                <Text variant="caption" tone="muted">
-                  Category
-                </Text>
-                <Pressable
-                  disabled={busyId === detail.id}
-                  onPress={() => setCategoryPickerOpen(true)}
-                >
-                  <Text variant="body">
-                    {selectedCategory
-                      ? selectedCategory.code
-                        ? `${selectedCategory.code} · ${selectedCategory.name}`
-                        : selectedCategory.name
-                      : detailCategoryId ? detail.category?.name : "Uncategorized"}
-                  </Text>
-                  {selectedCategory ? (
-                    <Text variant="caption" tone="muted">
-                      {selectedCategory.groupName}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              </View>
-              {canLearn && (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: learnMerchant, disabled: Boolean(syncReason || busyId) && !learnMerchant }}
-                  disabled={Boolean(busyId || (syncReason && !learnMerchant))}
-                  onPress={() => setLearnMerchant(value => !value)}
-                  style={{ paddingVertical: 6 }}
-                >
-                  <Text variant="secondary" tone={syncReason ? "muted" : "default"}>
-                    {learnMerchant ? "☑" : "☐"} Also set this as the default for future purchases from {merchants.find(m => m.id === detailMerchantId)?.name ?? detail.memo}.
-                  </Text>
-                </Pressable>
-              )}
-              <View style={{ gap: 8 }}>
-                <Text variant="caption" tone="muted">
-                  Bill · {bills.find(b => b.id === detailBillId)?.name ?? (detailBillId ? detail.bill?.name : "None")}
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8 }}>
-                    <Pressable
-                      disabled={busyId === detail.id}
-                      onPress={() => setDetailBillId("")}
-                    >
-                      <Text variant="caption">No bill</Text>
-                    </Pressable>
-                    {bills.map((b) => (
-                      <Pressable
-                        key={b.id}
-                        disabled={busyId === detail.id}
-                        onPress={() => setDetailBillId(b.id)}
-                      >
-                        <Text variant="caption">{b.name}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-              <View style={{ gap: 8 }}>
-                <Text variant="caption" tone="muted">
-                  Transfer to · {accounts.find(a => a.id === detailCounterpartyId)?.name ?? (detailCounterpartyId ? detail.counterpartyAccount?.name : "None")}
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8 }}>
-                    <Pressable
-                      disabled={busyId === detail.id}
-                      onPress={() => {
-                        if (detailCounterpartyId) setDetailCategoryId("");
-                        setDetailCounterpartyId("");
-                        setLearnMerchant(false);
-                      }}
-                    >
-                      <Text variant="caption">Not a transfer</Text>
-                    </Pressable>
-                    {accounts
-                      .filter((a) => a.id !== detail.account?.id)
-                      .map((a) => (
-                        <Pressable
-                          key={a.id}
-                          disabled={busyId === detail.id}
-                          onPress={() => {
-                            if (a.id === detailCounterpartyId) return;
-                            setDetailCounterpartyId(a.id);
-                            setLearnMerchant(false);
-                            const slug = a.type === "credit" ? "credit-card-payments" : "transfers";
-                            setDetailCategoryId(categoryGroups.flatMap(g => g.categories).find(c => c.slug === slug)?.id ?? "");
-                          }}
-                        >
-                          <Text variant="caption">{a.name}</Text>
-                        </Pressable>
-                      ))}
-                  </View>
-                </ScrollView>
-                {detail.transferPairId ? (
-                  <Text variant="caption" tone="muted">
-                    Paired transfer — clearing Transfer to… unlinks both legs.
-                  </Text>
-                ) : null}
-              </View>
-              <View style={{ gap: 6 }}>
-                <Text variant="caption" tone="muted">
-                  Why (optional)
-                </Text>
-                <TextField
-            size="compact"
-                  value={detailWhy}
-                  editable={!busyId}
-                  onChangeText={setDetailWhy}
-                  placeholder="Short note"
-                  multiline
-                />
-              </View>
-            </ScrollView>
-            {pending && <OfflineBanner compact />}
-            {notice && !detailDirty && !conflict && !detail.localPending ? <Text variant="caption" tone="muted">{notice}</Text> : null}
-            <Text variant="caption" tone={conflict ? "destructive" : "muted"}>
-              {offline && !ready ? "Reconnect to edit or review. This register isn’t downloaded."
-                : reviewReason || "Review does not verify a bank statement."}
-            </Text>
-            {conflict ? (
-              <Button label="Discard draft and reload" variant="secondary" disabled={offline}
-                onPress={() => { setDetail(null); void transactionsQuery.refetch(); }} />
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Pressable
-                disabled={Boolean(busyId || reviewReason)}
-                onPress={() => void onClear(detail)}
-                style={{
-                  opacity: busyId || reviewReason ? 0.45 : 1,
-                  flex: 1,
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 10,
-                  paddingVertical: 12,
-                  alignItems: "center" }}
-              >
-                <Text variant="body" weight="medium">
-                  {detail.status === "cleared" ? "Undo review" : "Mark reviewed"}
-                </Text>
-              </Pressable>
-              <Pressable
-                disabled={saveBlocked}
-                onPress={() => void onSaveClassify(detail)}
-                style={{
-                  flex: 1,
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 10,
-                  paddingVertical: 12,
-                  alignItems: "center",
-                  opacity: saveBlocked ? 0.5 : 1 }}
-              >
-                <Text variant="body" weight="medium">
-                  {busyId === detail.id ? "Saving…" : canLearn && learnMerchant ? "Save and set default"
-                    : offline ? "Queue edit" : "Save transaction"}
-                </Text>
-              </Pressable>
-            </View>
-          </>
-        ) : null}
-      </View>
-  );
-
-  const categoryPicker = (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor,
-          paddingHorizontal: 16,
-          paddingTop: 20,
-          paddingBottom: 32 }}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12 }}
-        >
-          <Text variant="body" weight="semibold" style={{ flex: 1 }}>
-            Chart of accounts
-          </Text>
-          <Pressable onPress={() => setCategoryPickerOpen(false)} hitSlop={8}>
-            <Text variant="secondary" weight="medium">
-              Done
-            </Text>
-          </Pressable>
-        </View>
-        <TextField
-            size="compact"
-          value={categorySearch}
-          onChangeText={setCategorySearch}
-          placeholder="Search code or name"
-          autoCapitalize="none"
-        />
-        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-          <Pressable
-            onPress={() => {
-              setDetailCategoryId("");
-              setDetailCounterpartyId("");
-              setLearnMerchant(false);
-              setCategoryPickerOpen(false);
-            }}
-          >
-            <Text variant="body" weight="medium">
-              Uncategorized
-            </Text>
-          </Pressable>
-          {filteredCategoryGroups.map((g) => (
-            <View key={g.id} style={{ gap: 6 }}>
-              <Text
-                variant="caption"
-                weight="semibold"
-                tone="muted"
->
-                {g.name}
-              </Text>
-              {g.categories.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => {
-                    setDetailCategoryId(c.id);
-                    if (!isTransferCategory(c.slug)) setDetailCounterpartyId("");
-                    setLearnMerchant(false);
-                    setCategoryPickerOpen(false);
-                  }}
-                >
-                  <Text variant="body" weight="medium">
-                    {c.code ? `${c.code} · ${c.name}` : c.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ))}
-          {filteredCategoryGroups.length === 0 ? (
-            <Text variant="secondary" tone="muted">
-              No matching categories.
-            </Text>
-          ) : null}
-        </ScrollView>
-      </View>
-  );
+  const inboxGroup = effective.groupName?.toLowerCase() === "inbox" && !effective.groupId && !effective.categoryId;
+  const needsReview = selected(effective.inboxOnly) || inboxGroup;
+  const clearReview = () => pushFilters({ inboxOnly: undefined, ...(inboxGroup && { groupName: undefined }) });
+  const clearDates = () => pushFilters({ from: undefined, to: undefined, year: undefined, month: undefined });
+  const dateLabel = transactionDateLabel(effective);
+  const chips: { label: string; remove: () => void }[] = [];
+  if (effective.q) chips.push({ label: `Search: ${effective.q}`, remove: () => { setSearch(""); pushFilters({ q: undefined }); } });
+  if (dateLabel) chips.push({ label: dateLabel, remove: clearDates });
+  if (onFiltersChange) {
+    if (needsReview) chips.push({ label: "Needs review", remove: clearReview });
+    if (effective.accountId) chips.push({
+      label: account?.name ?? options?.accounts.find(row => row.id === effective.accountId)?.name ?? "Account",
+      remove: () => pushFilters({ accountId: undefined }),
+    });
+    if (effective.categoryId) chips.push({
+      label: options?.categories.find(row => row.id === effective.categoryId)?.name ??
+        categoryGroups.flatMap(group => group.categories).find(row => row.id === effective.categoryId)?.name ?? "Category",
+      remove: () => pushFilters({ categoryId: undefined }),
+    });
+    if (effective.groupId || effective.groupName && !inboxGroup) chips.push({
+      label: categoryGroups.find(row => row.id === effective.groupId)?.name ?? effective.groupName ?? "Category group",
+      remove: () => pushFilters({ groupId: undefined, groupName: undefined }),
+    });
+    if (effective.entityId) chips.push({ label: entity?.entityName ?? "Entity", remove: () => pushFilters({ entityId: undefined }) });
+    if (selected(effective.spendOnly)) chips.push({ label: "Posted USD spending", remove: () => pushFilters({ spendOnly: undefined }) });
+  }
+  const refresh = () => { void transactions.refetch(); };
+  const hasData = Boolean(local || transactions.data);
+  const showError = showQueryErrorBanner(offline, transactions.error);
+  const hasNext = !local && !offline && transactions.hasNextPage;
 
   return (
-    <>
+    <View style={[{ flex: 1, backgroundColor }, style]}>
+      <View className="gap-2 border-b border-border px-4 pb-2 pt-2">
+        <TextField accessibilityLabel="Search transactions" value={search} onChangeText={setSearch}
+          placeholder="Search transactions" returnKeyType="search" autoCorrect={false} />
+        <View className="flex-row items-center gap-2">
+          <Button label="Dates" size="inline" variant="secondary" onPress={() => setDatesOpen(true)} />
+          {onFiltersChange && <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(needsReview) }}
+            accessibilityHint="Show uncategorized transactions"
+            className={`min-h-11 justify-center rounded-full border border-border px-3 ${needsReview ? "bg-muted" : ""}`}
+            onPress={needsReview ? clearReview : () => pushFilters({ inboxOnly: "1" })}>
+            <Text weight="medium">Needs review</Text>
+          </Pressable>}
+        </View>
+        {chips.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 6 }}>
+          {chips.map(({ label, remove }, index) => <FilterChip key={`${index}:${label}`} label={label} remove={remove} />)}
+        </ScrollView>}
+      </View>
       <SectionList
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentInsetAdjustmentBehavior="automatic"
-        style={[{ flex: 1, backgroundColor }, style]}
-        sections={sections}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={[
-          { paddingHorizontal: 16, paddingBottom: hubListContentBottom({ withFab: false }) },
-          contentContainerStyle ]}
+        testID="transactions-register"
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentInsetAdjustmentBehavior="never"
+        style={{ flex: 1 }} sections={sections} keyExtractor={item => item.id}
+        contentContainerStyle={[{ paddingHorizontal: 16, paddingBottom: hubListContentBottom({ withFab: false }) }, contentContainerStyle]}
         ListHeaderComponent={
-          <>
+          <View className="gap-2">
             {ListHeaderComponent}
-            {effectiveFilters.spendOnly === "1" && (
-              <Text variant="caption" tone="muted">Spend · posted USD activity only</Text>
-            )}
-            {filterBar}
-            {(transactionsQuery.data || local) && transactionsQuery.isError && !offline && (
-              <RetryBanner message="Transactions may be incomplete." onPress={() => void transactionsQuery.refetch()} />
-            )}
-          </>
-        }
-        ListEmptyComponent={
-          invalidDates ? (
-            <Text variant="secondary" tone="muted">Enter dates as YYYY-MM-DD, with the end after the start.</Text>
-          ) : offline && !local && !transactionsQuery.data ? (
-            <ErrorState variant="offline" compact message="Reconnect to load transactions for these filters." />
-          ) : loading ? (
-            <ActivityIndicator />
-          ) : showError ? (
-            <RetryBanner
-              message={queryErrorMessage(transactionsQuery.error, "Couldn’t load transactions.")}
-              onPress={() => void transactionsQuery.refetch()}
-            />
-          ) : (
-            <Text variant="secondary" tone="muted" className="py-4">
-              {effectiveFilters.q ? "No matching transactions." : "No transactions for these filters."}
-            </Text>
-          )
-        }
-        ListFooterComponent={
-          nextCursor && !offline ? (
-            <Pressable
-              onPress={loadMore}
-              disabled={transactionsQuery.isFetchingNextPage}
-              style={{ paddingVertical: 16, alignItems: "center" }}
-            >
-              {transactionsQuery.isFetchingNextPage ? (
-                <ActivityIndicator />
-              ) : (
-                <Text variant="secondary" weight="medium">
-                  Load more
-                </Text>
-              )}
-            </Pressable>
-          ) : undefined
-        }
-        renderSectionHeader={({ section }) => (
-          <View
-            style={{
-              paddingTop: 12,
-              paddingBottom: 6,
-              backgroundColor }}
-          >
-            <Text
-              variant="caption"
-              weight="semibold"
-              tone="muted"
->
-              {section.title}
-            </Text>
+            {hasData && <OfflineBanner compact />}
+            {bankNotice && <Text variant="caption">{bankNotice}</Text>}
+            {local && !offline && !pending && !transactions.isError && <Text variant="caption">Refreshing saved transactions…</Text>}
+            {account && <View>
+              <Text weight="semibold">{account.name}</Text>
+              <Text variant="secondary">{account.balanceLabel}{account.institutionName ? ` · ${account.institutionName}` : ""}</Text>
+            </View>}
+            {ready && onFiltersChange && (adding
+              ? <ManualTransaction accounts={accounts} groups={categoryGroups} initialAccount={effective.accountId}
+                  onDone={() => setAdding(false)} />
+              : <Button label="Add transaction" variant="secondary" onPress={() => setAdding(true)} />)}
+            {hasData && showError && <RetryBanner message="Transactions may be incomplete." onPress={refresh} />}
           </View>
-        )}
-        renderItem={renderTransactionItem}
+        }
+        ListEmptyComponent={invalidDates
+          ? <Text variant="secondary" className="py-4">Choose a valid date range.</Text>
+          : offline && !hasData
+            ? <ErrorState variant="offline" compact message="Reconnect to load transactions for these filters." />
+            : showError && !hasData
+              ? <RetryBanner message={queryErrorMessage(transactions.error, "Couldn’t load transactions.")} onPress={refresh} />
+              : !hasData && transactions.isPending ? <ActivityIndicator />
+                : <Text variant="secondary" className="py-4">
+                    {effective.q ? "No matching transactions." : "No transactions for these filters."}
+                  </Text>}
+        ListFooterComponent={hasNext ? (
+          <Button label="Load more" variant="quiet" loading={transactions.isFetchingNextPage}
+            onPress={() => void transactions.fetchNextPage()} />
+        ) : undefined}
+        renderSectionHeader={({ section }) => <View style={{ backgroundColor }} className="pb-1.5 pt-3">
+          <Text variant="caption" weight="semibold">{section.title}</Text>
+        </View>}
+        renderItem={renderItem}
         stickySectionHeadersEnabled
       />
-      <Modal
-        visible={detail !== null}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => {
-          if (busyId) return;
-          if (categoryPickerOpen) setCategoryPickerOpen(false);
-          else setDetail(null);
-        }}
-      >
-        {categoryPickerOpen ? categoryPicker : detailContent}
-      </Modal>
-    </>
+      {datesOpen && <TransactionDateFilter value={effective} onClose={() => setDatesOpen(false)} onChange={pushFilters} />}
+      {detail && <TransactionDetailSheet key={detail.id} transaction={detail} onClose={() => setDetail(null)}
+        onRefresh={refresh} staleReason={transactions.isError ? "Refresh the register before reviewing or setting a default."
+          : local ? "Refreshing transactions…" : undefined}
+        remainsInList={row => stillInRegister(row, new URLSearchParams(paramsKey))} />}
+    </View>
   );
 }

@@ -49,7 +49,7 @@ jest.mock("@/src/finances-client", () => ({
   createPlaidLinkToken: (id: string) => mockToken(id),
   exchangePlaidToken: (input: unknown) => mockExchange(input),
   removeFinancePlaidItem: (id: string) => mockRemove(id),
-  syncFinancePlaidItem: (id: string) => mockSync(id),
+  syncFinancePlaidItem: (id: string, allowRefresh?: boolean) => mockSync(id, allowRefresh),
 }));
 
 const feed = {
@@ -113,7 +113,7 @@ test("January debit is not credited before confirmation and matches the previous
   expect(mockHttp).toHaveBeenCalledWith("/api/v1/tax/events?year=2026");
 });
 
-test("Link cancel, OAuth return, owner choice and retry preserve the intended bank", async () => {
+test("Link cancel, OAuth return, owner choice and status check preserve the intended bank", async () => {
   mockOpen.mockImplementationOnce(({ onExit }) => onExit())
     .mockImplementationOnce(({ onSuccess }) => onSuccess("test-public", "Sample"));
   const onLinked = jest.fn();
@@ -131,8 +131,39 @@ test("Link cancel, OAuth return, owner choice and retry preserve the intended ba
   expect(redirectSystemPath({ initial: false, path })).toBeNull();
   expect(redirectSystemPath({ initial: true, path })).toBe("/settings/money/bank-feeds");
   mockSync.mockResolvedValue({});
-  await fireEvent.press(screen.getByLabelText("Retry update for Sample"));
-  expect(mockSync).toHaveBeenCalledWith("bank");
+  await fireEvent.press(screen.getByLabelText("Check status for Sample"));
+  expect(mockSync).toHaveBeenCalledWith("bank", false);
+});
+
+test("banks needing action appear first with separate bank and import timestamps", async () => {
+  mockAccounts.mockResolvedValue({
+    accounts: [], archivedAccounts: [],
+    feeds: [feed, { ...feed, id: "retry", institutionName: "Retry Bank", status: "error", lastSyncedAt: null }],
+  });
+  mockSync.mockResolvedValue({});
+  await render(<QueryClientProvider client={client()}><FinancesConnectionsPanel /></QueryClientProvider>);
+  await screen.findByText("Needs attention");
+  expect(screen.getAllByRole("header").map((heading) => heading.props.children))
+    .toEqual(["Needs attention", "Other connections"]);
+  expect(screen.getAllByText(/Last checked by bank:/)).toHaveLength(2);
+  expect(screen.getByText("Last imported by Pearl: Not yet")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Retry sync for Retry Bank"));
+  expect(mockSync).toHaveBeenCalledWith("retry", true);
+});
+
+test("reconnect uses Link for the affected bank and bank changes load when expanded", async () => {
+  const reconnect = { ...feed, status: "login_required", reviewCount: 1 };
+  mockAccounts.mockResolvedValue({ accounts: [], archivedAccounts: [], feeds: [reconnect] });
+  mockOpen.mockImplementationOnce(({ onExit }) => onExit());
+  mockHttp.mockResolvedValue({ items: [], nextCursor: null });
+  await render(<QueryClientProvider client={client()}><FinancesConnectionsPanel /></QueryClientProvider>);
+  await fireEvent.press(await screen.findByLabelText("Reconnect for Sample"));
+  expect(mockToken).toHaveBeenCalledWith("bank");
+  expect(mockSync).not.toHaveBeenCalled();
+  expect(mockHttp).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Bank changes to review (1)" }));
+  await screen.findByText("No bank changes to review.");
+  expect(mockHttp).toHaveBeenCalledWith("/api/v1/plaid/reviews?cursor=");
 });
 
 test("choosing newly available accounts updates the existing bank without exchanging a new token", async () => {
@@ -156,10 +187,12 @@ test("archive has its own confirmation and relink uses the original owner even w
   mockHttp.mockResolvedValue({ items: [], nextCursor: null });
   mockOpen.mockImplementation(({ onSuccess }) => onSuccess("test-public", "Sample"));
   await render(<QueryClientProvider client={client()}><FinancesConnectionsPanel /></QueryClientProvider>);
-  await fireEvent.press(await screen.findByLabelText("Disconnect Sample"));
+  await fireEvent.press(await screen.findByRole("button", { name: "Manage Sample" }));
+  await fireEvent.press(screen.getByLabelText("Disconnect Sample"));
   expect(mockRemove).not.toHaveBeenCalled();
   await act(async () => alert.mock.calls[0][2]?.[1]?.onPress?.());
-  await fireEvent.press(await screen.findByText("Delete archive…"));
+  await fireEvent.press(await screen.findByRole("button", { name: "Archived accounts (1)" }));
+  await fireEvent.press(screen.getByText("Delete archive…"));
   expect(alert.mock.calls[1][0]).toContain("permanently");
   expect(mockHttp.mock.calls.some(call => call[1]?.method === "DELETE")).toBe(false);
   await fireEvent.press(screen.getByText("Relink bank"));

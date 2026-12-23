@@ -1,8 +1,11 @@
 import { z } from "zod";
 
 import {
+  budgetForecastAmountLimit,
+  budgetIncomeCharacters,
   shiftBudgetMonth,
   type BudgetChange,
+  type BudgetForecast,
   type BudgetMonth,
   type BudgetSummary,
   type BudgetTarget,
@@ -15,6 +18,25 @@ export const budgetMonthSchema = z.strictObject({
   month: z.int().min(1).max(12),
 });
 const dollars = z.number().nonnegative().lt(1e12).refine(n => sumMoney([n]) === n);
+const forecastDollars = dollars.refine(n => n < budgetForecastAmountLimit);
+const signedDollars = z.number().refine(n => forecastDollars.safeParse(Math.abs(n)).success);
+const forecastSource = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  taxCharacter: z.enum(budgetIncomeCharacters),
+  expectedMonthly: forecastDollars,
+  taxableMonthly: signedDollars.nullable(),
+  federalWithholding: forecastDollars.nullable(),
+  stateWithholding: forecastDollars.nullable(),
+  localWithholding: forecastDollars.nullable(),
+}).refine(source => {
+  const { taxCharacter, taxableMonthly, federalWithholding, stateWithholding, localWithholding } = source;
+  const withholdings = [federalWithholding, stateWithholding, localWithholding];
+  if (taxCharacter === "w2") {
+    return taxableMonthly == null || (taxableMonthly >= 0 &&
+      sumMoney([source.expectedMonthly, ...withholdings.map(n => n ?? 0)]) <= taxableMonthly);
+  }
+  return withholdings.every(n => n == null) && (taxCharacter === "schedule_c" || taxableMonthly == null);
+});
 const target = { categoryId: z.string().trim().min(1), cashPlan: dollars };
 export const budgetChangeSchema = z.discriminatedUnion("action", [
   budgetMonthSchema.extend({ action: z.literal("set_target"), ...target }),
@@ -22,9 +44,19 @@ export const budgetChangeSchema = z.discriminatedUnion("action", [
     action: z.literal("apply_median_budget"),
     selected: z.array(z.strictObject({ ...target, previousCashPlan: dollars })).min(1),
   }),
+  budgetMonthSchema.extend({
+    action: z.literal("set_forecast"),
+    revision: z.int().nonnegative(),
+    sources: z.array(forecastSource).max(30),
+    manualReserve: forecastDollars.nullable(),
+  }),
 ]);
 
 export class BudgetError extends Error {}
+
+export function isHistoricalBudgetMonth({ year, month }: BudgetMonth, now = new Date()) {
+  return year * 12 + month < now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
+}
 
 // Match Spend's single pass over the month. The two branches are disjoint:
 // only the lifestyle category IDs are eligible for targets or suggestions.
@@ -115,9 +147,26 @@ export async function setAutomaticTarget(budgetId: string, categoryId: string, c
 }
 
 /** Run inside withUserDb; throw out of the transaction on any invalid selection. */
-export async function saveBudgetChange(change: BudgetChange) {
+export async function saveBudgetChange(change: BudgetChange, now = new Date()) {
   const { year, month } = change;
   const period = { year, month };
+  if (change.action === "set_forecast") {
+    if (isHistoricalBudgetMonth(period, now)) {
+      throw new BudgetError("Expected income can only be edited for current or future months.");
+    }
+    // The existing per-month row lock also serializes edits from multiple devices.
+    const budget = await prisma.budget.upsert({
+      where: { year_month: period }, create: period, update: { updatedAt: now },
+    });
+    if ((budget.incomeForecast?.revision ?? 0) !== change.revision) {
+      throw new BudgetError("Expected income changed. Reopen the editor and review the latest amounts.");
+    }
+    const forecast: BudgetForecast = {
+      revision: change.revision + 1, sources: change.sources, manualReserve: change.manualReserve,
+    };
+    await prisma.budget.update({ where: { id: budget.id }, data: { incomeForecast: { set: forecast } } });
+    return { budgetId: budget.id };
+  }
   const targets: BudgetTarget[] = change.action === "set_target" ? [change] : change.selected;
   const ids = new Set(targets.map(t => t.categoryId));
   if (ids.size !== targets.length) throw new BudgetError("Select each category only once.");

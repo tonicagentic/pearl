@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFinancePush } from "@/components/finances/finance-navigation";
+import { ExpectedIncomeCard, LeftToSpendCard } from "@/components/finances/finances-budget-cash-flow";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { IconButton } from "@/components/ui/icon-button";
@@ -19,9 +20,15 @@ import { fetchBudget, saveBudget } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryErrorMessage } from "@/src/query-client";
 
-export function FinancesBudgetPanel({ year, month, onMonthChange }: BudgetMonth & {
+type BudgetPanelProps = BudgetMonth & {
   onMonthChange: (period: BudgetMonth) => void;
-}) {
+};
+
+export function FinancesBudgetPanel(props: BudgetPanelProps) {
+  return <MonthBudgetPanel key={`${props.year}-${props.month}`} {...props} />;
+}
+
+function MonthBudgetPanel({ year, month, onMonthChange }: BudgetPanelProps) {
   const period = { year, month };
   const openFinance = useFinancePush();
   const client = useQueryClient();
@@ -39,13 +46,15 @@ export function FinancesBudgetPanel({ year, month, onMonthChange }: BudgetMonth 
   const prev = shiftBudgetMonth(period, -1);
   const next = shiftBudgetMonth(period, 1);
   const data = query.data;
+  const now = new Date();
+  const currentMonth = year === now.getUTCFullYear() && month === now.getUTCMonth() + 1;
   const sections = data && budgetSections(data);
   const showUnused = expanded ?? !sections?.active.length;
   const register = (filter?: Parameters<typeof budgetTransactionsQuery>[1]) =>
     openFinance(`/finances/transactions?${budgetTransactionsQuery(period, filter)}`);
 
   async function save(change: BudgetChange) {
-    if (disabled) return;
+    if (disabled) return false;
     setBusy(true);
     try {
       const summary = await saveBudget(change);
@@ -54,10 +63,12 @@ export function FinancesBudgetPanel({ year, month, onMonthChange }: BudgetMonth 
       setPreview(false);
       setSelected([]);
       void invalidateFinanceQueries(client);
+      return true;
     } catch (err) {
       Alert.alert("Couldn’t save budget", queryErrorMessage(err, "Check your connection and try again."));
       setSelected([]);
       void query.refetch();
+      return false;
     } finally {
       setBusy(false);
     }
@@ -127,15 +138,30 @@ export function FinancesBudgetPanel({ year, month, onMonthChange }: BudgetMonth 
         offline ? <ErrorState variant="offline" compact /> : query.isPending ? <ActivityIndicator /> : null
       ) : (
         <>
+          {data.cashFlow ? (
+            <>
+              <ExpectedIncomeCard flow={data.cashFlow} disabled={disabled} busy={busy}
+                onSave={input => save({ ...period, ...input, action: "set_forecast" })} />
+              <LeftToSpendCard flow={data.cashFlow} currentMonth={currentMonth}
+                onTaxSetup={year <= now.getUTCFullYear() + 1
+                  ? () => openFinance(`/settings/money/taxes?year=${year}&section=inputs`) : undefined} />
+            </>
+          ) : null}
           <View className="gap-2 rounded-2xl border border-border p-4">
-            <Text variant="caption" tone="muted">All accounts · posted USD, net of refunds</Text>
+            <Text variant="label" weight="semibold">Category targets</Text>
             <Text variant="title" className={data.remaining < 0 ? "text-destructive" : ""}>{budgetBalance(data.remaining)}</Text>
             <Pressable accessibilityRole="link" onPress={() => register()} hitSlop={6}>
-              <Text variant="body">{money(data.actual)} spent · {money(data.planned)} planned</Text>
+              <Text variant="body">{money(data.actual)} spent · {money(data.planned)} targeted</Text>
             </Pressable>
+            <Text variant="caption" tone="muted">All accounts · posted USD, net of refunds</Text>
+            {data.cashFlow?.categoryTargetExcess ? (
+              <Text variant="secondary" className="text-destructive">
+                Remaining targets exceed what’s available by {money(data.cashFlow.categoryTargetExcess)}.
+              </Text>
+            ) : null}
           </View>
           <Pressable accessibilityRole="link" onPress={() => register({ inboxOnly: "1" })} hitSlop={6}>
-            <Text variant="secondary" tone="muted">Inbox · {money(data.inboxSpent)} excluded</Text>
+            <Text variant="secondary" tone="muted">Inbox · {money(data.inboxSpent)} outside category targets</Text>
           </Pressable>
           <Button variant="ghost" size="sm" disabled={busy}
             label={preview ? "Close suggestions" : `Review suggestions (${sections.suggestions.length})`}

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState, Platform, type AppStateStatus } from "react-native";
 import { HttpError } from "@/src/http";
 import { OfflineMutationProvider, useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import { useBankProgress } from "@/src/use-bank-progress";
@@ -27,10 +27,10 @@ const feed = {
 };
 const initialState = AppState.currentState;
 const report = ["finances", 2026, 1];
-function cache() {
+function cache(initialFeeds: BankFeed[] = [feed]) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
   client.setQueryData(report, "last good data");
-  client.setQueryData(["finances-accounts"], { feeds: [feed] });
+  client.setQueryData(["finances-accounts"], { feeds: initialFeeds });
   return client;
 }
 
@@ -76,11 +76,11 @@ test("separate bank check, cursor commit, visible data and deferred classificati
 });
 
 test("late webhook catch-up is foreground only, bounded, and never requests another bank refresh", async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: Date.parse(feed.lastRefreshedAt) });
   AppState.currentState = "background";
   mockAccounts.mockResolvedValue({ feeds: [feed] });
   const client = cache();
-  const hook = await renderHook(({ offline }) => useBankProgress([feed], offline), {
+  const hook = await renderHook(({ offline }: { offline: boolean }) => useBankProgress([feed], offline), {
     initialProps: { offline: false },
     wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
@@ -92,6 +92,84 @@ test("late webhook catch-up is foreground only, bounded, and never requests anot
   await act(async () => jest.advanceTimersByTimeAsync(180_000));
   expect(mockAccounts).toHaveBeenCalledTimes(5);
   expect(mockCatchUp.mock.calls).toEqual([["sample", false], ["sample", false]]);
+  await hook.unmount();
+});
+
+test("an abandoned import gets one cursor-only recovery after the five-minute lease", async () => {
+  jest.useFakeTimers({ now: Date.parse(feed.updatedAt) });
+  AppState.currentState = "active";
+  const importing = { ...feed, status: "importing" };
+  mockAccounts.mockResolvedValue({ feeds: [importing] });
+  const client = cache([importing]);
+  const start = Date.now();
+  const attempts: number[] = [];
+  mockCatchUp.mockImplementation(async () => { attempts.push(Date.now() - start); });
+  const hook = await renderHook(() => useBankProgress([importing], false), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await act(async () => jest.advanceTimersByTimeAsync(300_000));
+  expect(mockAccounts).toHaveBeenCalledTimes(5);
+  await act(async () => jest.advanceTimersByTimeAsync(300_000));
+  expect(attempts).toEqual([301_000]);
+  expect(mockCatchUp.mock.calls).toEqual([["sample", false]]);
+  expect(mockAccounts).toHaveBeenCalledTimes(6);
+  expect(client.getQueryState(report)?.isInvalidated).toBe(true);
+  await hook.unmount();
+});
+
+test("the foreground read skips completed or login-required banks and waits out a new lease", async () => {
+  jest.useFakeTimers({ now: Date.parse(feed.updatedAt) });
+  AppState.currentState = "active";
+  let stateListener: (status: AppStateStatus) => void = () => {};
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+    stateListener = listener as (status: AppStateStatus) => void;
+    return { remove: jest.fn() };
+  });
+  const importers = ["sample", "completed", "new-owner"].map(id => ({ ...feed, id, status: "importing" }));
+  mockAccounts.mockResolvedValue({ feeds: importers });
+  const client = cache(importers);
+  const hook = await renderHook(() => useBankProgress(importers, false), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await act(async () => jest.advanceTimersByTimeAsync(70_000));
+  AppState.currentState = "background";
+  stateListener("background");
+  mockAccounts.mockResolvedValue({ feeds: [
+    { ...importers[0], status: "login_required" },
+    { ...importers[1], status: "active", lastSyncedAt: feed.updatedAt, lastSuccessfulUpdate: feed.updatedAt },
+    { ...importers[2], updatedAt: new Date(Date.parse(feed.updatedAt) + 360_000).toISOString() },
+  ] });
+  await act(async () => jest.advanceTimersByTimeAsync(300_000));
+  expect(mockAccounts).toHaveBeenCalledTimes(5);
+  AppState.currentState = "active";
+  stateListener("active");
+  await act(async () => jest.advanceTimersByTimeAsync(120_000));
+  expect(mockAccounts).toHaveBeenCalledTimes(6);
+  expect(mockCatchUp).not.toHaveBeenCalled();
+  expect(client.getQueryState(report)?.isInvalidated).toBe(true);
+  await act(async () => jest.advanceTimersByTimeAsync(200_000));
+  expect(mockCatchUp.mock.calls).toEqual([["new-owner", false]]);
+  await hook.unmount();
+});
+
+test("an unavailable lease check backs off before retrying and preserves cached data", async () => {
+  jest.useFakeTimers({ now: Date.parse(feed.updatedAt) });
+  AppState.currentState = "active";
+  const importing = { ...feed, status: "importing" };
+  mockAccounts.mockResolvedValue({ feeds: [importing] });
+  const client = cache([importing]);
+  const hook = await renderHook(() => useBankProgress([importing], false), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await act(async () => jest.advanceTimersByTimeAsync(300_000));
+  mockAccounts.mockRejectedValueOnce(new Error("Temporary network failure"));
+  await act(async () => jest.advanceTimersByTimeAsync(30_000));
+  expect(mockAccounts).toHaveBeenCalledTimes(6);
+  expect(mockCatchUp).not.toHaveBeenCalled();
+  expect(client.getQueryData(report)).toBe("last good data");
+  await act(async () => jest.advanceTimersByTimeAsync(60_000));
+  expect(mockAccounts).toHaveBeenCalledTimes(7);
+  expect(mockCatchUp.mock.calls).toEqual([["sample", false]]);
   await hook.unmount();
 });
 

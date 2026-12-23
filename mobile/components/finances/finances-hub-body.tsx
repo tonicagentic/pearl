@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
-import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
+import { useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
@@ -188,6 +188,7 @@ export function FinancesHubBody({
     staleTime: FINANCES_STALE_MS,
     enabled: tab === "overview" && hasLedger,
   });
+  const recentLocal = useFinanceRegister(RECENT_TXNS_PARAMS, recentTxnsQuery);
 
   const scheduleOpenSync = useCallback(
     (currentFeeds: BankFeed[]) => {
@@ -247,8 +248,8 @@ export function FinancesHubBody({
     openFinance(`/finances/transactions?${qs.toString()}`);
   };
   const recentTransactions = useMemo(
-    () => (recentTxnsQuery.data?.items ?? []).slice(0, 5),
-    [recentTxnsQuery.data],
+    () => (recentLocal?.items ?? recentTxnsQuery.data?.items ?? []).slice(0, 5),
+    [recentLocal, recentTxnsQuery.data],
   );
   const reconcileAccountCount = useMemo(
     () => accounts.filter((a) => a.needsReconcile).length,
@@ -354,7 +355,7 @@ export function FinancesHubBody({
               status={bankSummary(feeds)}
               syncing={syncing}
               onSyncNow={handleManualSync}
-              onManageBanks={() => router.push("/settings/money/bank-feeds" as never)}
+              onManageBanks={() => openFinance("/finances/connections")}
             />
           ) : null}
           {syncError && !offline && feeds.length ? (
@@ -363,7 +364,7 @@ export function FinancesHubBody({
           {!offline && (effectiveHasFeeds === false || feeds.some(f => f.reviewCount)) ? (
             <RetryBanner
               message={feeds.length ? "Bank changes need review. Open Connected banks." : "No active bank feeds. Manage connections."}
-              onPress={() => router.push("/settings/money/bank-feeds" as never)}
+              onPress={() => openFinance("/finances/connections")}
             />
           ) : null}
           {summary ? (
@@ -382,9 +383,7 @@ export function FinancesHubBody({
                 inboxSpent={summary.inboxSpent ?? 0}
                 inboxSpentLabel={summary.inboxSpentLabel}
                 reconcileAccountCount={reconcileAccountCount}
-                onOpenBanks={() =>
-                  router.push("/settings/money/bank-feeds" as never)
-                }
+                onOpenBanks={() => openFinance("/finances/connections")}
                 onOpenInbox={openMonthInbox}
                 onOpenReconcile={() => openFinance("/finances/reconcile")}
               />
@@ -395,11 +394,14 @@ export function FinancesHubBody({
                   onPress={() => void recentTxnsQuery.refetch()}
                 />
               ) : null}
-              {recentTxnsQuery.data || recentTxnsQuery.isFetching ? (
+              {recentLocal || recentTxnsQuery.data || recentTxnsQuery.isFetching ? (
                 <RecentTransactionsCard
                   transactions={recentTransactions}
                   loading={recentTxnsQuery.isPending}
                   onSeeAll={() => openFinance("/finances/transactions")}
+                  onRefresh={() => void recentTxnsQuery.refetch()}
+                  detailStaleReason={recentTxnsQuery.isError ? "Refresh recent transactions before reviewing."
+                    : recentLocal ? "Refreshing transactions…" : undefined}
                 />
               ) : null}
             </>

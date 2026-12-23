@@ -3,7 +3,7 @@ import { getDb, getUserId, inUserDb, withUserDb } from "./db";
 import { prisma } from "./prisma";
 import { decryptSecret } from "./crypto";
 import { getPlaidClient } from "./plaid";
-import { plaidErrorCode, shouldRefreshPlaidItem } from "./plaid-freshness";
+import { plaidErrorCode, PLAID_IMPORT_LEASE_SECONDS, shouldRefreshPlaidItem } from "./plaid-freshness";
 import { ensurePlaidItemWebhook } from "./plaid-webhook";
 import { ensureDefaultChartOfAccounts } from "./default-chart";
 import { revalidateFinanceSpend } from "./spend-cache";
@@ -67,7 +67,7 @@ async function claim(id: string, run: string, reconnected: boolean) {
     WHERE id IN (SELECT id FROM finance.plaid_items
       WHERE id = ${id} AND user_id = ${user} AND item_id = ${item.itemId}
       AND status = ${item.status} AND cursor IS NOT DISTINCT FROM ${item.cursor}
-      AND (sync_run_id IS NULL OR updated_at < clock_timestamp() - interval '5 minutes')
+      AND (sync_run_id IS NULL OR updated_at < clock_timestamp() - make_interval(secs => ${PLAID_IMPORT_LEASE_SECONDS}))
       FOR UPDATE SKIP LOCKED)
     RETURNING updated_at::text AS started
   `);

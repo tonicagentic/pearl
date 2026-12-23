@@ -568,7 +568,8 @@ export async function buildUnclearedTransactionsPayload(accountId: string, curso
       orderBy: [{ date: "desc" }, { id: "desc" }],
       take: 101,
       include: {
-        account: { select: { currency: true } },
+        account: { select: { id: true, name: true, type: true, currency: true } },
+        counterpartyAccount: { select: { id: true, name: true, type: true } },
         category: { select: { id: true, name: true, slug: true, group: { select: { kind: true } } } },
         contact: { select: { id: true, name: true, kind: true } },
         merchant: { select: { id: true, name: true } },
@@ -606,6 +607,23 @@ export async function buildUnclearedTransactionsPayload(accountId: string, curso
       const rule = findMatchingBankRule(t.memo, bankRules);
       return {
         id: t.id,
+        revision: transactionRevision(t),
+        manual: !t.plaidTxnId,
+        entityId: t.entityId,
+        currency: t.account.currency,
+        account: { id: t.account.id, name: t.account.name, type: t.account.type },
+        counterpartyAccount: t.counterpartyAccount,
+        transferPairId: t.transferPairId ?? null,
+        pending: t.pending,
+        reconciledAt: t.reconciledAt?.toISOString() ?? null,
+        status: resolveStatus({
+          pending: t.pending,
+          reconciledAt: t.reconciledAt,
+          categoryId: t.categoryId,
+          categorySlug: t.category?.slug ?? null,
+          groupKind: t.category?.group?.kind,
+          uncategorizedId: null,
+        }),
         date: t.date.toISOString(),
         memo: t.memo,
         plaidReviewReason: t.plaidReviewReason,

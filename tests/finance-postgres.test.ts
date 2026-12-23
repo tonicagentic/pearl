@@ -131,6 +131,14 @@ test("finance on private Postgres", { skip: process.env.PEARL_TEST_FINANCE_PG !=
     assert.equal(pending.status, "pending");
     assert.equal(inbox.status, "inbox");
     assert.equal(purchases[0].status, "categorized");
+    const queued = await withUserDb(userId, () => queue("card"));
+    const queuedPurchase = queued.items.find(r => r.id === purchases[0].id);
+    assert.ok(queuedPurchase);
+    assert.equal(queuedPurchase.revision, purchases[0].revision);
+    assert.deepEqual(queuedPurchase.account, purchases[0].account);
+    assert.equal(queuedPurchase.manual, purchases[0].manual);
+    assert.equal(queuedPurchase.status, "categorized");
+    assert.ok(!queued.items.some(r => r.id === pending.id));
     for (const id of [pending.id, inbox.id, "review-0"]) {
       await assert.rejects(withUserDb(userId, () => patchTransaction(id, { reconcile: true })), /post|category/i);
     }

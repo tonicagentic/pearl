@@ -7,7 +7,7 @@ import {
 } from "@/lib/finance/lifestyle";
 import { currentYearMonth } from "@/lib/finance/money";
 import { formatReportMoney as formatMoney, postedCashWhere, reportMonth, sumMoney } from "@/lib/finance/report-policy";
-import { listMoneyGoals } from "@/lib/finance/money-goals";
+import { listMoneyGoals, remainingGoalSetAside } from "@/lib/finance/money-goals";
 import { prisma } from "@/lib/finance/prisma";
 
 export type PlanEnvelopeRow = {
@@ -150,9 +150,7 @@ export function planActuals(
   });
   const planned = sumMoney(envelopes.map((e) => e.cashPlan));
   const actual = sumMoney(envelopes.map((e) => e.cashActual));
-  const goalsSetAside = sumMoney(goals.map((g) =>
-    Math.max(0, Math.min(g.monthlySetAside, g.targetAmount - g.fundedAmount)),
-  ));
+  const goalsSetAside = sumMoney(goals.map(g => remainingGoalSetAside(g)));
   const reserved = sumMoney([planned, goalsSetAside]);
   return {
     envelopes,

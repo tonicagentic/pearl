@@ -4,15 +4,23 @@ import { test, type TestContext } from "node:test";
 import {
   budgetChangeSchema, buildBudgetSummary, saveBudgetChange, setAutomaticTarget,
 } from "../lib/finance/budget.ts";
-import { budgetSections, budgetTransactionsQuery } from "../lib/finance/budget-contract.ts";
+import { buildBudgetCashFlow, calculateBudgetCashFlow } from "../lib/finance/budget-cash-flow.ts";
+import { budgetSections, budgetTransactionsQuery, type BudgetForecast, type BudgetTaxReserve } from "../lib/finance/budget-contract.ts";
+import { schema, withUserDb } from "../lib/finance/db/index.ts";
+import { createMoneyGoal, patchMoneyGoal } from "../lib/finance/money-goals.ts";
 import { upsertBudgetLineCashPlan } from "../lib/finance/plan-summary.ts";
 import { prisma } from "../lib/finance/prisma.ts";
-import { spendWhere } from "../lib/finance/report-policy.ts";
+import { reportMonth, spendWhere } from "../lib/finance/report-policy.ts";
+import { startFinancePostgres } from "./fixtures/finance-postgres.ts";
 
 const period = { year: 2025, month: 1 };
 const categories = ["cafe", "food", "books"].map(id => ({
   id, name: id, isArchived: false, group: { name: "Daily" },
 }));
+const forecast: BudgetForecast = { revision: 1, manualReserve: 0, sources: [
+  { name: "Pay", expectedMonthly: 400, taxCharacter: "w2", taxableMonthly: 500,
+    federalWithholding: 80, stateWithholding: 20, localWithholding: null },
+] };
 
 function fixture(t: TestContext) {
   const writes: unknown[] = [];
@@ -140,6 +148,9 @@ test("authenticated budget API scopes reads and saves, rejects blind legacy appl
   const post = (body: object) => new Request(url, { headers, method: "POST", body: JSON.stringify(body) });
   assert.equal((await GET(new Request(url))).status, 401);
   assert.equal((await GET(new Request(url + "3", { headers }))).status, 400);
+  const archived = await GET(new Request(`${url}&cashFlow=1`, { headers }));
+  assert.equal(archived.status, 200);
+  assert.equal((await archived.json()).cashFlow.historical, true);
   const response = await GET(new Request(url, { headers }));
   assert.equal(response.status, 200);
   const { suggestions } = await response.json();
@@ -149,4 +160,120 @@ test("authenticated budget API scopes reads and saves, rejects blind legacy appl
   assert.deepEqual(writes, []);
   assert.equal((await POST(post({ ...action, selected: [suggestions[0]] }))).status, 200);
   assert.deepEqual(writes, [{ budgetId: "jan", categoryId: "cafe", cashPlan: 20.12, reviewed: true }]);
+});
+
+test("monthly cash separates paid bills, remaining savings, category limits and shortfall", () => {
+  const bounds = reportMonth(2026, 3);
+  const tax: BudgetTaxReserve = { status: "unavailable", monthlyEstimate: null, applied: 0,
+    year: 2026, filingStatus: null, residentState: null, residentLocality: null, notes: [] };
+  const date = (day: string) => new Date(`2026-${day}T00:00:00Z`);
+  const posted = (id: string, day: string, amount: number, patch: object = {}) => ({
+    id, date: date(day), amount, categoryId: null, billId: null, type: "expense", memo: null, plaidReviewReason: null, ...patch,
+  });
+  const data = {
+    bounds, tax, forecast,
+    bills: [
+      { id: "rent", name: "Rent", categoryId: "home", amount: 200, cadence: "monthly", nextDate: date("03-01") },
+      { id: "weekly", name: "Weekly", categoryId: "services", amount: 30, cadence: "weekly", nextDate: date("03-05") },
+      { id: "repair", name: "Repair", categoryId: "home", amount: 200, cadence: "one_time", nextDate: date("03-15") },
+      { id: "water", name: "Water Utility", categoryId: "home", amount: 22, cadence: "monthly", nextDate: date("03-29") },
+      { id: "future", name: "Next Month", categoryId: "home", amount: 900, cadence: "one_time", nextDate: date("04-01") },
+    ],
+    postings: [
+      posted("rent-paid", "02-28", -200, { billId: "rent", categoryId: "home" }),
+      posted("weekly-paid", "03-05", -30, { billId: "weekly", categoryId: "services" }),
+      posted("partial-repair", "03-15", -80, { billId: "repair", categoryId: "home" }),
+      posted("water-paid", "03-29", -22, { memo: "Water Utility", categoryId: "home" }),
+      posted("inbox", "03-31", -80), posted("prior-year-tax", "03-31", -45, { type: "tax_payment" }),
+      posted("refund", "03-31", 7, { type: "refund", categoryId: "services" }),
+      posted("next-month", "04-01", -400),
+    ],
+    goals: [{ categoryId: "home", targetAmount: 1000, fundedAmount: 250, monthlySetAside: 100,
+      monthlyFunding: { "2026-02": 200, "2026-03": 50 } }],
+    rows: [{ cashPlan: 500, categoryId: "home" }, { cashPlan: 200, categoryId: "services" }],
+  };
+  const cash = calculateBudgetCashFlow(data);
+  assert.equal(cash.postedOutflows, 250);
+  assert.equal(cash.outstandingBills, 210);
+  assert.equal(cash.remainingSavings, 50);
+  assert.equal(cash.leftToSpend, -110);
+  assert.equal(cash.remainingCategoryTargets, 315);
+  assert.equal(cash.categoryTargetExcess, 315);
+  assert.equal(calculateBudgetCashFlow({ ...data, tax: { ...tax, applied: null } }).leftToSpend, null);
+  assert.equal(calculateBudgetCashFlow({ ...data, forecast: { ...forecast, sources: [] } }).leftToSpend, null);
+  const savings = calculateBudgetCashFlow({
+    ...data, bills: [],
+    postings: [posted("saving", "03-12", -70, { categoryId: "sinking-funds", category: { group: { slug: "savings-investments" } } })],
+    goals: [{ ...data.goals[0]!, categoryId: "sinking-funds" }],
+  });
+  assert.equal(savings.postedOutflows, 70);
+  assert.equal(savings.remainingSavings, 30); // $50 marked funded overlaps the $70 debit.
+  assert.equal(savings.leftToSpend, 300);
+});
+
+test("forecast validates cash and tax inputs and never rewrites a closed month", async t => {
+  const input = { ...period, ...forecast, action: "set_forecast" } as const;
+  assert.ok(budgetChangeSchema.safeParse(input).success);
+  assert.equal(budgetChangeSchema.safeParse({ ...input, sources: [{ ...forecast.sources[0], expectedMonthly: 401 }] }).success, false);
+  assert.equal(budgetChangeSchema.safeParse({ ...input, manualReserve: -1 }).success, false);
+  assert.equal(budgetChangeSchema.safeParse({ ...input, year: 2101 }).success, false);
+  const writes = fixture(t);
+  await assert.rejects(saveBudgetChange(input, new Date("2025-02-01")), /current or future/);
+  const summary = await buildBudgetSummary(period);
+  const historical = await buildBudgetCashFlow(summary, new Date("2025-02-01"));
+  assert.equal(historical.historical, true);
+  assert.equal(historical.leftToSpend, null);
+  assert.equal(summary.planned, 60);
+  assert.deepEqual(writes, []);
+});
+
+test("budget forecast persistence and posted filters use month and user scope", {
+  skip: process.env.PEARL_TEST_FINANCE_PG !== "1",
+}, async t => {
+  await startFinancePostgres(t);
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() + 1;
+  const thisMonth = { year, month };
+  const { start } = reportMonth(year, month);
+  const userId = "budget-fixture";
+  await withUserDb(userId, async tx => {
+    await tx.insert(schema.financeEntities).values({ id: "entity", userId, slug: "personal", name: "Personal", taxClass: "individual" });
+    await tx.insert(schema.financeAccounts).values([
+      { id: "bank", userId, entityId: "entity", name: "Bank", type: "bank" },
+      { id: "eur", userId, entityId: "entity", name: "EUR", type: "bank", currency: "EUR" },
+    ]);
+    await tx.insert(schema.financeCategoryGroups).values({ id: "group", userId, name: "Daily", slug: "daily", kind: "lifestyle" });
+    await tx.insert(schema.financeCategories).values([
+      { id: "food", userId, groupId: "group", name: "Food", slug: "food" },
+      { id: "cc", userId, groupId: "group", name: "Card", slug: "credit-card-payments" },
+    ]);
+    const posting = { userId, entityId: "entity", accountId: "bank", date: start, type: "expense", amount: "-50" };
+    await tx.insert(schema.financeTransactions).values([
+      { id: "inbox", ...posting },
+      { id: "purchase", ...posting, categoryId: "food" },
+      { id: "transfer", ...posting, accountId: "bank", counterpartyAccountId: "eur" },
+      { id: "creditcard", ...posting, categoryId: "cc" },
+      { id: "foreign", ...posting, accountId: "eur" },
+      { id: "pending", ...posting, pending: true },
+      { id: "income", ...posting, type: "income", amount: "500", categoryId: "food" },
+      { id: "refund", ...posting, type: "refund", amount: "5", categoryId: "food" },
+    ]);
+    const goal = await createMoneyGoal({ name: "Reserve", targetAmount: 1000, fundedAmount: 100, monthlySetAside: 60 });
+    await patchMoneyGoal(goal.id, { fundedAmount: 140 });
+    await patchMoneyGoal(goal.id, { fundedAmount: 140 }); // retry does not fund twice
+    await saveBudgetChange({ ...thisMonth, ...forecast, revision: 0, action: "set_forecast" }, now);
+  });
+  const read = (period = thisMonth) => withUserDb(userId, async () => buildBudgetCashFlow(await buildBudgetSummary(period), now));
+  const cash = await read();
+  assert.deepEqual(cash.forecast, forecast);
+  assert.equal(cash.postedOutflows, 95);
+  assert.equal(cash.remainingSavings, 20);
+  assert.equal(cash.leftToSpend, 285);
+  await assert.rejects(withUserDb(userId, () => saveBudgetChange({
+    ...thisMonth, ...forecast, revision: 0, action: "set_forecast",
+  }, now)), /changed/);
+  const next = new Date(Date.UTC(year, month, 1));
+  assert.equal((await read({ year: next.getUTCFullYear(), month: next.getUTCMonth() + 1 })).forecast, null);
+  assert.equal((await withUserDb("another-user", async () => buildBudgetCashFlow(await buildBudgetSummary(thisMonth), now))).forecast, null);
 });

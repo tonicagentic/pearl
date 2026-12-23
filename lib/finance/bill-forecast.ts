@@ -2,6 +2,7 @@ import { amountsCompatible, daysBetween, parseSampleIds, type BillDetectTxn, typ
 import { advanceBillNextDate } from "./bill-match-dates";
 import { fingerprintMemo } from "./merchant-categorize";
 import type { BillSuggestionPayload } from "./bill-input";
+import { cents, sumMoney } from "./report-policy";
 
 type Series = Pick<DetectedBillCluster, "fingerprint" | "amount"> & {
   cadence: string;
@@ -99,4 +100,63 @@ export function upcomingBillEstimates(suggestions: readonly BillSuggestionPayloa
     amountLabel: s.amountLabel,
     href: "/finances?tab=plan",
   }));
+}
+
+type BudgetBill = Obligation;
+export type BudgetBillPayment = {
+  id: string;
+  billId: string | null;
+  categoryId: string | null;
+  date: Date;
+  amount: number;
+  memo: string | null;
+};
+export const budgetBillMatchWindowDays = 7;
+
+/** Match before totaling the month, since payment and due dates can straddle it. */
+export function outstandingBudgetBills(
+  bills: readonly BudgetBill[],
+  payments: readonly BudgetBillPayment[],
+  { start, end }: { start: Date; end: Date },
+) {
+  const nearStart = new Date(start.getTime() - budgetBillMatchWindowDays * 86_400_000);
+  const nearEnd = new Date(end.getTime() + budgetBillMatchWindowDays * 86_400_000);
+  const occurrences = bills.flatMap(bill => {
+    const result: { bill: BudgetBill; date: Date; remaining: number }[] = [];
+    for (let date = bill.nextDate; date && date < nearEnd; date = advanceBillNextDate(date, bill.cadence)) {
+      if (date >= nearStart) result.push({ bill, date, remaining: cents(bill.amount) });
+      if (bill.cadence === "one_time") break;
+    }
+    return result;
+  });
+
+  // Explicit matches win; each payment is used for at most one occurrence.
+  const ordered = [...payments].sort((a, b) => Number(Boolean(b.billId)) - Number(Boolean(a.billId)) ||
+    a.date.getTime() - b.date.getTime() || a.id.localeCompare(b.id));
+  for (const payment of ordered) {
+    const amount = -cents(payment.amount);
+    if (amount <= 0) continue;
+    const memo = payment.billId ? null : fingerprintMemo(payment.memo);
+    const candidates = occurrences.flatMap(occurrence => {
+      const { bill } = occurrence;
+      const days = Math.abs(daysBetween(occurrence.date, payment.date));
+      if (days > (bill.cadence === "weekly" ? 2 : budgetBillMatchWindowDays)) return [];
+      if (payment.billId ? payment.billId !== bill.id :
+        (!memo || memo === "unknown" || memo !== fingerprintMemo(bill.name) ||
+          Math.abs(amount - cents(bill.amount)) > Math.max(1, cents(bill.amount) * 0.05))) return [];
+      return [{ occurrence, days }];
+    }).sort((a, b) => a.days - b.days);
+    const first = candidates[0];
+    if (!first || (!payment.billId && candidates.length > 1)) continue;
+    // A linked partial amount reduces the bill without claiming it was settled.
+    // An unlinked plausible full payment follows the regular matcher tolerance.
+    first.occurrence.remaining = Math.max(0, first.occurrence.remaining - (payment.billId ? amount : cents(first.occurrence.bill.amount)));
+  }
+  const byCategory = new Map<string, number>();
+  for (const { bill, date, remaining } of occurrences) {
+    if (date >= start && date < end && remaining > 0) {
+      byCategory.set(bill.categoryId, sumMoney([byCategory.get(bill.categoryId) ?? 0, remaining / 100]));
+    }
+  }
+  return byCategory;
 }

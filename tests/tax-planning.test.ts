@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { estimateBudgetTax, type BudgetTaxPayment } from "../lib/finance/budget-tax.ts";
+import type { BudgetForecastInput } from "../lib/finance/budget-contract.ts";
+import { sumMoney } from "../lib/finance/report-policy.ts";
 import { estimateFromSources } from "../lib/finance/tax-estimator.ts";
 import { buildTaxTimeline } from "../lib/finance/tax-timeline.ts";
 import { computeTaxes } from "../lib/finance/tax/compute.ts";
@@ -7,6 +10,7 @@ import { defaultTablesForYear, parseTablesJson } from "../lib/finance/tax/params
 import { buildPaymentSummary } from "../lib/finance/tax/states/helpers.ts";
 import { installmentDates, resolveTaxYear, taxDay } from "../lib/finance/tax/year.ts";
 import type { TaxComputeInput } from "../lib/finance/tax/types.ts";
+import type { YearProfileSnapshot } from "../lib/finance/tax/year-profile.ts";
 
 const asOf = new Date("2026-07-01T16:00:00Z");
 function input(patch: Partial<TaxComputeInput> = {}): TaxComputeInput {
@@ -22,6 +26,80 @@ function input(patch: Partial<TaxComputeInput> = {}): TaxComputeInput {
     ...patch,
   };
 }
+
+describe("budget-only tax reserve", () => {
+  const period = { year: 2026, month: 7 };
+  const setup: YearProfileSnapshot = {
+    year: 2026, filingStatus: "single", residentState: "CO", residentLocality: null,
+    partYearResident: false, deductionMethod: "standard", hasW2: true, hasSelfEmployment: true,
+    hasInvestments: false, hasRental: false, hasK1: false, hasDependents: false,
+    businessExpensesReviewedAt: null, returnFiledAt: null, priorYearAgi: null, priorYearStateAgi: null,
+    priorYearFederalTax: 0, priorYearStateTax: 0, priorYearLocalTax: 0, priorYearCaTax: 0,
+    withholdingFederalYtd: 4300, withholdingStateYtd: 0, withholdingLocalYtd: 0, withholdingCaYtd: 0, notes: null,
+  };
+  const forecast: BudgetForecastInput = {
+    sources: [
+      { name: "Wages", taxCharacter: "w2", expectedMonthly: 3900, taxableMonthly: 5000,
+        federalWithholding: 500, stateWithholding: 100, localWithholding: null },
+      { name: "Studio", taxCharacter: "schedule_c", expectedMonthly: 900, taxableMonthly: 2200,
+        federalWithholding: null, stateWithholding: null, localWithholding: null },
+    ],
+    manualReserve: null,
+  };
+  const run = (options?: {
+    year?: number; profile?: Partial<YearProfileSnapshot>; forecast?: BudgetForecastInput;
+    events?: BudgetTaxPayment[]; changed?: string[];
+  }) => estimateBudgetTax({ ...period, year: options?.year ?? period.year }, options?.forecast ?? forecast,
+    { ...setup, ...options?.profile }, options?.events ?? [], new Set(options?.changed), asOf);
+
+  it("uses gross wages and Schedule C net profit, and takes the larger overlapping withholding once", () => {
+    const result = run();
+    const expected = computeTaxes(input({
+      residentState: "CO", withholdingFederal: 6000, withholdingState: 1200,
+      businessExpensesReviewed: true,
+      lines: [
+        { label: "Wages", character: "w2_wages", amount: 60000 },
+        { label: "Studio", character: "schedule_c", amount: 26400 },
+      ],
+    }));
+    assert.ok(expected.legacy.seTax > 0);
+    assert.equal(result.status, "estimate");
+    assert.equal(result.applied, sumMoney([expected.federal.remaining.usd / 6, expected.state!.remaining.usd / 6]));
+    assert.equal(run({ profile: { withholdingFederalYtd: 7200 } }).applied, sumMoney([result.applied!, -200]));
+    assert.notEqual(run({ profile: { filingStatus: "hoh" } }).applied, result.applied);
+  });
+
+  it("credits only valid, dated payments once and offsets this month's reserve first", () => {
+    const prior = { id: "prior", date: new Date("2026-06-30"), type: "estimated_payment",
+      jurisdiction: "federal", amount: 600, transactionId: "bank-prior" };
+    const current = { ...prior, id: "current", date: new Date("2026-07-01"), amount: 100, transactionId: "bank-current" };
+    const future = { ...current, id: "future", date: new Date("2026-07-02"), amount: 900, transactionId: null };
+    const reserve = run().applied!;
+    assert.equal(run({ events: [prior, current, { ...current, id: "duplicate" }, future] }).applied, sumMoney([reserve, -200]));
+    const changed = run({ events: [prior, current], changed: ["current"] });
+    assert.equal(changed.status, "partial");
+    assert.equal(changed.applied, null);
+    assert.equal(changed.monthlyEstimate, sumMoney([reserve, -100]));
+  });
+
+  it("does not apply partial or unsupported rates, while an explicit zero override still applies", () => {
+    const partial = run({ profile: { residentState: "VA" } });
+    assert.equal(partial.status, "partial");
+    assert.ok(partial.monthlyEstimate! > 0);
+    assert.equal(partial.applied, null);
+    assert.equal(run({ profile: { residentState: "NY", residentLocality: "NYC" } }).applied, null);
+    const ny = run({ profile: { residentState: "NY", residentLocality: "NYC" }, forecast: {
+      ...forecast, sources: forecast.sources.map(s => s.taxCharacter === "w2" ? { ...s, localWithholding: 0 } : s),
+    } });
+    assert.equal(ny.status, "estimate");
+    assert.ok(ny.applied! > run({ profile: { residentState: "NY" } }).applied!);
+    const missing = { ...forecast, sources: forecast.sources.map(s => ({ ...s, taxableMonthly: null })) };
+    assert.equal(run({ forecast: missing }).status, "unavailable");
+    assert.equal(run({ profile: { filingStatus: null } }).applied, null);
+    assert.equal(run({ year: 2027, forecast: { ...forecast, manualReserve: 0 } }).applied, 0);
+    assert.equal(run({ profile: { residentState: "VA" }, forecast: { ...forecast, manualReserve: 230 } }).applied, 230);
+  });
+});
 
 describe("year-specific planning estimates", () => {
   it("uses published marginal schedules and revised deductions, not stale seeded rows", () => {

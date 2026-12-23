@@ -43,8 +43,7 @@ export function FinancesScreen({
           {
             label: "Connected banks",
             systemImage: "building.columns",
-            onPress: () =>
-              router.push("/settings/money/bank-feeds" as never),
+            onPress: () => openFinance("/finances/connections"),
           },
           {
             label: "Categories",

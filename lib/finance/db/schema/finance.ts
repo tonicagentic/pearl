@@ -5,12 +5,14 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   numeric,
   pgSchema,
   text,
   timestamp,
   unique,
 } from "drizzle-orm/pg-core";
+import type { BudgetForecast } from "../../budget-contract";
 /**
  * Pearl Money ledger (ported from the Pearl Money Prisma/SQLite schema).
  *
@@ -556,6 +558,7 @@ export const financeMoneyGoals = finance.table(
     kind: text("kind").notNull().default("save"), // save | spend
     targetAmount: money("target_amount").notNull().default("0"),
     fundedAmount: money("funded_amount").notNull().default("0"),
+    monthlyFunding: jsonb("monthly_funding").$type<Record<string, number>>().notNull().default({}),
     targetDate: timestamp("target_date"),
     monthlySetAside: money("monthly_set_aside").notNull().default("0"),
     priority: integer("priority").notNull().default(0),
@@ -1445,6 +1448,7 @@ export const financeBudgets = finance.table(
     year: integer("year").notNull(),
     month: integer("month").notNull(), // 1-12
     notes: text("notes"),
+    incomeForecast: jsonb("income_forecast").$type<BudgetForecast>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

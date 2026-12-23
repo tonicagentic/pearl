@@ -44,10 +44,16 @@ export function BankChangeReview() {
     onSettled: () => invalidateFinanceQueries(client),
   });
   const rows = changes.data?.pages.flatMap(page => page.items) ?? [];
-  if (!rows.length && !changes.error && !resolve.error) return null;
+  if (!rows.length && !changes.error && !resolve.error) {
+    return (
+      <Text variant="caption" tone="muted" className="px-1">
+        {offline ? "Go online to check for bank changes."
+          : changes.isPending ? "Checking for bank changes…" : "No bank changes to review."}
+      </Text>
+    );
+  }
   return (
     <View className="gap-3">
-      <Text weight="semibold">Bank changes to review</Text>
       {changes.error && <Button label="Reload bank changes" variant="secondary" disabled={offline}
         onPress={() => void changes.refetch()} />}
       {resolve.error && <Text tone="destructive">{resolve.error.message}</Text>}

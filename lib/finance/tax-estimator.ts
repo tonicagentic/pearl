@@ -9,6 +9,7 @@ import { getOrCreateTaxYearProfile } from "./tax/year-profile";
 import { BUSINESS_EXPENSE_CATEGORIES } from "./tax/types";
 import type { TaxCapitalLine, TaxComputation, TaxComputeInput, TaxIncomeLine } from "./tax/types";
 import type { TaxPlanning } from "./tax/planning-types";
+import type { BudgetTaxPayment } from "./budget-tax";
 
 /** @deprecated Use TaxComputation — kept for gradual migration of callers */
 export type TaxEstimate = TaxComputation["legacy"] & {
@@ -20,6 +21,21 @@ export type TaxComputeBundle = {
   input: TaxComputeInput;
   computation: TaxComputation;
 };
+
+/** Budget projections reuse year setup and confirmed payment records, not filed income. */
+export async function loadBudgetTaxSources(year: number) {
+  const [profile, events] = await Promise.all([
+    getOrCreateTaxYearProfile(year),
+    prisma.taxEvent.findMany({
+      where: { year, type: { in: ["estimated_payment", "extension_payment", "balance_payment"] } },
+      select: { id: true, type: true, date: true, jurisdiction: true, amount: true, transactionId: true },
+    }) as Promise<BudgetTaxPayment[]>,
+  ]);
+  const changed = events.some(e => e.type === "estimated_payment" && e.transactionId)
+    ? (await paidEstimates(year)).filter(p => p.changed).map(p => p.id)
+    : [];
+  return { profile, events, changedPaymentIds: new Set(changed) };
+}
 
 export async function estimateTaxes(
   year: number,

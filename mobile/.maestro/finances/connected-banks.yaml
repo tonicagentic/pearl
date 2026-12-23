@@ -1,0 +1,23 @@
+appId: com.tonicagentic.pearl
+name: Finances — connected banks navigation
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- openLink: pearl:///finances
+- extendedWaitUntil:
+    visible: "Finances options"
+    timeout: 20000
+- tapOn: "Finances options"
+- tapOn: "Connected banks"
+- extendedWaitUntil:
+    visible:
+      id: BackButton
+    timeout: 20000
+- assertVisible: "Connected banks"
+- assertVisible: "Link bank"
+- tapOn:
+    id: BackButton
+- extendedWaitUntil:
+    visible: "Finances options"
+    timeout: 10000

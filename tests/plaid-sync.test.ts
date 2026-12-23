@@ -130,6 +130,7 @@ test("serialized imports, rollback, lifecycle and relink on private Postgres", {
   };
   const fake = {
     users: ["user"],
+    itemOwners: new Map([["provider", "user"]]),
     alerts: 0,
     removed: [] as string[],
     deferred: [] as (() => Promise<void>)[],
@@ -160,7 +161,7 @@ test("serialized imports, rollback, lifecycle and relink on private Postgres", {
       export const PLAID_COUNTRY_CODES = ["US"], getPlaidRedirectUri = () => null;
     `,
     "@/lib/finance/plaid-item-index": `
-      export const findUserIdForPlaidItem = async () => "user";
+      export const findUserIdForPlaidItem = async id => globalThis.mockedBank.itemOwners.get(id) ?? null;
       export const listPlaidFinanceUserIds = async () => globalThis.mockedBank.users;
       export const upsertPlaidItemIndex = async () => {}, deletePlaidItemIndex = async () => {};
     `,
@@ -193,6 +194,21 @@ test("serialized imports, rollback, lifecycle and relink on private Postgres", {
     await tx.insert(schema.financePlaidItems).values(item);
     const saved = await savePlaidAccounts(item.id, [bank], { entityId: "me", confirmed: false });
     return saved.accounts.get("checking")!.id;
+  });
+  await t.test("webhooks do not import if the owner index is missing or stale", async t => {
+    const bankReads = t.mock.method(fake.accounts, "get", async () => {
+      throw new Error("Unrouted webhooks must never reach Plaid");
+    });
+    fake.itemOwners.delete("provider");
+    try {
+      assert.equal((await webhook()).status, 404);
+      fake.itemOwners.set("provider", "wrong-user");
+      assert.equal((await (await webhook()).json()).found, false);
+      assert.equal((await withUserDb(userId, listPlaidFeeds))[0].lastSyncedAt, null);
+      assert.equal(bankReads.mock.callCount(), 0);
+    } finally {
+      fake.itemOwners.set("provider", userId);
+    }
   });
   await t.test("concurrent exchanges for the same accounts create one link and revoke only the duplicate", async () => {
     const { exchangePublicToken, removePlaidItem } = await import("../lib/finance/plaid-link.ts");
@@ -295,9 +311,18 @@ test("serialized imports, rollback, lifecycle and relink on private Postgres", {
     };
     const old = sync("item", { allowRefresh: false }, userId);
     await started.promise;
+    const before = refreshCount;
+    await owner.query("UPDATE finance.plaid_items SET updated_at=now()-interval '4 minutes' WHERE id='item'");
+    const held = await sync("item", { allowRefresh: false }, userId);
+    assert.equal(held.status, "importing");
+    assert.equal(held.coalesced, true);
     await owner.query("UPDATE finance.plaid_items SET updated_at=now()-interval '6 minutes' WHERE id='item'");
-    fetchPage = async () => page("second");
-    assert.equal((await sync("item", {}, userId)).status, "active");
+    fetchPage = async cursor => {
+      assert.equal(cursor, "second");
+      return page("second");
+    };
+    assert.equal((await sync("item", { allowRefresh: false }, userId)).status, "active");
+    assert.equal(refreshCount, before);
     resume.resolve();
     assert.equal((await old).status, "active");
     assert.deepEqual(await ledger(), rows);
@@ -457,6 +482,7 @@ test("serialized imports, rollback, lifecycle and relink on private Postgres", {
     assert.equal((await ledger()).filter(r => r.plaid_txn_id === "daily-payment").length, 1);
     await withUserDb(userId, () => archivePlaidItem("other"));
     fetchPage = async () => ({ ...page("daily"), transactions_update_status: "INITIAL_UPDATE_COMPLETE" });
+    const beforeDeferredCheck = refreshCount;
     const waiting = await daily();
     assert.equal(waiting.results[0].sync.pendingCount, 1);
     assert.equal(waiting.ok, false);
@@ -470,6 +496,7 @@ test("serialized imports, rollback, lifecycle and relink on private Postgres", {
       return page("caught-up");
     };
     assert.equal((await daily()).ok, true);
+    assert.equal(refreshCount, beforeDeferredCheck);
   });
   await withUserDb(userId, () => archivePlaidItem("relink"));
   assert.equal(await withUserDb(userId, () => deleteArchivedPlaidAccount(local)), true);

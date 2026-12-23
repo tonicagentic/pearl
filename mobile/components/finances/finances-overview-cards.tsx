@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { useFinancePush } from "@/components/finances/finance-navigation";
 import {
@@ -19,6 +20,7 @@ import type {
 } from "@/src/finances-client";
 import { financesGroupHref } from "@/src/spend-sankey";
 import { formatReportMoney, sumMoney } from "@/lib/finance/report-policy";
+import { TransactionDetailSheet } from "./transaction-detail-sheet";
 
 export const SPEND_PALETTE = [
   "#34A853",
@@ -605,11 +607,16 @@ export function RecentTransactionsCard({
   transactions,
   loading,
   onSeeAll,
+  onRefresh,
+  detailStaleReason,
 }: {
   readonly transactions: readonly FinancesTransaction[];
   readonly loading?: boolean;
   readonly onSeeAll: () => void;
+  readonly onRefresh: () => void;
+  readonly detailStaleReason?: string;
 }) {
+  const [detail, setDetail] = useState<FinancesTransaction | null>(null);
   return (
     <View className="gap-2">
       <View className="flex-row items-baseline justify-between px-1">
@@ -678,7 +685,7 @@ export function RecentTransactionsCard({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${title}, ${amountText}`}
-                  onPress={onSeeAll}
+                  onPress={() => setDetail(txn)}
                   className="flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
                 >
                   <View className="min-w-0 flex-1 gap-0.5">
@@ -711,6 +718,8 @@ export function RecentTransactionsCard({
           })
         )}
       </View>
+      {detail && <TransactionDetailSheet key={detail.id} transaction={detail}
+        onClose={() => setDetail(null)} onRefresh={onRefresh} staleReason={detailStaleReason} />}
     </View>
   );
 }

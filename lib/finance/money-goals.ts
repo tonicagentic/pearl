@@ -1,9 +1,22 @@
 import { format } from "date-fns";
+import { sql } from "drizzle-orm";
 
+import { getDb, getUserId } from "@/lib/finance/db";
 import { formatMoney } from "@/lib/finance/money";
 import { prisma } from "@/lib/finance/prisma";
+import { sumMoney } from "@/lib/finance/report-policy";
 
 export type MoneyGoalKind = "save" | "spend";
+
+export function remainingGoalSetAside(
+  goal: { targetAmount: number; fundedAmount: number; monthlySetAside: number },
+  fundedThisMonth = 0,
+) {
+  return Math.max(0, Math.min(
+    sumMoney([goal.monthlySetAside, -Math.max(0, fundedThisMonth)]),
+    sumMoney([goal.targetAmount, -goal.fundedAmount]),
+  ));
+}
 
 export type MoneyGoalPayload = {
   id: string;
@@ -135,6 +148,7 @@ export async function patchMoneyGoal(id: string, input: PatchMoneyGoalInput) {
     isActive?: boolean;
     categoryId?: string | null;
     notes?: string | null;
+    monthlyFunding?: { set: Record<string, number> };
   } = {};
 
   if (input.name !== undefined) data.name = input.name.trim();
@@ -145,7 +159,24 @@ export async function patchMoneyGoal(id: string, input: PatchMoneyGoalInput) {
     data.targetAmount = Math.max(0, Number(input.targetAmount));
   }
   if (input.fundedAmount !== undefined) {
-    data.fundedAmount = Math.max(0, Number(input.fundedAmount));
+    const fundedAmount = Number(input.fundedAmount);
+    if (!Number.isFinite(fundedAmount)) throw new Error("Enter a valid funded amount.");
+    data.fundedAmount = sumMoney([Math.max(0, fundedAmount)]);
+    // Atomically preserve the contribution delta, including corrections and retries.
+    // Cumulative balances that predate the ledger are not this month's funding.
+    const { rows } = await getDb().execute<{ funded: number; monthly: Record<string, number> }>(sql`
+      select funded_amount::float8 as funded, monthly_funding as monthly
+      from finance.money_goals
+      where id = ${id} and user_id = ${getUserId()}
+      for update
+    `);
+    const previous = rows[0];
+    if (previous && data.fundedAmount !== previous.funded) {
+      const month = new Date().toISOString().slice(0, 7);
+      data.monthlyFunding = { set: { ...previous.monthly, [month]: sumMoney([
+        previous.monthly[month] ?? 0, data.fundedAmount, -previous.funded,
+      ]) } };
+    }
   }
   if (input.monthlySetAside !== undefined) {
     data.monthlySetAside = Math.max(0, Number(input.monthlySetAside));

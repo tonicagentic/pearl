@@ -17,6 +17,7 @@ import {
   FINANCES_UNCATEGORIZED_ID,
 } from "@/src/spend-sankey";
 import { queryKeys } from "@/src/query-client";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -52,6 +53,7 @@ export function FinancesCategoryScreen({
     | string
     | undefined;
   const borderColor = useCSSVariable("--color-border") as string | undefined;
+  const headerHeight = useStableHeaderHeight();
 
   const now = new Date();
   const year = Number(firstParam(params.year)) || now.getFullYear();
@@ -177,7 +179,7 @@ export function FinancesCategoryScreen({
 
   return (
     <ScreenChrome title={title} leading="back">
-      <View style={{ flex: 1, backgroundColor }}>
+      <View style={{ flex: 1, backgroundColor, paddingTop: headerHeight }}>
         <FinancesTransactionList
           filters={filters}
           ListHeaderComponent={header}

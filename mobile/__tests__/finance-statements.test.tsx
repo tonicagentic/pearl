@@ -5,6 +5,7 @@ import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile
 
 const mockPage = jest.fn();
 const mockReview = jest.fn();
+const mockReviewOne = jest.fn();
 const mockPatch = jest.fn();
 const mockStatement = jest.fn();
 const mockSave = jest.fn();
@@ -28,23 +29,30 @@ jest.mock("uniwind", () => ({ useCSSVariable: () => "#111111" }));
 jest.mock("@/components/ui/icon", () => ({ Icon: () => null }));
 jest.mock("@/components/ui/icons", () => ({}));
 jest.mock("@/components/finances/finance-automation-review", () => ({ FinanceAutomationReview: () => null }));
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  SafeAreaView: jest.requireActual<typeof import("react-native")>("react-native").View,
+}));
 jest.mock("@/src/network-status", () => ({ useNetworkStatus: () => ({ offline: mockOffline }) }));
 jest.mock("@/src/query-client", () => ({
   queryKeys: {
     financesAccounts: ["finances-accounts"],
     financesCategories: ["finances-categories"],
     financesBills: ["finances-bills"],
+    financesMerchants: ["finances-merchants"],
     financesUncleared: (id: string) => ["finances-uncleared", id],
   },
 }));
 jest.mock("@/src/finances-client", () => ({
-  fetchFinanceAccounts: async () => ({ accounts: [{ id: "card", name: "My card", entityName: "Home", unclearedCount: 152 }] }),
-  fetchFinanceCategories: async () => ({ groups: [{ name: "Food", categories:
+  fetchFinanceAccounts: async () => ({ accounts: [{ id: "card", name: "My card", type: "credit", entityName: "Home", unclearedCount: 152 }] }),
+  fetchFinanceCategories: async () => ({ groups: [{ id: "food", name: "Food", categories:
     Array.from({ length: 15 }, (_, i) => ({ id: String(i), name: `Category ${i}` })) }] }),
+  fetchFinanceMerchants: async () => ({ merchants: [] }),
   fetchFinanceBills: async () => ({ bills: Array.from({ length: 12 }, (_, i) =>
     ({ id: String(i), name: `Bill ${i}`, amountLabel: "$5", cadence: "monthly", isActive: true })) }),
   fetchUncleared: (...args: unknown[]) => mockPage(...args),
   reconcileFinanceAccount: (...args: unknown[]) => mockReview(...args),
+  reviewFinanceTransaction: (...args: unknown[]) => mockReviewOne(...args),
   patchFinanceTransaction: (...args: unknown[]) => mockPatch(...args),
 }));
 jest.mock("@/src/finance-statements", () => ({
@@ -108,16 +116,31 @@ test("all 152 review lines load, with uncategorized rows excluded and skips expl
   await screen.findByText(/2026-01-31 · Review 151 · \$1\s+Already reviewed/);
 }, 20000);
 
-test("category and bill pickers expose options beyond the old limits", async () => {
-  mockPage.mockResolvedValue({ items: [{ id: "x", date: "2026-01-01", memo: "Example" }], total: 1, nextCursor: null });
+test("queue rows open shared detail, expose all choices, and review against the row revision", async () => {
+  const row = { id: "x", date: "2026-01-01", memo: "Example", amount: -5, amountLabel: "-$5",
+    type: "expense", status: "inbox", category: null, revision: "initial" };
+  mockPage.mockResolvedValue({ items: [row], total: 1, nextCursor: null });
+  const edited = { ...row, revision: "edited", billId: "11", category: { id: "14", name: "Category 14", slug: "food" },
+    status: "categorized" };
+  mockPatch.mockResolvedValue({ item: edited });
+  mockReviewOne.mockResolvedValue({ item: { ...edited, revision: "reviewed", status: "cleared" } });
   await mount();
-  await fireEvent.press(await screen.findByText("Choose category"));
-  await fireEvent.press(screen.getByText("Food · Category 14"));
-  expect(mockPatch).toHaveBeenCalledWith("x", { categoryId: "14" });
-  await screen.findByText("Category saved.");
-  await fireEvent.press(screen.getByText("Link bill"));
-  await fireEvent.press(screen.getByText(/Bill 11 ·/));
-  expect(mockPatch).toHaveBeenCalledWith("x", { billId: "11" });
+  expect(await screen.findByRole("checkbox", { name: "Select Example for batch review" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Open Example" }));
+  expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Category" }));
+  await fireEvent.changeText(screen.getByLabelText("Search category options"), "Category 14");
+  await fireEvent.press(await screen.findByRole("button", { name: "Category 14" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Bill" }));
+  await fireEvent.changeText(screen.getByLabelText("Search bill options"), "Bill 11");
+  await fireEvent.press(await screen.findByRole("button", { name: /^Bill 11,/ }));
+  await fireEvent.press(screen.getByRole("button", { name: "Save transaction" }));
+  expect(mockPatch).toHaveBeenCalledWith("x", { categoryId: "14", billId: "11" }, expect.objectContaining({ revision: "initial" }));
+  await screen.findByText("Saved.");
+  await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed" }));
+  expect(mockReviewOne).toHaveBeenCalledWith("x", true, expect.objectContaining({ revision: "edited" }));
+  await screen.findByRole("button", { name: "Undo review" });
+  expect(mockReview).not.toHaveBeenCalled();
 });
 
 test("a zero balance difference cannot close unresolved lines; matches save with revision and evidence", async () => {

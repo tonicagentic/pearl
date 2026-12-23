@@ -82,6 +82,7 @@ export default function WorkspaceStackLayout() {
       <Stack.Screen name="finances/categories/[id]" options={{ title: "Category" }} />
       <Stack.Screen name="finances/group" options={{ title: "Group" }} />
       <Stack.Screen name="finances/accounts" options={{ title: "Accounts" }} />
+      <Stack.Screen name="finances/connections" options={{ title: "Connected banks" }} />
       <Stack.Screen name="history/index" options={{ title: "History" }} />
       <Stack.Screen name="agent-directory/index" options={{ title: "Templates" }} />
       <Stack.Screen name="agent-directory/[slug]" options={{ title: "Agent" }} />

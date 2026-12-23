@@ -12,11 +12,10 @@ import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   LandmarkIcon,
   PlusIcon,
-  RefreshCwIcon,
-  Trash2Icon,
 } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
@@ -32,6 +31,7 @@ import {
   exchangePlaidToken,
   fetchFinanceAccounts,
   fetchFinanceEntities,
+  type BankFeed,
   removeFinancePlaidItem,
   sandboxLinkFinanceBank,
   syncFinancePlaidItem,
@@ -50,6 +50,33 @@ import {
 
 const CONNECTIONS_STALE_MS = 5 * 60_000;
 
+function needsAttention(feed: BankFeed) {
+  const action = plaidRecoveryAction(feed);
+  return action === "Reconnect" || action === "Retry sync" || Boolean(feed.newAccountsAvailable);
+}
+
+function ConnectionDisclosure({
+  label,
+  open,
+  onPress,
+}: {
+  label: string;
+  open: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={onPress}
+      className="min-h-11 flex-row items-center justify-between gap-3 active:opacity-70"
+    >
+      <Text variant="detail" weight="medium" className="flex-1">{label}</Text>
+      <Icon as={open ? ChevronUpIcon : ChevronDownIcon} className="size-4 text-muted-foreground" />
+    </Pressable>
+  );
+}
+
 export function FinancesConnectionsPanel({
   onReconcileAccount,
   onLinked,
@@ -67,9 +94,14 @@ export function FinancesConnectionsPanel({
   const [entityPickerOpen, setEntityPickerOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ id: string; message: string } | null>(null);
+  const [expandedFeed, setExpandedFeed] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [showBankChanges, setShowBankChanges] = useState(false);
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const linkSpinnerColor = useCSSVariable("--color-background") as string | undefined;
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.financesAccounts,
@@ -201,21 +233,22 @@ export function FinancesConnectionsPanel({
     }
   };
 
-  const onSync = async (id: string) => {
+  const onSync = async (id: string, allowRefresh: boolean) => {
     setError(null);
+    setNotice(null);
     setBusy(`sync:${id}`);
     try {
       const result: {
         ok?: boolean;
         feeds?: { id: string; status: string }[];
         refreshSkipped?: string | null;
-      } = await syncFinancePlaidItem(id);
+      } = await syncFinancePlaidItem(id, allowRefresh);
       const issue = result.feeds && plaidLinkIssue({ itemId: id, feeds: result.feeds });
       if (issue || result.ok === false) {
         setError(issue || "Bank sync failed. Retry sync below.");
       } else {
         if (result.refreshSkipped) {
-          Alert.alert("Bank refresh unavailable", "Pearl checked the data already available.");
+          setNotice({ id, message: "Bank refresh unavailable. Pearl checked for existing updates." });
         }
         onLinked?.();
       }
@@ -229,7 +262,10 @@ export function FinancesConnectionsPanel({
   };
 
   const feeds = accountsQuery.data?.feeds ?? [];
+  const attentionFeeds = feeds.filter((feed) => needsAttention(feed) || feed.reviewCount);
+  const otherFeeds = feeds.filter((feed) => !needsAttention(feed) && !feed.reviewCount);
   const archived = accountsQuery.data?.archivedAccounts ?? [];
+  const bankChangeCount = feeds.reduce((total, feed) => total + (feed.reviewCount ?? 0), 0);
   const deleteArchive = (id: string, name: string) => {
     Alert.alert(`Delete ${name} permanently?`,
       "All transactions in this archive will be lost and past reports will change. This cannot be undone.",
@@ -284,6 +320,21 @@ export function FinancesConnectionsPanel({
         </View>
       ) : null}
 
+      {renderFeeds("Needs attention", attentionFeeds)}
+      {(archived.length > 0 || bankChangeCount > 0) ? (
+        <View className="gap-2">
+          <View className="rounded-2xl border border-border/50 bg-card px-4">
+            <ConnectionDisclosure
+              label={`Bank changes to review${bankChangeCount ? ` (${bankChangeCount})` : ""}`}
+              open={showBankChanges}
+              onPress={() => setShowBankChanges((open) => !open)}
+            />
+          </View>
+          {showBankChanges ? <BankChangeReview /> : null}
+        </View>
+      ) : null}
+      {renderFeeds(attentionFeeds.length ? "Other connections" : "Your connections", otherFeeds)}
+
       {/* Primary connect actions */}
       <View className="gap-2.5">
         {entities.length > 1 ? entityPicker() : null}
@@ -306,7 +357,7 @@ export function FinancesConnectionsPanel({
           style={{ opacity: busy !== null && busy !== "link" ? 0.5 : 1 }}
         >
           {busy === "link" ? (
-            <ActivityIndicator size="small" color="#ffffff" />
+            <ActivityIndicator size="small" color={linkSpinnerColor} />
           ) : (
             <Icon as={PlusIcon} className="text-background size-4" />
           )}
@@ -338,169 +389,6 @@ export function FinancesConnectionsPanel({
         ) : null}
       </View>
 
-      {/* Connected banks */}
-      {feeds.length > 0 ? (
-        <View className="gap-2">
-          <Text variant="secondary" weight="semibold" tone="muted" className="px-1">
-            Connected banks
-          </Text>
-          <View className="border-border/50 bg-card overflow-hidden rounded-[20px] border">
-            {feeds.map((feed, index) => {
-              const syncing = busy === `sync:${feed.id}`;
-              const removing = busy === `remove:${feed.id}`;
-              const statusLabel = bankProgress(feed);
-              const action = plaidRecoveryAction(feed);
-              const needsLogin = action === "Reconnect";
-
-              return (
-                <View key={feed.id}>
-                  {index > 0 ? (
-                    <View
-                      className="bg-border/60 mx-4"
-                      style={{ height: StyleSheet.hairlineWidth }}
-                    />
-                  ) : null}
-                  <View className="gap-3 px-4 py-3.5">
-                    <View className="min-w-0 flex-1 flex-row items-center gap-3">
-                      <View className="bg-muted size-9 shrink-0 items-center justify-center rounded-full">
-                        <Icon
-                          as={LandmarkIcon}
-                          className="text-foreground size-4"
-                        />
-                      </View>
-                      <View className="min-w-0 flex-1 gap-0.5">
-                        <Text
-                          variant="body"
-                          weight="semibold"
-                          numberOfLines={1}
-                          className="text-[15px] leading-[20px]"
-                        >
-                          {feed.institutionName}
-                        </Text>
-                        <View className="flex-row items-center gap-1.5">
-                          <View
-                            className={`size-1.5 rounded-full ${
-                              statusLabel === "Connected" ? "bg-emerald-500" : "bg-amber-500"
-                            }`}
-                          />
-                          <Text
-                            variant="caption"
-                            tone="muted"
-                          >
-                            {feed.accountCount}{" "}
-                            {feed.accountCount === 1 ? "account" : "accounts"} ·{" "}
-                            {statusLabel}
-                          </Text>
-                        </View>
-                        <Text variant="caption" tone="muted">
-                          Bank check: {bankTimestamp(feed.lastSuccessfulUpdate)}
-                        </Text>
-                        <Text variant="caption" tone="muted">
-                          Imported: {feed.lastSyncedAt ? bankTimestamp(feed.lastSyncedAt) : "Not yet"}
-                        </Text>
-                        {feed.reviewCount ? <Text variant="caption" weight="medium">
-                          {feed.reviewCount} bank {feed.reviewCount === 1 ? "change" : "changes"} to review
-                        </Text> : null}
-                        {feed.newAccountsAvailable && <Text variant="caption" weight="medium">New accounts available</Text>}
-                      </View>
-                    </View>
-
-                    <View className="flex-row flex-wrap items-center gap-2">
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={needsLogin ? "Reconnect" : "Manage bank accounts"}
-                          disabled={offline || busy !== null || statusLabel === "Importing"}
-                          onPress={() => void onLink(feed.id)}
-                          className="rounded-full bg-muted px-3 py-2.5 active:opacity-75"
-                        >
-                          <Text
-                            variant="caption"
-                            weight="semibold"
-                          >
-                            {needsLogin ? "Reconnect" : feed.newAccountsAvailable ? "Choose accounts" : "Manage accounts"}
-                          </Text>
-                        </Pressable>
-
-                      {!needsLogin && <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Retry update for ${feed.institutionName}`}
-                        disabled={offline || busy !== null}
-                        onPress={() => void onSync(feed.id)}
-                        hitSlop={4}
-                        className="bg-muted flex-row gap-1.5 px-3 py-2.5 items-center justify-center rounded-full active:opacity-70"
-                        style={{ opacity: busy !== null && !syncing ? 0.5 : 1 }}
-                      >
-                        {syncing ? (
-                          <ActivityIndicator size="small" color={mutedColor} />
-                        ) : (
-                          <Icon
-                            as={RefreshCwIcon}
-                            className="text-foreground size-4"
-                          />
-                        )}
-                        <Text variant="caption" weight="semibold">{syncing ? "Syncing…" : action}</Text>
-                      </Pressable>}
-
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Disconnect ${feed.institutionName}`}
-                        disabled={offline || busy !== null || !accountsQuery.data?.archivedAccounts}
-                        onPress={() => {
-                          Alert.alert(
-                            `Disconnect ${feed.institutionName}?`,
-                            "Stop syncing and archive these accounts. Past transactions and reports will stay available.",
-                            [
-                              { text: "Cancel", style: "cancel" },
-                              {
-                                text: "Disconnect",
-                                style: "destructive",
-                                onPress: () => {
-                                  setBusy(`remove:${feed.id}`);
-                                  void removeFinancePlaidItem(feed.id)
-                                    .then(async result => {
-                                      await reload();
-                                      if (result.revoked === false) {
-                                        Alert.alert("Accounts archived", "Pearl stopped syncing. We couldn’t confirm revocation at your bank. Check connected apps at your bank.");
-                                      }
-                                    })
-                                    .catch((err) =>
-                                      setError(
-                                        err instanceof Error
-                                          ? err.message
-                                          : "Disconnect failed.",
-                                      ),
-                                    )
-                                    .finally(() => setBusy(null));
-                                },
-                              },
-                            ],
-                          );
-                        }}
-                        hitSlop={4}
-                        className="bg-muted size-9 items-center justify-center rounded-full active:opacity-70"
-                        style={{
-                          opacity: busy !== null && !removing ? 0.5 : 1,
-                        }}
-                      >
-                        {removing ? (
-                          <ActivityIndicator size="small" color={mutedColor} />
-                        ) : (
-                          <Icon
-                            as={Trash2Icon}
-                            className="text-muted-foreground size-4"
-                          />
-                        )}
-                      </Pressable>
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
-
-      {(archived.length > 0 || feeds.some(feed => feed.reviewCount)) && <BankChangeReview />}
       {/* Accounts list */}
       <View className="gap-2">
         <View className="flex-row items-baseline justify-between px-1">
@@ -535,6 +423,7 @@ export function FinancesConnectionsPanel({
                   />
                 ) : null}
                 <Pressable
+                  accessibilityRole={onReconcileAccount ? "button" : undefined}
                   disabled={!onReconcileAccount}
                   onPress={() => onReconcileAccount?.(a.id)}
                   className="flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
@@ -551,7 +440,7 @@ export function FinancesConnectionsPanel({
                     <Text variant="caption" tone="muted" numberOfLines={1}>
                       {a.institutionName ?? a.sourceLabel}
                       {a.needsReconcile
-                        ? ` · ${a.unclearedCount} to review`
+                        ? ` · ${a.unclearedCount} uncleared`
                         : ""}
                     </Text>
                   </View>
@@ -562,6 +451,9 @@ export function FinancesConnectionsPanel({
                   >
                     {a.balanceLabel}
                   </Text>
+                  {onReconcileAccount ? (
+                    <Icon as={ChevronRightIcon} className="size-4 text-muted-foreground" />
+                  ) : null}
                 </Pressable>
               </View>
             ))
@@ -570,24 +462,145 @@ export function FinancesConnectionsPanel({
       </View>
 
       {archived.length > 0 && (
-        <View className="gap-3">
-          <Text variant="secondary" tone="muted" weight="semibold">Archived accounts</Text>
-          <Text variant="caption" tone="muted">History stays in reports. To reconnect, select all accounts from the original connection.</Text>
-          {archived.map(a => (
-            <View key={a.id} className="rounded-2xl border border-border p-4 gap-2">
-              <Text weight="medium">{a.name} · {a.entityName}</Text>
-              <View className="flex-row gap-2 flex-wrap">
-                <Button label="Relink bank" size="sm" variant="secondary" disabled={offline || busy !== null}
-                  onPress={() => void onLink(undefined, a)} />
-                <Button label="Delete archive…" size="sm" variant="ghost" disabled={offline || busy !== null}
-                  onPress={() => deleteArchive(a.id, `${a.name} · ${a.entityName}`)} />
-              </View>
+        <View className="gap-2">
+          <View className="rounded-2xl border border-border/50 bg-card px-4">
+            <ConnectionDisclosure
+              label={`Archived accounts (${archived.length})`}
+              open={showArchived}
+              onPress={() => setShowArchived((open) => !open)}
+            />
+          </View>
+          {showArchived ? (
+            <View className="gap-2">
+              <Text variant="caption" tone="muted" className="px-1">
+                History stays in reports. To reconnect, select all accounts from the original connection.
+              </Text>
+              {archived.map((a) => (
+                <View key={a.id} className="gap-2 rounded-2xl border border-border/50 bg-card p-4">
+                  <Text weight="medium">{a.name} · {a.entityName}</Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    <Button label="Relink bank" size="sm" variant="secondary" disabled={offline || busy !== null}
+                      onPress={() => void onLink(undefined, a)} />
+                    <Button label="Delete archive…" size="sm" variant="ghost" disabled={offline || busy !== null}
+                      onPress={() => deleteArchive(a.id, `${a.name} · ${a.entityName}`)} />
+                  </View>
+                </View>
+              ))}
             </View>
-          ))}
+          ) : null}
         </View>
       )}
     </View>
   );
+
+  function renderFeeds(title: string, rows: BankFeed[]) {
+    if (!rows.length) return null;
+    return (
+      <View className="gap-2">
+        <Text accessibilityRole="header" variant="secondary" weight="semibold" tone="muted" className="px-1">
+          {title}
+        </Text>
+        <View className="overflow-hidden rounded-[20px] border border-border/50 bg-card">
+          {rows.map((feed, index) => {
+            const state = bankProgress(feed);
+            const action = plaidRecoveryAction(feed);
+            const editing = action === "Reconnect" ||
+              (action !== "Retry sync" && state !== "Importing" && Boolean(feed.newAccountsAvailable));
+            const label = editing && action !== "Reconnect" ? "Choose accounts" : action;
+            const expanded = expandedFeed === feed.id;
+            return (
+              <View key={feed.id}>
+                {index > 0 ? <View className="mx-4 bg-border/60" style={{ height: StyleSheet.hairlineWidth }} /> : null}
+                <View className="gap-2 px-4 pt-4 pb-1">
+                  <View className="flex-row items-center gap-3">
+                    <View className="size-9 shrink-0 items-center justify-center rounded-full bg-muted">
+                      <Icon as={LandmarkIcon} className="size-4 text-foreground" />
+                    </View>
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text variant="body" weight="semibold">{feed.institutionName}</Text>
+                      <Text variant="caption" tone={needsAttention(feed) ? "default" : "muted"}>
+                        {state} · {feed.accountCount} {feed.accountCount === 1 ? "account" : "accounts"}
+                      </Text>
+                    </View>
+                  </View>
+                  <View className="gap-1">
+                    <Text variant="caption" tone="muted">
+                      Last checked by bank: {bankTimestamp(feed.lastSuccessfulUpdate)}
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      Last imported by Pearl: {feed.lastSyncedAt ? bankTimestamp(feed.lastSyncedAt) : "Not yet"}
+                    </Text>
+                    {feed.newAccountsAvailable ? <Text variant="caption" weight="medium">New accounts available</Text> : null}
+                    {feed.reviewCount ? (
+                      <Text variant="caption" weight="medium">
+                        {feed.reviewCount} bank {feed.reviewCount === 1 ? "change" : "changes"} to review
+                      </Text>
+                    ) : null}
+                    {notice?.id === feed.id ? (
+                      <Text accessibilityLiveRegion="polite" variant="caption" tone="muted">{notice.message}</Text>
+                    ) : null}
+                  </View>
+                  <View className="items-start">
+                    <Button
+                      label={busy === `sync:${feed.id}` ? "Checking…" : label}
+                      accessibilityLabel={`${label} for ${feed.institutionName}`}
+                      variant="secondary"
+                      disabled={offline || busy !== null}
+                      onPress={() => void (editing ? onLink(feed.id) : onSync(feed.id, action !== "Check status"))}
+                    />
+                  </View>
+                  <View className="border-t border-border/50">
+                    <ConnectionDisclosure
+                      label={`Manage ${feed.institutionName}`}
+                      open={expanded}
+                      onPress={() => setExpandedFeed(expanded ? null : feed.id)}
+                    />
+                    {expanded ? (
+                      <View className="flex-row flex-wrap gap-2 pb-3">
+                        {action !== "Reconnect" && !editing ? (
+                          <Button label="Manage accounts" size="sm" variant="secondary"
+                            disabled={offline || busy !== null || state === "Importing"}
+                            onPress={() => void onLink(feed.id)} />
+                        ) : null}
+                        <Button label={busy === `remove:${feed.id}` ? "Disconnecting…" : "Disconnect…"}
+                          accessibilityLabel={`Disconnect ${feed.institutionName}`}
+                          size="sm" variant="ghost"
+                          disabled={offline || busy !== null || !accountsQuery.data?.archivedAccounts}
+                          onPress={() => disconnect(feed)} />
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+    );
+  }
+
+  function disconnect(feed: BankFeed) {
+    Alert.alert(
+      `Disconnect ${feed.institutionName}?`,
+      "Stop syncing and archive these accounts. Past transactions and reports will stay available.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Disconnect", style: "destructive", onPress: () => {
+          setError(null);
+          setBusy(`remove:${feed.id}`);
+          void removeFinancePlaidItem(feed.id)
+            .then(async (result) => {
+              await reload();
+              if (result.revoked === false) {
+                Alert.alert("Accounts archived", "Pearl stopped syncing. We couldn’t confirm revocation at your bank. Check connected apps at your bank.");
+              }
+            })
+            .catch((err) => setError(err instanceof Error ? err.message : "Disconnect failed."))
+            .finally(() => setBusy(null));
+        } },
+      ],
+    );
+  }
 
   function entityPicker() {
     return (
