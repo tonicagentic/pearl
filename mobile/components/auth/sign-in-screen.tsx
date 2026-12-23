@@ -30,7 +30,6 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { WelcomeHero } from "@/components/auth/welcome-hero";
-import { useBootHandoffStarted } from "@/components/shell/boot-fade-overlay";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { MailIcon } from "@/components/ui/icons";
@@ -117,9 +116,7 @@ export function SignInScreen({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const bootHandoffStarted = useBootHandoffStarted();
   const reduceMotion = useReducedMotion();
-  const gateReveal = useSharedValue(bootHandoffStarted ? 1 : 0);
   /** Pushed `/sign-in/email` route — native liquid-glass back + swipe-to-pop. */
   const isStackEmail = variant === "email";
 
@@ -191,28 +188,6 @@ export function SignInScreen({
     const timer = setTimeout(() => setResendWait((value) => Math.max(0, value - 1)), 1_000);
     return () => clearTimeout(timer);
   }, [resendWait]);
-
-  useEffect(() => {
-    gateReveal.set(
-      reduceMotion
-        ? bootHandoffStarted
-          ? 1
-          : 0
-        : withTiming(bootHandoffStarted ? 1 : 0, {
-            duration: 420,
-            easing: Easing.out(Easing.cubic),
-          }),
-    );
-  }, [bootHandoffStarted, gateReveal, reduceMotion]);
-
-  const gateChromeStyle = useAnimatedStyle(() => ({
-    opacity: gateReveal.value,
-    transform: [
-      {
-        translateY: interpolate(gateReveal.value, [0, 1], [12, 0]),
-      },
-    ],
-  }));
 
   const markStyle = useAnimatedStyle(() => {
     const progress = sceneProgress.get();
@@ -664,12 +639,9 @@ export function SignInScreen({
               </Animated.View>
 
               <Animated.View
-                pointerEvents={
-                  bootHandoffStarted && !handOffActive ? "auto" : "none"
-                }
+                pointerEvents={!handOffActive ? "auto" : "none"}
                 style={[
                   styles.gateChrome,
-                  gateChromeStyle,
                   gateExitStyle,
                 ]}
               >

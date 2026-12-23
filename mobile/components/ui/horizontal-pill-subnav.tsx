@@ -1,6 +1,9 @@
 import { ScrollView, View } from "react-native";
 
-import { PillChip } from "@/components/ui/pill-chip";
+import {
+  PillChip,
+  type PillChipSize,
+} from "@/components/ui/pill-chip";
 import { cn } from "@/lib/utils";
 
 export type PillSubnavTab<T extends string = string> = {
@@ -14,11 +17,13 @@ export function HorizontalPillSubnav<T extends string>({
   value,
   onChange,
   className,
+  size = "default",
 }: {
   readonly tabs: readonly PillSubnavTab<T>[];
   readonly value: T;
   readonly onChange: (key: T) => void;
   readonly className?: string;
+  readonly size?: PillChipSize;
 }) {
   return (
     <ScrollView
@@ -32,6 +37,7 @@ export function HorizontalPillSubnav<T extends string>({
           key={key}
           label={label}
           selected={value === key}
+          size={size}
           onPress={() => onChange(key)}
         />
       ))}

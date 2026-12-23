@@ -5,7 +5,10 @@ import { Redirect, Stack } from "expo-router";
 
 import { homeTabBarHeight } from "@/components/home/home-tab-bar-layout";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
-import { usePearlStackScreenOptions } from "@/src/navigation-theme";
+import {
+  usePearlScreenBackground,
+  usePearlStackScreenOptions,
+} from "@/src/navigation-theme";
 import { PearlSensitiveMask } from "@/src/posthog-mask";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
@@ -54,6 +57,7 @@ const workspaceScreenLayout: NonNullable<ComponentProps<typeof Stack>["screenLay
 
 export default function WorkspaceStackLayout() {
   const screenOptions = usePearlStackScreenOptions();
+  const backgroundColor = usePearlScreenBackground();
 
   return (
     <Stack screenOptions={screenOptions} screenLayout={workspaceScreenLayout}>
@@ -96,7 +100,11 @@ export default function WorkspaceStackLayout() {
       <Stack.Screen
         name="goals/[id]"
         // The fixed title and tabs need to lay out below the native header.
-        options={{ title: "Goal", headerTransparent: false }}
+        options={{
+          title: "Goal",
+          headerTransparent: false,
+          headerStyle: { backgroundColor },
+        }}
       />
       <Stack.Screen name="tasks/[id]" options={{ title: "Task" }} />
       <Stack.Screen name="goals/task/[id]" options={{ title: "Task" }} />

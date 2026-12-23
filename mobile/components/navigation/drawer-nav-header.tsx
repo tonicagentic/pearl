@@ -14,6 +14,8 @@ import {
 } from "@/src/navigation-theme";
 
 const HEADER_PAD_BOTTOM = 8;
+const WORDMARK_WIDTH = 88;
+const WORDMARK_HEIGHT = 22;
 /** Dissolve below the control row so threads fade under the header. */
 const FADE = 48;
 
@@ -76,8 +78,8 @@ export function DrawerNavHeader() {
               source={require("../../assets/pearl-wordmark.png")}
               contentFit="contain"
               style={{
-                width: 108,
-                height: 26,
+                width: WORDMARK_WIDTH,
+                height: WORDMARK_HEIGHT,
                 tintColor: foregroundColor,
               }}
             />

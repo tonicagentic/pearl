@@ -481,6 +481,7 @@ function GoalDetailScreenInner({
             value={tab}
             onChange={setTab}
             className="mb-0 pb-1"
+            size="large"
           />
         </View>
 

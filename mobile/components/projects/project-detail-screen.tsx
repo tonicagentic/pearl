@@ -17,7 +17,6 @@ import { BottomSheet, RNHostView } from "@expo/ui";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import {
   FolderIcon,
-  MoreHorizontalIcon,
   PlusIcon,
 } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,8 +30,8 @@ import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
-import { ProjectMark } from "@/components/project-mark";
 import { ProjectIconSheet } from "@/components/projects/project-icon-sheet";
+import { ProjectTitleMenu } from "@/components/projects/project-title-menu";
 import {
   priorityMeta,
   PROJECT_PRIORITY_OPTIONS,
@@ -268,14 +267,28 @@ function ProjectDetailScreenInner({
     });
   }, [enqueueMutation, projectId, queryClient]);
 
-  const saveIfDirty = useCallback(() => {
-    if (!workspace || !name.trim()) return;
-    if (name.trim() !== workspace.project.name || instructions !== workspace.project.instructions) {
-      edit({ name: name.trim(), instructions });
+  const saveInstructionsIfDirty = useCallback(() => {
+    if (!workspace) return;
+    if (instructions !== workspace.project.instructions) {
+      edit({ instructions });
     }
-    setName(null);
     setInstructions(null);
-  }, [edit, instructions, name, workspace]);
+  }, [edit, instructions, workspace]);
+
+  const openRename = useCallback(() => {
+    setName(workspace?.project.name ?? "");
+  }, [workspace?.project.name]);
+
+  const closeRename = useCallback(() => {
+    setName(null);
+  }, []);
+
+  const saveRename = useCallback(() => {
+    const next = name.trim();
+    if (!workspace || !next) return;
+    if (next !== workspace.project.name) edit({ name: next });
+    setName(null);
+  }, [edit, name, workspace]);
 
   const openChatCompose = useCallback(() => {
     if (isAnonymous) {
@@ -583,17 +596,6 @@ function ProjectDetailScreenInner({
     ]);
   }, [chats, projectId, queryClient, workspace?.chats]);
 
-  const openOverflow = useCallback(() => {
-    Alert.alert(name.trim() || "Project", undefined, [
-      {
-        text: "Delete project",
-        style: "destructive",
-        onPress: confirmDelete,
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [confirmDelete, name]);
-
   const projectAddItems = useMemo(
     () => [
       {
@@ -659,23 +661,8 @@ function ProjectDetailScreenInner({
           onPress: item.onPress,
         })),
       },
-      {
-        type: "menu",
-        label: "More",
-        systemImage: "ellipsis",
-        icon: MoreHorizontalIcon,
-        onPress: openOverflow,
-        items: [
-          {
-            label: "Delete project",
-            systemImage: "trash",
-            destructive: true,
-            onPress: confirmDelete,
-          },
-        ],
-      },
     ];
-  }, [confirmDelete, error, openOverflow, projectAddItems, workspace]);
+  }, [error, projectAddItems, workspace]);
 
   const patchProjectFields = edit;
 
@@ -934,7 +921,16 @@ function ProjectDetailScreenInner({
 
   return (
     <ScreenChrome
-      title={workspace?.project.name || "Project"}
+      titleSlot={
+        <ProjectTitleMenu
+          name={name || "Project"}
+          iconKey={workspace.project.iconKey}
+          color={workspace.project.color}
+          onRename={openRename}
+          onChangeIcon={() => setIconSheetOpen(true)}
+          onDelete={confirmDelete}
+        />
+      }
       leading={chromeLeading}
       onBack={chromeLeading === "back" ? leaveProject : undefined}
       actions={chromeActions}
@@ -950,30 +946,12 @@ function ProjectDetailScreenInner({
             </Pressable>
           ) : null}
 
-          <View className="flex-row items-center gap-3">
-            <ProjectMark
-              name={name || "P"}
-              iconKey={workspace?.project.iconKey}
-              color={workspace?.project.color}
-              size="lg"
-              onPress={() => setIconSheetOpen(true)}
-            />
-            <TextInput
-              accessibilityLabel="Project name"
-              className="min-w-0 flex-1 text-xl font-semibold text-foreground"
-              onBlur={saveIfDirty}
-              onChangeText={setName}
-              placeholder="Project name"
-              placeholderTextColor={placeholderColor}
-              value={name}
-            />
-          </View>
-
           <HorizontalPillSubnav
             tabs={PROJECT_TABS}
             value={tab}
             onChange={setTab}
             className="mb-0 pb-1"
+            size="large"
           />
         </View>
 
@@ -1152,7 +1130,7 @@ function ProjectDetailScreenInner({
               <TextInput
                 className="min-h-24 text-sm text-foreground"
                 multiline
-                onBlur={saveIfDirty}
+                onBlur={saveInstructionsIfDirty}
                 onChangeText={setInstructions}
                 placeholder="Instructions for every chat in this project"
                 placeholderTextColor={placeholderColor}
@@ -1455,6 +1433,34 @@ function ProjectDetailScreenInner({
               onChangeText={(url) => setLinkDraft({ ...linkDraft, url })} onSubmitEditing={saveLink} />
           </View>
         )}
+      </PlatformSheet>
+
+      <PlatformSheet
+        open={nameDraft !== null}
+        onClose={closeRename}
+        title="Rename project"
+        headerRight={
+          <Pressable
+            accessibilityRole="button"
+            disabled={!name.trim()}
+            onPress={saveRename}
+          >
+            <Text tone={name.trim() ? "default" : "muted"}>Save</Text>
+          </Pressable>
+        }
+      >
+        <TextInput
+          accessibilityLabel="Project name"
+          autoFocus
+          className="min-h-11 text-foreground"
+          maxLength={200}
+          onChangeText={setName}
+          onSubmitEditing={saveRename}
+          placeholder="Project name"
+          placeholderTextColor={placeholderColor}
+          returnKeyType="done"
+          value={name}
+        />
       </PlatformSheet>
 
       <ProjectIconSheet

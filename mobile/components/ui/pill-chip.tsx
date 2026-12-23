@@ -5,12 +5,14 @@ import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 
 export type PillChipVariant = "muted" | "settings";
+export type PillChipSize = "default" | "large";
 
 export type PillChipProps = {
   readonly label: string;
   readonly selected: boolean;
   readonly onPress: () => void;
   readonly accessibilityLabel?: string;
+  readonly size?: PillChipSize;
   /**
    * `muted` — soft selected wash (hub filters).
    * `settings` — inverted selected pill (SettingsPicker).
@@ -24,6 +26,7 @@ export function PillChip({
   selected,
   onPress,
   accessibilityLabel,
+  size = "default",
   variant = "muted",
 }: PillChipProps) {
   const primaryForeground = useCSSVariable("--color-primary-foreground") as
@@ -49,7 +52,7 @@ export function PillChip({
       )}
     >
       <Text
-        variant="secondary"
+        variant={size === "large" ? "detail" : "secondary"}
         weight={variant === "muted" ? "medium" : undefined}
         tone={
           settingsSelected

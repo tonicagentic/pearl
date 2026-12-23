@@ -7,7 +7,6 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "@/src/keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { BootReveal } from "@/components/shell/boot-fade-overlay";
 import { WhatsNewCard } from "@/components/shell/whats-new-card";
 import { PearlDrawerProvider } from "@/components/navigation/drawer-context";
 import { ObserveErrorFallback } from "@/components/shell/observe-error-fallback";
@@ -166,8 +165,8 @@ function AuthenticatedLayout() {
     void applyUpdatesOnLaunch();
   }, []);
 
-  // Native splash stays up while restoring. Once BootReveal mounts, drop the
-  // native splash so the JS sequence (logo out → app in) takes over.
+  // Keep the native splash up through auth restore, then reveal the ready app
+  // directly. There is intentionally no custom splash-to-app animation.
   useEffect(() => {
     if (restoring) return;
     const frame = requestAnimationFrame(() => {
@@ -218,10 +217,7 @@ function AuthenticatedLayout() {
                     // still covers this until hideAsync runs.
                     <View style={{ flex: 1, backgroundColor }} />
                   ) : (
-                    <BootReveal
-                      expectPearlTarget={hasAccount && !onboardingRequired}
-                    >
-                      <ThemeProvider value={navigationTheme}>
+                    <ThemeProvider value={navigationTheme}>
                       <Stack
                     // Remount per auth zone so home is the initial route, not a
                     // push on top of sign-in (animation: "none" alone is ignored
@@ -389,8 +385,7 @@ function AuthenticatedLayout() {
                       />
                     </Stack.Protected>
                   </Stack>
-                  </ThemeProvider>
-                </BootReveal>
+                    </ThemeProvider>
               )}
             </KeyboardProvider>
           </SafeAreaProvider>
