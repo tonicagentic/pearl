@@ -28,6 +28,14 @@ import {
   saveSession,
 } from "./session-store";
 import {
+  clearDemoViewingState,
+  loadDemoViewingState,
+  requestDemoProfileReturn,
+  requestDemoProfileSwitch,
+  saveDemoViewingState,
+  type DemoViewingState,
+} from "./demo-profile-switch";
+import {
   sweepTempCacheFiles,
   wipeLocalAccountData,
 } from "./local-data-wipe";
@@ -36,6 +44,18 @@ import {
   clearMediaDiskCache,
   setMediaCacheAccountScope,
 } from "./media-disk-cache";
+import {
+  setConnectedAgentsCache,
+  setRemoteAgentSelection,
+} from "./remote-agent-selection";
+import { setEphemeralMode } from "./ephemeral-mode";
+import {
+  enterPinnedChatsDemoScope,
+  exitPinnedChatsDemoScope,
+  resetPinnedChatsSession,
+} from "./pinned-chats";
+import { setPendingSeedMessage } from "./pending-seed-message";
+import { setPendingQuoteScroll } from "./pending-quote-scroll";
 import {
   clearAppIconBadge,
   unregisterForPushNotifications,
@@ -141,6 +161,9 @@ type AuthContextValue = {
   readonly setViewerImage: (image: string | null) => void;
   /** Updates the cached email address after Account updates email. */
   readonly setViewerEmail: (email: string | null) => void;
+  readonly demoViewing: DemoViewingState | null;
+  readonly switchToDemoProfile: (profileId: string) => Promise<void>;
+  readonly returnFromDemoProfile: () => Promise<void>;
   readonly signOut: () => void;
 };
 
@@ -210,6 +233,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<
     string | null
   >(null);
+  const [demoViewing, setDemoViewing] = useState<DemoViewingState | null>(null);
 
   const billingGeneration = useRef(0);
   const refreshBillingGate = useCallback(async (reason?: "denied") => {
@@ -329,6 +353,19 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     if (signedIn && viewerId) identifyPostHogUser(viewerId);
   }, [signedIn, viewerId]);
+
+  useEffect(() => {
+    let active = true;
+    void loadDemoViewingState().then((state) => {
+      if (active) {
+        setDemoViewing(state);
+        if (state) enterPinnedChatsDemoScope();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Cold-start restore: agent URL first (so API calls hit the right host),
   // then the stored session. If Keychain has a credential, enter the app
@@ -1005,6 +1042,90 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setBillingReady(true);
   }, []);
 
+  const replaceAccountSession = useCallback(
+    async (
+      credential: string,
+      account: {
+        readonly id: string;
+        readonly email: string;
+        readonly name: string | null;
+        readonly image: string | null;
+      },
+      shareAcrossApps: boolean,
+    ) => {
+      billingGeneration.current++;
+      const previousCredential = getAuthCookie();
+      void unregisterForPushNotifications(previousCredential);
+      resetPostHogUser();
+      setRemoteAgentSelection(null);
+      setConnectedAgentsCache([]);
+      setEphemeralMode(false);
+      setPendingSeedMessage("");
+      setPendingQuoteScroll(null);
+      if (shareAcrossApps) {
+        await exitPinnedChatsDemoScope();
+      } else {
+        enterPinnedChatsDemoScope();
+      }
+      setAuthCookie(null);
+      setMediaCacheAccountScope(null);
+      lockStore();
+      await wipeLocalAccountData(clearMediaDiskCache);
+      await saveSession(
+        credential,
+        account.email,
+        account.id,
+        AGENT_URL,
+        { shareAcrossApps },
+      );
+      setAuthCookie(credential);
+      setViewerId(account.id);
+      setViewerEmail(account.email);
+      setViewerName(account.name);
+      setViewerImage(account.image);
+      setViewerProfileReady(true);
+      setIsAnonymous(false);
+      setNeedsSignup(false);
+      setAuthHandOff(null);
+      setSignInState("idle");
+      setSignInError(null);
+      setPendingVerificationEmail(null);
+      setSignedIn(true);
+      identifyPostHogUser(account.id);
+      void refreshBillingGate();
+    },
+    [refreshBillingGate],
+  );
+
+  const switchToDemoProfile = useCallback(
+    async (profileId: string) => {
+      const result = await requestDemoProfileSwitch(profileId);
+      const viewing = {
+        profile: result.profile,
+        returnToken: result.returnToken,
+        expiresAt: result.expiresAt,
+      } satisfies DemoViewingState;
+      await saveDemoViewingState(viewing);
+      await replaceAccountSession(result.sessionToken, result.user, false);
+      setDemoViewing(viewing);
+      captureMobileEvent("demo_profile_switched", {
+        profile_id: result.profile.id,
+      });
+    },
+    [replaceAccountSession],
+  );
+
+  const returnFromDemoProfile = useCallback(async () => {
+    if (!demoViewing) throw new Error("No demo profile is active.");
+    const result = await requestDemoProfileReturn(demoViewing.returnToken);
+    await replaceAccountSession(result.sessionToken, result.user, true);
+    await clearDemoViewingState();
+    setDemoViewing(null);
+    captureMobileEvent("demo_profile_returned", {
+      profile_id: demoViewing.profile.id,
+    });
+  }, [demoViewing, replaceAccountSession]);
+
   const endSession = useCallback((explicit: boolean) => {
     billingGeneration.current++;
     const credential = getAuthCookie();
@@ -1024,6 +1145,13 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setAuthCookie(null);
     setMediaCacheAccountScope(null);
     void clearSession();
+    void clearDemoViewingState();
+    resetPinnedChatsSession();
+    setRemoteAgentSelection(null);
+    setConnectedAgentsCache([]);
+    setEphemeralMode(false);
+    setPendingSeedMessage("");
+    setPendingQuoteScroll(null);
     const scope = currentStore()?.scope;
     lockStore();
     if (explicit && scope) eraseStore(scope);
@@ -1039,6 +1167,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setSignInState("idle");
     setSignInError(null);
     setPendingVerificationEmail(null);
+    setDemoViewing(null);
     setBillingReady(true);
     setSignedIn(false);
     if (explicit) captureMobileEvent("user_signed_out");
@@ -1080,6 +1209,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       setViewerName,
       setViewerImage,
       setViewerEmail,
+      demoViewing,
+      switchToDemoProfile,
+      returnFromDemoProfile,
       signOut,
     }),
     [
@@ -1111,6 +1243,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       refreshGuestGate,
       completeAuthHandOff,
       markBillingReady,
+      demoViewing,
+      switchToDemoProfile,
+      returnFromDemoProfile,
       signOut,
     ],
   );

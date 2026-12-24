@@ -7,6 +7,7 @@ const MAX_PINNED_CHATS = 12;
 type Listener = (ids: readonly string[]) => void;
 
 let cachedIds: readonly string[] | null = null;
+let demoScopeActive = false;
 const listeners = new Set<Listener>();
 
 function emit(next: readonly string[]) {
@@ -39,11 +40,32 @@ async function loadPinnedChatIds(): Promise<readonly string[]> {
 }
 
 async function persistPinnedChatIds(ids: readonly string[]): Promise<void> {
+  if (demoScopeActive) return;
   try {
     await SecureStore.setItemAsync(PINNED_CHATS_KEY, JSON.stringify(ids));
   } catch {
     // Non-fatal; in-memory state still updates.
   }
+}
+
+/** Keep operator pins out of a temporary demo account without erasing them. */
+export function enterPinnedChatsDemoScope(): void {
+  demoScopeActive = true;
+  emit([]);
+}
+
+/** Restore the operator's durable pins after leaving a demo account. */
+export async function exitPinnedChatsDemoScope(): Promise<void> {
+  demoScopeActive = false;
+  cachedIds = null;
+  emit(await loadPinnedChatIds());
+}
+
+/** Drop in-memory pins at sign-out; durable operator pins remain untouched. */
+export function resetPinnedChatsSession(): void {
+  demoScopeActive = false;
+  cachedIds = null;
+  for (const listener of listeners) listener([]);
 }
 
 export async function togglePinnedChatId(chatId: string): Promise<boolean> {

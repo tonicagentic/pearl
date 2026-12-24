@@ -4,6 +4,11 @@
  */
 
 import { getCalendarUserToken } from "@/lib/connections/tokens";
+import {
+  demoFixtureForUser,
+  demoFixtureToken,
+  fixtureFromDemoToken,
+} from "@/lib/demo/integration-fixtures";
 
 export type CalendarListEntry = {
   readonly id: string;
@@ -100,6 +105,14 @@ export async function resolveCalendarToken(
   | { readonly ok: true; readonly token: string }
   | { readonly ok: false; readonly error: string }
 > {
+  const demo = await demoFixtureForUser(userId);
+  if (
+    demo?.integrations.some(
+      (integration) => integration.id === "google-calendar",
+    )
+  ) {
+    return { ok: true, token: demoFixtureToken(demo.id) };
+  }
   try {
     const token = await getCalendarUserToken(userId, accountId);
     return { ok: true, token };
@@ -117,6 +130,17 @@ export async function resolveCalendarToken(
 export async function listCalendars(
   token: string,
 ): Promise<readonly CalendarListEntry[]> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    return [
+      {
+        id: "primary",
+        summary: `${demo.identity.displayName}'s calendar`,
+        primary: true,
+        timeZone: demo.identity.timezone,
+      },
+    ];
+  }
   const data = await calendarFetch<{
     items?: {
       id?: string;
@@ -145,6 +169,35 @@ export async function listCalendarEvents(
     readonly maxResults?: number | null;
   } = {},
 ): Promise<readonly CalendarEventSummary[]> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    const min = input.timeMin ? Date.parse(input.timeMin) : Number.NEGATIVE_INFINITY;
+    const max = input.timeMax ? Date.parse(input.timeMax) : Number.POSITIVE_INFINITY;
+    const query = input.query?.trim().toLowerCase();
+    return demo.calendar
+      .filter((event) => {
+        const start = Date.parse(event.start);
+        return (
+          start >= min &&
+          start <= max &&
+          (!query ||
+            event.summary.toLowerCase().includes(query) ||
+            event.description.toLowerCase().includes(query))
+        );
+      })
+      .slice(0, input.maxResults ?? 20)
+      .map((event) => ({
+        id: event.id,
+        summary: event.summary,
+        description: event.description,
+        location: event.location ?? null,
+        status: "confirmed",
+        htmlLink: null,
+        start: event.start,
+        end: event.end,
+        allDay: false,
+      }));
+  }
   const calendarId = encodeURIComponent(
     (input.calendarId?.trim() || "primary").trim(),
   );
@@ -182,6 +235,22 @@ export async function getCalendarEvent(
     readonly eventId: string;
   },
 ): Promise<CalendarEventSummary> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    const event = demo.calendar.find((candidate) => candidate.id === input.eventId);
+    if (!event) throw new Error("Demo calendar event not found.");
+    return {
+      id: event.id,
+      summary: event.summary,
+      description: event.description,
+      location: event.location ?? null,
+      status: "confirmed",
+      htmlLink: null,
+      start: event.start,
+      end: event.end,
+      allDay: false,
+    };
+  }
   const calendarId = encodeURIComponent(
     (input.calendarId?.trim() || "primary").trim(),
   );
@@ -230,6 +299,20 @@ export async function createCalendarEvent(
   token: string,
   input: CalendarEventWriteInput,
 ): Promise<CalendarEventSummary> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    return {
+      id: `demo-created-${Date.now()}`,
+      summary: input.summary,
+      description: input.description ?? null,
+      location: input.location ?? null,
+      status: "confirmed",
+      htmlLink: null,
+      start: input.start,
+      end: input.end,
+      allDay: Boolean(input.allDay),
+    };
+  }
   const calendarId = encodeURIComponent(
     (input.calendarId?.trim() || "primary").trim(),
   );

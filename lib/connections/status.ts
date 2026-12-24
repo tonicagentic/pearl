@@ -17,6 +17,10 @@ import {
   type ConnectionStatus,
 } from "./catalog";
 import { connectionTokenParams } from "./oauth-scopes";
+import {
+  demoFixtureForUser,
+  demoIntegrationForConnection,
+} from "@/lib/demo/integration-fixtures";
 
 /** Recompute per-user grant state from Connect; UI state is never authority. */
 export async function listConnectionStatuses(
@@ -84,6 +88,19 @@ export async function checkConnectionStatus(
   userId: string,
   forceRefresh = false,
 ): Promise<ConnectionStatus> {
+  const demo = await demoFixtureForUser(userId);
+  const demoIntegration = demo
+    ? demoIntegrationForConnection(demo, id)
+    : undefined;
+  if (demoIntegration) {
+    return {
+      id,
+      label: connectionConfiguration(id).label,
+      status: "connected",
+      accountLabel: demoIntegration.accountLabel,
+      detail: `Connected to simulated ${connectionConfiguration(id).label} data for the ${demo!.identity.role} demo.`,
+    };
+  }
   const available = await connectionStatus(id);
   if (available.status !== "available") return available;
 

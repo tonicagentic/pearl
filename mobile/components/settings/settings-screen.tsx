@@ -79,7 +79,14 @@ import { fetchUsageSummary, formatSpendCents } from "@/src/usage-client";
 import { useStackSearch } from "@/src/use-stack-search";
 
 export function SettingsScreen() {
-  const { viewerEmail, viewerName, viewerImage, signOut } = useAuth();
+  const {
+    viewerEmail,
+    viewerName,
+    viewerImage,
+    demoViewing,
+    returnFromDemoProfile,
+    signOut,
+  } = useAuth();
   const search = useStackSearch();
   const chrome = useSettingsModalChromeOptional();
   const searchOpen = chrome?.searchOpen ?? false;
@@ -108,6 +115,7 @@ export function SettingsScreen() {
     "granted" | "denied" | "undetermined" | "loading"
   >("loading");
   const [pushPending, setPushPending] = useState(false);
+  const [demoSwitchPending, setDemoSwitchPending] = useState(false);
   const dataExport = useAccountDataExport();
 
   const capabilitiesQuery = useQuery({
@@ -418,6 +426,17 @@ export function SettingsScreen() {
     "Projects",
     storageDetail,
   );
+  const canOpenDemoProfiles =
+    demoViewing !== null ||
+    Boolean(viewerEmail?.trim().toLowerCase().endsWith("@tonicagentic.com"));
+  const showDemo =
+    canOpenDemoProfiles &&
+    search.matches(
+      "Demo",
+      "Profiles",
+      demoViewing?.profile.displayName ?? "",
+      "Switch account",
+    );
 
   const showUsageSubscriptionSection = showUsage || showSubscription;
   const showPreferencesSection = showAppearance || showNotifications;
@@ -436,6 +455,41 @@ export function SettingsScreen() {
             image={viewerImage}
             onPress={() => router.push("/settings/account")}
           />
+        ) : null}
+
+        {showDemo ? (
+          <Section title="Demo">
+            <SettingsRow
+              icon={<Icon as={SparklesIcon} className="size-5 text-foreground" />}
+              label={
+                demoViewing
+                  ? `Viewing ${demoViewing.profile.displayName}`
+                  : "Demo profiles"
+              }
+              detail={
+                demoViewing
+                  ? `${demoViewing.profile.role} · Return to your account`
+                  : "Switch into a seeded account"
+              }
+              onPress={() => {
+                if (!demoViewing) {
+                  router.push("/settings/demo-profiles");
+                  return;
+                }
+                if (demoSwitchPending) return;
+                setDemoSwitchPending(true);
+                void returnFromDemoProfile()
+                  .then(() => router.replace("/"))
+                  .catch((cause) => {
+                    Alert.alert(
+                      "Couldn't return",
+                      cause instanceof Error ? cause.message : "Try again.",
+                    );
+                  })
+                  .finally(() => setDemoSwitchPending(false));
+              }}
+            />
+          </Section>
         ) : null}
 
         {showUsageSubscriptionSection ? (

@@ -31,11 +31,19 @@ export type StoredSession = {
   readonly server?: string;
 };
 
-export async function saveSession(cookie: string, email: string, userId: string, server: string) {
+export async function saveSession(
+  cookie: string,
+  email: string,
+  userId: string,
+  server: string,
+  options?: { readonly shareAcrossApps?: boolean },
+) {
   // A new credential must never be paired with an old workspace identity.
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify({cookie, email, userId, server}), KEYCHAIN_OPTIONS);
   await Promise.allSettled([SecureStore.deleteItemAsync(COOKIE_KEY), SecureStore.deleteItemAsync(EMAIL_KEY)]);
-  await writeSharedSessionToken(cookie);
+  if (options?.shareAcrossApps !== false) {
+    await writeSharedSessionToken(cookie);
+  }
 }
 
 export async function loadSession(): Promise<StoredSession | null> {

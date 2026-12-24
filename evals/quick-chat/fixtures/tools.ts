@@ -100,6 +100,17 @@ export type QuickFixtureWikiPage = {
   readonly markdown: string;
 };
 
+export type QuickFixtureResponsibilityArea = {
+  readonly id: string;
+  readonly name: string;
+  readonly routines: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly cadence: string;
+    readonly lastDoneAt: string | null;
+  }[];
+};
+
 export type QuickFixtureFinanceAccount = {
   readonly id: string;
   readonly name: string;
@@ -248,6 +259,7 @@ export type QuickFixtureState = {
     readonly status: "active" | "exploring" | "archived";
     readonly summary: string;
   }[];
+  readonly responsibilities?: readonly QuickFixtureResponsibilityArea[];
   readonly wikiPages?: readonly QuickFixtureWikiPage[];
   readonly githubConnected?: boolean;
   readonly githubRepos?: readonly {
@@ -1592,12 +1604,31 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
     list_responsibilities: async () => {
       const err = checkInjectedError("list_responsibilities");
       if (err) return err;
-      return { status: "ok" as const, areas: [], templates: [] };
+      return {
+        status: "ok" as const,
+        areas: state.responsibilities ?? [],
+        templates: [],
+      };
     },
 
-    read_responsibility: async () => {
+    read_responsibility: async (input) => {
       const err = checkInjectedError("read_responsibility");
       if (err) return err;
+      const areas = state.responsibilities ?? [];
+      for (const area of areas) {
+        const routine = area.routines.find((candidate) => candidate.id === input.id);
+        if (routine) {
+          return {
+            status: "ok" as const,
+            responsibility: {
+              kind: "routine" as const,
+              areaId: area.id,
+              areaName: area.name,
+              ...routine,
+            },
+          };
+        }
+      }
       return { status: "error" as const, error: "Responsibility not found." };
     },
 

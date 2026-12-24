@@ -10,6 +10,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DEMO_FIXTURE_TOKEN_PREFIX,
+  fixtureFromDemoToken,
+} from "@/lib/demo/integration-fixtures";
 
 export const GMAIL_MOCK_TOKEN = "gmail-mock-token";
 export const GMAIL_MOCK_EMAIL = "test@tonicagentic.com";
@@ -83,6 +87,7 @@ export type GmailMockFixtureFile = {
 };
 
 let store: GmailMockInbox | null = null;
+const demoStores = new Map<string, GmailMockInbox>();
 
 /** True only when GMAIL_MOCK=1 and not a production Vercel deploy. */
 export function isGmailMockEnabled(): boolean {
@@ -153,7 +158,42 @@ export function loadGmailMockFixtureFromDisk(path = defaultFixturePath()): Gmail
   return loadGmailMockFixture(fixture);
 }
 
-function requireStore(): GmailMockInbox {
+function demoStore(token: string): GmailMockInbox | null {
+  const fixture = fixtureFromDemoToken(token);
+  if (!fixture) return null;
+  const existing = demoStores.get(fixture.id);
+  if (existing) return existing;
+  const inbox = loadGmailMockFixture({
+    emailAddress:
+      fixture.integrations.find((integration) => integration.id === "gmail")
+        ?.accountLabel ?? fixture.identity.email,
+    threads: fixture.mailThreads.map((thread) => ({
+      id: thread.id,
+      snippet: thread.snippet,
+      messages: [
+        {
+          id: `${thread.id}-message`,
+          threadId: thread.id,
+          snippet: thread.snippet,
+          labelIds: thread.unread ? ["INBOX", "UNREAD"] : ["INBOX"],
+          from: thread.from,
+          to: fixture.identity.email,
+          subject: thread.subject,
+          date: thread.date,
+          bodyText: thread.body,
+        },
+      ],
+    })),
+  });
+  demoStores.set(fixture.id, inbox);
+  return inbox;
+}
+
+function requireStore(token?: string): GmailMockInbox {
+  if (token?.startsWith(DEMO_FIXTURE_TOKEN_PREFIX)) {
+    const demo = demoStore(token);
+    if (demo) return demo;
+  }
   if (!store) {
     if (isGmailMockEnabled()) {
       return loadGmailMockFixtureFromDisk();
@@ -316,8 +356,9 @@ function decodeRawMessage(raw: string): {
 export function mockGmailRequest(
   path: string,
   init?: RequestInit,
+  token?: string,
 ): unknown {
-  const inbox = requireStore();
+  const inbox = requireStore(token);
   const method = (init?.method ?? "GET").toUpperCase();
   const { pathname, search } = parsePath(path);
 

@@ -1,6 +1,7 @@
 import { getGmailTokenForMailbox } from "@/lib/mail/accounts";
 
 import { isGmailMockEnabled, mockGmailRequest } from "./gmail-mock.ts";
+import { fixtureFromDemoToken } from "@/lib/demo/integration-fixtures";
 import { summarizeBatchForApproval } from "./gmail-modify-summary.ts";
 import type {
   MailBatchAction,
@@ -37,10 +38,11 @@ async function modifyThread(
   action: MailBatchAction,
 ): Promise<void> {
   const body = JSON.stringify(modifyBody(action));
-  if (isGmailMockEnabled()) {
+  if (isGmailMockEnabled() || fixtureFromDemoToken(token)) {
     mockGmailRequest(
       `users/me/threads/${encodeURIComponent(threadId)}/modify`,
       { method: "POST", body },
+      token,
     );
     return;
   }

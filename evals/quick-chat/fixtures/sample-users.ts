@@ -9,6 +9,7 @@ import {
   PROMPT_INJECTION_MAIL_USER,
   SELF_REFLECTION_USER,
   STAFF_ENGINEER_USER,
+  DEMO_ACCOUNT_QUICK_FIXTURES,
 } from "./personas.ts";
 
 /**
@@ -26,6 +27,12 @@ export const QUICK_SAMPLE_USERS = {
   "household-ops": HOUSEHOLD_OPS_USER,
   "prompt-injection-mail": PROMPT_INJECTION_MAIL_USER,
   "prompt-injection-drive-github": PROMPT_INJECTION_DRIVE_GITHUB_USER,
+  ...Object.fromEntries(
+    Object.entries(DEMO_ACCOUNT_QUICK_FIXTURES).map(([id, fixture]) => [
+      `demo-${id}`,
+      fixture,
+    ]),
+  ),
 } as const satisfies Record<string, Partial<QuickFixtureState>>;
 
 export type QuickSampleUserKey = keyof typeof QUICK_SAMPLE_USERS;

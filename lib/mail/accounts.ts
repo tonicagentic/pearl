@@ -22,6 +22,10 @@ import {
   isGmailMockEnabled,
 } from "@/lib/agent/gmail-mock";
 import {
+  demoFixtureForUser,
+  demoFixtureToken,
+} from "@/lib/demo/integration-fixtures";
+import {
   connectionSubjectForMailbox,
   googleWorkspaceSubjectId,
   isLegacyMailboxSubject,
@@ -52,6 +56,25 @@ export type MailboxSummary = {
 export async function listMailAccounts(
   userId: string,
 ): Promise<readonly MailAccountRow[]> {
+  const demo = await demoFixtureForUser(userId);
+  const integration = demo?.integrations.find(
+    (candidate) => candidate.id === "gmail",
+  );
+  if (demo && integration) {
+    const now = new Date();
+    return [
+      {
+        id: `demo-mailbox-${demo.id}`,
+        userId,
+        subjectId: `demo:${demo.id}:gmail`,
+        workspaceSubjectId: `demo:${demo.id}:workspace`,
+        emailLabel: integration.accountLabel,
+        nickname: "Demo",
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+  }
   return db
     .select()
     .from(mailAccount)
@@ -63,6 +86,9 @@ export async function getMailAccountForUser(
   userId: string,
   mailboxId: string,
 ): Promise<MailAccountRow | null> {
+  const demoRows = await listMailAccounts(userId);
+  const demo = demoRows.find((row) => row.id === mailboxId);
+  if (demo?.subjectId.startsWith("demo:")) return demo;
   const rows = await db
     .select()
     .from(mailAccount)
@@ -337,6 +363,20 @@ async function probeMailbox(
 export async function listMailboxSummaries(
   userId: string,
 ): Promise<readonly MailboxSummary[]> {
+  const demo = await demoFixtureForUser(userId);
+  if (demo?.integrations.some((integration) => integration.id === "gmail")) {
+    const rows = await listMailAccounts(userId);
+    return rows.map((row) => ({
+      id: row.id,
+      emailLabel: row.emailLabel,
+      nickname: row.nickname,
+      isLegacy: false,
+      status: "connected",
+      detail: `Simulated Gmail data for the ${demo.identity.role} demo.`,
+      canModify: true,
+      missingScopes: [],
+    }));
+  }
   if (isGmailMockEnabled()) {
     const rows = await listMailAccounts(userId);
     return Promise.all(rows.map((row) => probeMailbox(userId, row)));
@@ -362,6 +402,16 @@ export async function getGmailTokenForMailbox(
   userId: string,
   mailboxId?: string | null,
 ): Promise<{ readonly token: string; readonly mailbox: MailAccountRow }> {
+  const demo = await demoFixtureForUser(userId);
+  if (
+    demo?.integrations.some((integration) => integration.id === "gmail")
+  ) {
+    const [mailbox] = await listMailAccounts(userId);
+    if (!mailbox || (mailboxId && mailbox.id !== mailboxId)) {
+      throw new Error("That demo Gmail account is not connected.");
+    }
+    return { token: demoFixtureToken(demo.id), mailbox };
+  }
   if (!isGmailMockEnabled()) {
     await ensureLegacyMailAccount(userId);
   }

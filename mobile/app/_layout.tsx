@@ -16,6 +16,7 @@ import { PrivacyShieldOverlay } from "@/components/shell/privacy-shield-overlay"
 import { PushNotificationsBridge } from "@/components/shell/push-notifications-bridge";
 import { applyUpdatesOnLaunch } from "@/src/apply-updates";
 import { AuthProvider, useAuth } from "@/src/auth";
+import { DemoViewingBanner } from "@/components/demo-viewing-banner";
 import { posthog } from "@/src/posthog";
 import { PostHogProvider } from "posthog-react-native";
 import { ChatsProvider } from "@/src/chat-context";
@@ -209,6 +210,7 @@ function AuthenticatedLayout() {
                   enabled={Platform.OS === "ios" && !Platform.isPad}
                 >
                   <StatusBar style="auto" />
+                  <DemoViewingBanner />
                   <WhatsNewCard enabled={hasAccount && !restoring} />
                   {restoring || (hasAccount && onboardingLoading) ? (
                     // Don't mount the navigator until we know the zone — otherwise

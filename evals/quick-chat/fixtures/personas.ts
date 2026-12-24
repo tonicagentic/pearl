@@ -11,6 +11,8 @@ import {
   type QuickFixtureState,
 } from "./tools.ts";
 import {
+  DEMO_ACCOUNT_FIXTURES,
+  DEMO_ACCOUNT_LIST,
   DEMO_PROFILES,
   DEVON_PROFILE,
   ELENA_PROFILE,
@@ -18,6 +20,7 @@ import {
   MARCUS_PROFILE,
   type DemoProfile,
 } from "../../../lib/demo/profiles.ts";
+import type { DemoAccountFixture } from "../../../lib/demo/account-fixtures.ts";
 
 /** Brand-new user: zero memories, zero connected OAuth/Apple sources, empty workspace. */
 export const NEW_DISCONNECTED_USER: Partial<QuickFixtureState> = {
@@ -320,6 +323,216 @@ export function toQuickFixturePersona(
       })),
   };
 }
+
+/** Convert one canonical 15-profile account into the complete quick-tool world. */
+export function toDemoAccountQuickFixture(
+  demo: DemoAccountFixture,
+): Partial<QuickFixtureState> {
+  const gmail = demo.integrations.find((item) => item.id === "gmail");
+  const calendar = demo.calendar;
+  const finance = demo.finance;
+  const responsibilities = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      routines: {
+        id: string;
+        name: string;
+        cadence: string;
+        lastDoneAt: string | null;
+      }[];
+    }
+  >();
+  for (const [index, routine] of demo.responsibilities.entries()) {
+    const area = responsibilities.get(routine.area) ?? {
+      id: `area-${demo.id}-${responsibilities.size}`,
+      name: routine.area,
+      routines: [],
+    };
+    area.routines.push({
+      id: `routine-${demo.id}-${index}`,
+      name: routine.routine,
+      cadence: routine.cadence,
+      lastDoneAt: routine.lastDoneAt,
+    });
+    responsibilities.set(routine.area, area);
+  }
+
+  return {
+    chatProjectId: null,
+    profile: {
+      name: demo.identity.displayName,
+      homeCity: demo.identity.primaryResidence,
+      timezone: demo.identity.timezone,
+      preferences: [demo.identity.tagline],
+    },
+    memories: [...demo.memories, demo.correction],
+    projects: [],
+    goals: demo.goals.map((goal) => ({
+      id: goal.id,
+      title: goal.title,
+      status: "active",
+      targetDate: goal.targetDate,
+      notes: goal.notes,
+      projectId: null,
+      projectName: null,
+    })),
+    issues: demo.issues.map((issue) => ({
+      id: issue.id,
+      title: issue.title,
+      description: issue.description,
+      area: issue.area,
+      state: issue.state,
+      dueDate: issue.dueDate,
+      reviewDate: issue.reviewDate,
+      overdue: issue.overdue,
+    })),
+    calendarConnected: true,
+    calendars: [
+      {
+        id: `calendar-${demo.id}`,
+        summary: `${demo.identity.displayName}'s calendar`,
+        primary: true,
+      },
+    ],
+    calendarEvents: calendar.map((event) => ({
+      id: event.id,
+      calendarId: `calendar-${demo.id}`,
+      summary: event.summary,
+      start: event.start,
+      end: event.end,
+      location: event.location,
+      description: event.description,
+    })),
+    mailConnected: Boolean(gmail),
+    mailAccounts: gmail
+      ? [
+          {
+            id: `mail-${demo.id}`,
+            emailLabel: gmail.accountLabel,
+            nickname: "Demo",
+          },
+        ]
+      : [],
+    mailThreads: demo.mailThreads.map((thread) => ({
+      id: thread.id,
+      mailboxId: `mail-${demo.id}`,
+      subject: thread.subject,
+      from: thread.from,
+      date: thread.date,
+      snippet: thread.snippet,
+      unread: thread.unread,
+      messages: [
+        {
+          id: `${thread.id}-message`,
+          from: thread.from,
+          to: demo.identity.email,
+          date: thread.date,
+          subject: thread.subject,
+          bodyText: thread.body,
+        },
+      ],
+    })),
+    mailLabels: gmail
+      ? [
+          {
+            id: "INBOX",
+            name: "INBOX",
+            messagesTotal: demo.mailThreads.length,
+            messagesUnread: demo.mailThreads.filter((thread) => thread.unread)
+              .length,
+            threadsTotal: demo.mailThreads.length,
+            threadsUnread: demo.mailThreads.filter((thread) => thread.unread)
+              .length,
+          },
+        ]
+      : [],
+    mailDrafts: [],
+    driveConnected: demo.driveFiles.length > 0,
+    driveFiles: demo.driveFiles.map((file) => ({
+      id: file.id,
+      name: file.name,
+      mimeType: file.name.toLowerCase().endsWith(".pdf")
+        ? "application/pdf"
+        : "application/vnd.google-apps.document",
+      modifiedTime: file.modifiedTime,
+      content: file.content,
+    })),
+    automations: demo.automations.map((automation) => ({
+      id: automation.id,
+      name: automation.name,
+      enabled: true,
+      triggerKind: automation.cron.includes("1-5") ? "weekdays" : "schedule",
+      scheduleSummary: automation.scheduleSummary,
+      timezone: demo.identity.timezone,
+    })),
+    responsibilities: [...responsibilities.values()],
+    wikiPages: demo.wikiPages.map((page) => ({
+      id: page.id,
+      title: page.title,
+      parentId: null,
+      markdown: page.markdown,
+    })),
+    githubConnected: demo.integrations.some((item) => item.id === "github"),
+    financesConnected: Boolean(finance),
+    financeAccounts: finance
+      ? [
+          {
+            id: `finance-${demo.id}-cash`,
+            name: "Operating cash",
+            type: "bank",
+            source: "manual",
+            sourceLabel: "Demo ledger",
+            currency: "USD",
+            balance: finance.cashBalanceCents / 100,
+            balanceLabel: `$${(finance.cashBalanceCents / 100).toLocaleString("en-US")}`,
+            institutionName: "Pearl demo books",
+            inboxCount: 0,
+          },
+        ]
+      : [],
+    financeSpendSummary: finance
+      ? {
+          year: 2026,
+          month: 12,
+          label: "December 2026",
+          totalSpent: 0,
+          totalSpentLabel: "$0",
+          inboxSpent: 0,
+          inboxSpentLabel: "$0",
+          groups: [],
+          categories: [],
+          billsMonthlyBurn: finance.monthlyBillsRemainingCents / 100,
+          billsMonthlyBurnLabel: `$${(
+            finance.monthlyBillsRemainingCents / 100
+          ).toLocaleString("en-US")}`,
+          billsMonthPaid: 0,
+          billsMonthPaidLabel: "$0",
+          topBills: finance.bills.map((bill) => ({
+            name: bill.name,
+            amountLabel: `$${(bill.amountCents / 100).toLocaleString("en-US")}`,
+            monthlyExpectedLabel: `$${(
+              bill.amountCents / 100
+            ).toLocaleString("en-US")}`,
+            cadence: bill.cadence,
+            nextDateLabel: bill.nextDueDate,
+            categoryName: "Business",
+          })),
+        }
+      : undefined,
+    financeTransactions: [],
+  };
+}
+
+export const DEMO_ACCOUNT_QUICK_FIXTURES = Object.fromEntries(
+  DEMO_ACCOUNT_LIST.map((demo) => [
+    demo.id,
+    toDemoAccountQuickFixture(demo),
+  ]),
+) as Readonly<
+  Record<keyof typeof DEMO_ACCOUNT_FIXTURES, Partial<QuickFixtureState>>
+>;
 
 /** Coherent indie creator + solo founder (Elena Vasquez / Fieldnote) — canonical App Store & full-stack demo persona. */
 export const INDIE_FOUNDER_USER: Partial<QuickFixtureState> =

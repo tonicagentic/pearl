@@ -4,6 +4,11 @@
  */
 
 import { getDriveUserToken } from "@/lib/connections/tokens";
+import {
+  demoFixtureForUser,
+  demoFixtureToken,
+  fixtureFromDemoToken,
+} from "@/lib/demo/integration-fixtures";
 import { parsePdfAttachment } from "@/lib/attachments/pdf";
 import {
   isDriveAudioMime,
@@ -119,6 +124,12 @@ export async function resolveDriveToken(
   | { readonly ok: true; readonly token: string }
   | { readonly ok: false; readonly error: string }
 > {
+  const demo = await demoFixtureForUser(userId);
+  if (
+    demo?.integrations.some((integration) => integration.id === "google-drive")
+  ) {
+    return { ok: true, token: demoFixtureToken(demo.id) };
+  }
   try {
     const token = await getDriveUserToken(userId, accountId);
     return { ok: true, token };
@@ -161,6 +172,29 @@ export async function listDriveFiles(
     readonly maxResults?: number | null;
   },
 ): Promise<DriveFileSummary[]> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    const query = options?.query?.trim().toLowerCase();
+    return demo.driveFiles
+      .filter(
+        (file) =>
+          !query ||
+          file.name.toLowerCase().includes(query) ||
+          file.content.toLowerCase().includes(query),
+      )
+      .slice(0, options?.maxResults ?? 15)
+      .map((file) => ({
+        id: file.id,
+        name: file.name,
+        mimeType: file.name.toLowerCase().endsWith(".pdf")
+          ? "application/pdf"
+          : "application/vnd.google-apps.document",
+        modifiedTime: file.modifiedTime,
+        webViewLink: null,
+        size: String(Buffer.byteLength(file.content)),
+        owner: demo.identity.displayName,
+      }));
+  }
   const pageSize = Math.min(Math.max(options?.maxResults ?? 15, 1), 50);
   const q = buildDriveListQuery(options);
 
@@ -183,6 +217,22 @@ export async function getDriveFileMetadata(
   token: string,
   fileId: string,
 ): Promise<DriveFileSummary> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    const file = demo.driveFiles.find((candidate) => candidate.id === fileId);
+    if (!file) throw new Error("Demo Drive file not found.");
+    return {
+      id: file.id,
+      name: file.name,
+      mimeType: file.name.toLowerCase().endsWith(".pdf")
+        ? "application/pdf"
+        : "application/vnd.google-apps.document",
+      modifiedTime: file.modifiedTime,
+      webViewLink: null,
+      size: String(Buffer.byteLength(file.content)),
+      owner: demo.identity.displayName,
+    };
+  }
   if (!isDriveFileId(fileId)) {
     throw new Error("Invalid Drive file id.");
   }
@@ -286,6 +336,18 @@ export async function readDriveFileContent(
   token: string,
   fileId: string,
 ): Promise<DriveFileContentResult> {
+  const demo = fixtureFromDemoToken(token);
+  if (demo) {
+    const record = demo.driveFiles.find((candidate) => candidate.id === fileId);
+    if (!record) throw new Error("Demo Drive file not found.");
+    const file = await getDriveFileMetadata(token, fileId);
+    return {
+      file,
+      content: record.content,
+      contentNote: "Simulated demo file.",
+      truncated: false,
+    };
+  }
   const file = await getDriveFileMetadata(token, fileId);
 
   const exportMime = GOOGLE_EXPORT_MIME[file.mimeType];

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 //
 // Seed a Pearl account with one of the coherent demo profiles from
-// `lib/demo/profiles.ts` (profile metadata, projects, goals, and wiki pages).
+// `lib/demo/profiles.ts`. New demo-account fixtures seed every core loop.
 //
 // Usage:
-//   node --import ./scripts/register-at-alias.mjs scripts/seed-demo-profile.mjs <elena|marcus|hannah|samira> [email] [--password <pw>]
+//   node --import ./scripts/register-at-alias.mjs --experimental-strip-types scripts/seed-demo-profile.mjs <profile-id|all> [email] [--password <pw>] [--allow-remote]
 //
 // Examples:
 //   node --import ./scripts/register-at-alias.mjs scripts/seed-demo-profile.mjs elena
@@ -31,15 +31,26 @@ for (const envFile of [".env.development.local", ".env.local"]) {
   }
 }
 
-const { DEMO_PROFILES } = await import("../lib/demo/profiles.ts");
+const {
+  DEMO_ACCOUNT_FIXTURES,
+  DEMO_ACCOUNT_LIST,
+  DEMO_PROFILES,
+} = await import("../lib/demo/profiles.ts");
+const { seedDemoAccount } = await import("../lib/demo/seed-account.ts");
 const { upsertUserProfile } = await import("../lib/db/profile.ts");
 const { createProject, listProjects } = await import("../lib/db/projects.ts");
 const { createGoal, listAllGoals, updateGoal } = await import(
   "../lib/db/project-goals.ts"
 );
-const { createWikiPage, listWikiTree } = await import("../lib/db/wiki.ts");
+const { createWikiPage, listWikiPages } = await import("../lib/db/wiki.ts");
 
 const args = process.argv.slice(2);
+const allowRemoteIndex = args.indexOf("--allow-remote");
+const allowRemote = allowRemoteIndex >= 0;
+if (allowRemote) args.splice(allowRemoteIndex, 1);
+const dryRunIndex = args.indexOf("--dry-run");
+const dryRun = dryRunIndex >= 0;
+if (dryRun) args.splice(dryRunIndex, 1);
 const passwordFlagIndex = args.indexOf("--password");
 let password = "pearl-demo-password";
 if (passwordFlagIndex >= 0 && args[passwordFlagIndex + 1]) {
@@ -48,11 +59,14 @@ if (passwordFlagIndex >= 0 && args[passwordFlagIndex + 1]) {
 }
 
 const [profileIdArg, emailOverride] = args;
-const profile = profileIdArg ? DEMO_PROFILES[profileIdArg] : undefined;
+const legacyProfile = profileIdArg ? DEMO_PROFILES[profileIdArg] : undefined;
+const accountFixture = profileIdArg
+  ? DEMO_ACCOUNT_FIXTURES[profileIdArg]
+  : undefined;
 
-if (!profile) {
+if (!legacyProfile && !accountFixture && profileIdArg !== "all") {
   console.error(
-    `Usage: node --import ./scripts/register-at-alias.mjs scripts/seed-demo-profile.mjs <${Object.keys(DEMO_PROFILES).join("|")}> [email] [--password <pw>]`,
+    `Usage: node --import ./scripts/register-at-alias.mjs --experimental-strip-types scripts/seed-demo-profile.mjs <all|${[...Object.keys(DEMO_ACCOUNT_FIXTURES), ...Object.keys(DEMO_PROFILES)].join("|")}> [email] [--password <pw>] [--allow-remote] [--dry-run]`,
   );
   process.exit(1);
 }
@@ -62,8 +76,6 @@ if (!databaseUrl) {
   console.error("DATABASE_URL is not set.");
   process.exit(1);
 }
-
-const email = (emailOverride?.trim() || profile.user.email).toLowerCase();
 
 function isLocalDatabaseUrl(url) {
   try {
@@ -87,7 +99,14 @@ async function runQuery(text, params) {
   return sql.query(text, params);
 }
 
-async function ensureDemoAccount() {
+if (!isLocalDatabaseUrl(databaseUrl) && !allowRemote) {
+  console.error(
+    "Refusing to seed a remote DATABASE_URL without --allow-remote. Use an isolated branch and review the target first.",
+  );
+  process.exit(1);
+}
+
+async function ensureDemoAccount(profile, email) {
   const existing = await runQuery(
     'select id, email from "user" where email = $1 limit 1',
     [email],
@@ -102,7 +121,7 @@ async function ensureDemoAccount() {
   await runQuery(
     `insert into "user" (id, name, email, email_verified, created_at, updated_at)
      values ($1, $2, $3, true, now(), now())`,
-    [userId, profile.user.fullName, email],
+    [userId, profile.fullName, email],
   );
   await runQuery(
     `insert into account (id, account_id, provider_id, issuer, user_id, password, created_at, updated_at)
@@ -112,7 +131,57 @@ async function ensureDemoAccount() {
   return userId;
 }
 
-const userId = await ensureDemoAccount();
+async function seedCanonicalAccount(fixture, override) {
+  const email = (override?.trim() || fixture.identity.email).toLowerCase();
+  if (dryRun) {
+    console.log(
+      `[dry-run] ${fixture.id}: ${fixture.identity.displayName} <${email}> — ${fixture.goals.length} goals, ${fixture.issues.length + 1} tasks, 2 chats`,
+    );
+    return;
+  }
+  const userId = await ensureDemoAccount(
+    { fullName: fixture.identity.displayName },
+    email,
+  );
+  const summary = await seedDemoAccount(userId, fixture, {
+    allowRemoteFinance: allowRemote,
+  });
+  console.log(
+    `Seeded "${fixture.id}" (${fixture.identity.displayName}) -> ${email} (${userId})`,
+  );
+  console.log(
+    `  Goals ${summary.goals}, Tasks ${summary.issues}, Chats ${summary.chats}, Memory ${summary.memories}, Automations ${summary.automations}, Responsibilities ${summary.responsibilities}, Wiki ${summary.wikiPages}, Finance ${summary.finance}`,
+  );
+}
+
+if (profileIdArg === "all") {
+  if (emailOverride) {
+    console.error("An email override cannot be used with the all target.");
+    process.exit(1);
+  }
+  for (const fixture of DEMO_ACCOUNT_LIST) {
+    await seedCanonicalAccount(fixture);
+  }
+  process.exit(0);
+}
+
+if (accountFixture) {
+  await seedCanonicalAccount(accountFixture, emailOverride);
+  process.exit(0);
+}
+
+const profile = legacyProfile;
+const email = (emailOverride?.trim() || profile.user.email).toLowerCase();
+if (dryRun) {
+  console.log(
+    `[dry-run] ${profile.id}: ${profile.user.fullName} <${email}> — ${profile.projects.length} projects, ${profile.goals.length} goals, ${profile.wikiPages.length} wiki pages`,
+  );
+  process.exit(0);
+}
+const userId = await ensureDemoAccount(
+  { fullName: profile.user.fullName },
+  email,
+);
 
 await upsertUserProfile(userId, {
   displayName: profile.user.fullName,
@@ -154,7 +223,7 @@ for (const spec of profile.goals) {
   createdGoalCount += 1;
 }
 
-const existingWiki = await listWikiTree(userId);
+const existingWiki = await listWikiPages(userId);
 const existingWikiTitles = new Set(existingWiki.map((p) => p.title));
 let createdWikiCount = 0;
 for (const spec of profile.wikiPages) {

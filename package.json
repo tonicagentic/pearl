@@ -23,6 +23,7 @@
     "db:migrate:production": "vercel env run -e production -- pnpm db:migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
+    "seed:demo": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types scripts/seed-demo-profile.mjs",
     "dev": "next dev",
     "sync:shared": "node scripts/sync-shared.mjs",
     "email:sync": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local scripts/sync-resend-email.ts",

@@ -8,6 +8,7 @@ import {
   isGmailMockEnabled,
   mockGmailRequest,
 } from "./gmail-mock.ts";
+import { fixtureFromDemoToken } from "@/lib/demo/integration-fixtures";
 
 export type GmailHeader = { readonly name: string; readonly value: string };
 
@@ -78,8 +79,8 @@ async function gmailFetch<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  if (isGmailMockEnabled()) {
-    return mockGmailRequest(path, init) as T;
+  if (isGmailMockEnabled() || fixtureFromDemoToken(token)) {
+    return mockGmailRequest(path, init, token) as T;
   }
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/${path}`, {
     ...init,

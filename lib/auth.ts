@@ -5,6 +5,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous, bearer } from "better-auth/plugins";
 import { generateAppleClientSecret } from "@/lib/auth/apple-client-secret";
+import { demoSwitcherPlugin } from "@/lib/auth/demo-switcher-plugin";
 import { reassignAnonymousUserData } from "@/lib/auth/link-anonymous-user";
 import {
   PASSWORD_MAX_LENGTH,
@@ -379,6 +380,7 @@ export const auth = betterAuth({
       : {}),
   },
   plugins: [
+    demoSwitcherPlugin(),
     anonymous({
       emailDomainName: "anonymous.pearl.local",
       onLinkAccount: async ({ anonymousUser, newUser }) => {

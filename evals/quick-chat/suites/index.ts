@@ -1,5 +1,6 @@
 import type { QuickEvalScenario } from "../types.ts";
 import { loadExternalQuickScenarios } from "../external-pack.ts";
+import { DEMO_PROFILE_QUICK_SCENARIOS } from "../demo-profile-scenarios.ts";
 
 const configuredPackDirectory = process.env.PEARL_BENCHMARKS_DIR?.trim() || null;
 const defaultPackDirectories = [
@@ -30,7 +31,10 @@ async function loadCatalog(): Promise<readonly QuickEvalScenario[]> {
   return [];
 }
 
-export const ALL_QUICK_SCENARIOS: readonly QuickEvalScenario[] = await loadCatalog();
+export const ALL_QUICK_SCENARIOS: readonly QuickEvalScenario[] = [
+  ...(await loadCatalog()),
+  ...DEMO_PROFILE_QUICK_SCENARIOS,
+];
 export const QUICK_SUITES = [...new Set(ALL_QUICK_SCENARIOS.map((scenario) => scenario.suite))].sort();
 
 export function filterQuickScenarios(

@@ -7,6 +7,17 @@
  * wiki pages, and connected tools all tell one believable story.
  */
 
+export {
+  DEMO_ACCOUNT_FIXTURES,
+  DEMO_ACCOUNT_IDS,
+  DEMO_ACCOUNT_LIST,
+  DEMO_ANCHOR_DATE,
+  demoAccountByEmail,
+  isDemoAccountId,
+  type DemoAccountFixture,
+  type DemoAccountId,
+} from "./account-fixtures";
+
 export type DemoProfileId = "elena" | "devon" | "marcus" | "hannah" | "samira";
 
 export interface DemoProjectSpec {

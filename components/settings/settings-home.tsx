@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 import { signOutOfPearl } from "@/components/auth/sign-out";
+import { DemoProfileSwitcher } from "@/components/demo-profile-switcher";
 import {
   getThemePreference,
   setThemePreference,
@@ -70,6 +71,8 @@ export function SettingsHome() {
           ) : null}
         </div>
       )}
+
+      <DemoProfileSwitcher />
 
       <SettingsSection title="Subscription & usage">
         <SettingsLink
