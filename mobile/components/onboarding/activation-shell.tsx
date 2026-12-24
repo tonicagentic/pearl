@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, {
   FadeInDown,
   FadeOut,
@@ -17,7 +16,6 @@ import Animated, {
 import { PearlIcon } from "@/components/pearl-icon";
 import { Text } from "@/components/ui/text";
 import type { OnboardingStep } from "@/lib/onboarding/catalog";
-import { KeyboardStickyView } from "@/src/keyboard-controller";
 import {
   usePearlForeground,
   usePearlHairlineBorder,
@@ -44,7 +42,6 @@ export function ActivationShell({
   readonly footer: ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
-  const insets = useSafeAreaInsets();
   const backgroundColor = usePearlScreenBackground();
   const foregroundColor = usePearlForeground();
   const borderColor = usePearlHairlineBorder();
@@ -68,23 +65,9 @@ export function ActivationShell({
       {children}
     </Animated.View>
   );
-  const footerContent = (
-    <View
-      style={[
-        styles.footer,
-        { paddingBottom: Math.max(insets.bottom, 14) },
-      ]}
-    >
-      {footer}
-    </View>
-  );
-
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor }]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
+    <KeyboardAvoidingView behavior="padding" style={[styles.flex, { backgroundColor }]}>
+      <SafeAreaView style={styles.flex}>
         <View style={styles.header}>
           <PearlIcon size={28} color={foregroundColor} />
           <View
@@ -122,10 +105,13 @@ export function ActivationShell({
           </View>
         </View>
 
-        {allowScroll ? (
+        {allowScroll || step === "name" ? (
           <ScrollView
             bounces={false}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[
+              styles.scrollContent,
+              step === "name" && styles.nameContent,
+            ]}
             style={styles.flex}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
@@ -137,21 +123,14 @@ export function ActivationShell({
           <View style={styles.fixedContent}>{scene}</View>
         )}
 
-        {step === "name" ? (
-          <KeyboardStickyView offset={{ opened: insets.bottom + 6 }}>
-            {footerContent}
-          </KeyboardStickyView>
-        ) : (
-          footerContent
-        )}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        <View style={styles.footer}>{footer}</View>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  safeArea: { flex: 1 },
   header: {
     minHeight: 58,
     paddingHorizontal: 20,
@@ -186,6 +165,10 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 24,
   },
+  nameContent: {
+    justifyContent: "center",
+    paddingTop: 24,
+  },
   scene: {
     width: "100%",
     maxWidth: 480,
@@ -198,6 +181,7 @@ const styles = StyleSheet.create({
     minHeight: 82,
     paddingHorizontal: 20,
     paddingTop: 12,
+    paddingBottom: 14,
     gap: 8,
   },
   pressed: { opacity: 0.62 },

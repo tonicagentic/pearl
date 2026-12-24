@@ -1,1 +1,1 @@
-export { OfflineBanner } from "@/components/ui/offline-banner";
+export { OfflineBanner, useHasOfflineBanner } from "@/components/ui/offline-banner";

@@ -867,6 +867,10 @@ async function conflictRecord(op: OfflineMutationOp) {
   }
 }
 
+type OfflineDownloadProgress =
+  | { readonly kind: "downloading"; readonly done: number; readonly total: number }
+  | { readonly kind: "delayed" };
+
 export type OfflineSyncStatusValue = {
   readonly pendingCount: number;
   readonly failures: readonly QueuedOfflineMutation[];
@@ -874,8 +878,8 @@ export type OfflineSyncStatusValue = {
     queueId: string,
     choice: "retry" | "discard" | "overwrite",
   ) => void;
-  readonly progress: string | null;
-  readonly setProgress: (text: string | null) => void;
+  readonly progress: OfflineDownloadProgress | null;
+  readonly setProgress: (progress: OfflineDownloadProgress | null) => void;
   readonly syncing: boolean;
   readonly lastSyncError: string | null;
   readonly enqueueMutation: (op: OfflineMutationOp) => void;
@@ -924,7 +928,7 @@ export function OfflineMutationProvider({
     useNetworkStatus();
   const [store] = useState(currentStore);
   const [queue, setQueue] = useState(queuedActions);
-  const [progress, setProgress] = useState<string | null>(null);
+  const [progress, setProgress] = useState<OfflineDownloadProgress | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
 

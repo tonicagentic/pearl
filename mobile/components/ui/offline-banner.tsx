@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 
+import { Icon } from "@/components/ui/icon";
+import { RefreshIcon } from "@/components/ui/icons";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { useNetworkStatus } from "@/src/network-status";
@@ -19,6 +21,20 @@ function describeChange(value: unknown): string {
     }).join("\n");
 }
 
+function useOfflineBannerState() {
+  const { offline } = useNetworkStatus();
+  const sync = useOfflineSyncStatus();
+  const visible = Boolean(
+    sync.failures?.length || offline || sync.syncing || sync.pendingCount ||
+      sync.lastSyncError || sync.progress,
+  );
+  return { offline, sync, visible };
+}
+
+export function useHasOfflineBanner() {
+  return useOfflineBannerState().visible;
+}
+
 /** Neutral offline + queued-sync status banner — one per surface, never noisy. */
 export function OfflineBanner({
   compact = false,
@@ -27,9 +43,8 @@ export function OfflineBanner({
   readonly compact?: boolean;
   readonly className?: string;
 }) {
-  const { offline } = useNetworkStatus();
-  const { pendingCount, syncing, lastSyncError, flushNow, progress, failures, resolve } =
-    useOfflineSyncStatus();
+  const { offline, sync, visible } = useOfflineBannerState();
+  const { pendingCount, syncing, lastSyncError, flushNow, progress, failures, resolve } = sync;
   const [review, setReview] = useState(false);
   const failed = failures?.[0];
   if (failed) {
@@ -72,9 +87,7 @@ export function OfflineBanner({
     );
   }
 
-  if (!offline && !syncing && pendingCount === 0 && !lastSyncError && !progress) {
-    return null;
-  }
+  if (!visible) return null;
 
   let message: string;
   let tone: "muted" | "destructive" = "muted";
@@ -88,7 +101,28 @@ export function OfflineBanner({
   } else if (syncing || (pendingCount > 0 && !lastSyncError)) {
     message = `Syncing ${pendingCount} change${pendingCount === 1 ? "" : "s"}…`;
   } else if (!lastSyncError && progress) {
-    message = progress;
+    const delayed = progress.kind === "delayed";
+    const title = delayed ? "Sync delayed" : "Saving for offline use";
+    const detail = delayed
+      ? "Pearl will retry automatically."
+      : `${progress.done} of ${progress.total}`;
+    return (
+      <View className={cn(compact ? "px-5 py-2" : "mx-5 mb-2", className)}>
+        <View
+          accessible
+          accessibilityRole="text"
+          accessibilityLabel={`${title}. ${detail}`}
+          accessibilityLiveRegion="polite"
+          className="max-w-full flex-row items-center gap-2.5 self-start rounded-2xl border border-border/60 bg-muted/60 px-3 py-2"
+        >
+          <Icon as={RefreshIcon} size={16} className="text-muted-foreground" />
+          <View className="shrink">
+            <Text variant="secondary" weight="semibold">{title}</Text>
+            <Text variant="caption">{detail}</Text>
+          </View>
+        </View>
+      </View>
+    );
   } else {
     message = `${lastSyncError} Tap to retry.`;
     tone = "destructive";

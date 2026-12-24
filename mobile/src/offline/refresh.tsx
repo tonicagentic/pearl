@@ -32,7 +32,7 @@ export function OfflineRefresh() {
       let done = downloads.length - jobs.length;
       const report = () => {
         if (active() && initial)
-          setProgress(`Saving for offline use · ${done} of ${downloads.length}`);
+          setProgress({ kind: "downloading", done, total: downloads.length });
       };
       report();
       await flushNow();
@@ -51,7 +51,7 @@ export function OfflineRefresh() {
         putLocal("sync:complete", Date.now());
         setProgress(null);
       } else {
-        setProgress("Some data hasn’t downloaded. Pearl will retry.");
+        setProgress({ kind: "delayed" });
         retry = setTimeout(() => void refresh(incomplete), 120_000);
       }
     };

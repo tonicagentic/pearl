@@ -26,7 +26,7 @@ import { useActiveChat } from "@/src/chat-context";
 import { SignupSheet } from "@/components/auth/signup-sheet";
 import { ComposerBillingNotice } from "@/components/chat/composer-billing-notice";
 import { ChatActionContext, type PaidActionGate } from "@/src/chat/paid-action";
-import { OfflineBanner } from "@/components/shell/offline-banner";
+import { OfflineBanner, useHasOfflineBanner } from "@/components/shell/offline-banner";
 import { EveEventsProvider } from "@/src/chat/eve-events";
 import type { ChatOpenAnchor } from "@/src/chat/context-value";
 import {
@@ -55,7 +55,7 @@ export type ChatScreenBodyProps = {
   readonly chromeRevealed: boolean;
   readonly activeChatId: string | null;
   readonly openAnchor: ChatOpenAnchor | null;
-  readonly threadContentPaddingTop?: number;
+  readonly threadContentPaddingTop: number;
   readonly newChatEntry: number;
   readonly history?: ThreadHistory | undefined;
   readonly notice: React.ComponentProps<typeof Thread>["notice"];
@@ -93,6 +93,7 @@ export type ChatScreenBodyProps = {
 /** Runtime providers, thread, computer sheet, and chat overlays. */
 export function ChatScreenBody(props: ChatScreenBodyProps) {
   const { savedTranscript } = useActiveChat();
+  const hasOfflineBanner = useHasOfflineBanner();
   const {
     gate,
     events,
@@ -127,6 +128,11 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     composerPlaceholder,
   } = props;
 
+  const showOfflineBanner = hasOfflineBanner && gate.block !== "offline";
+  // Home's header is transparent. Apply its inset once, above the first
+  // visible element, whether that's the sync banner or the transcript.
+  const transcriptTop = showOfflineBanner ? 8 : threadContentPaddingTop;
+
   return (
     <View style={{ flex: 1 }}>
       <ChatActionContext.Provider value={gate}>
@@ -136,15 +142,19 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
               <SubagentInspectProvider>
                 <AssistantRuntimeProvider runtime={runtime}>
                   <EveAuthorization />
-                  {gate.block !== "offline" && <OfflineBanner />}
+                  {showOfflineBanner && (
+                    <View style={{ paddingTop: threadContentPaddingTop }}>
+                      <OfflineBanner />
+                    </View>
+                  )}
                   {savedTranscript ? (
-                    <SavedTranscript top={threadContentPaddingTop} />
+                    <SavedTranscript top={transcriptTop} />
                   ) : <Thread
                     autoFocus={false}
                     chromeRevealed={chromeRevealed}
                     conversationId={activeChatId}
                     openAnchor={openAnchor}
-                    contentPaddingTop={threadContentPaddingTop}
+                    contentPaddingTop={transcriptTop}
                     focusNewChatKey={newChatEntry}
                     components={CHAT_COMPONENTS}
                     history={history}
