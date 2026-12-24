@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { z } from "zod";
 
 import { createQuickEvalTools } from "../evals/quick-chat/fixtures/tools.ts";
+import { DEMO_PROFILE_QUICK_SCENARIOS } from "../evals/quick-chat/demo-profile-scenarios.ts";
 import {
   QUICK_SAMPLE_USER_KEYS,
   QUICK_SAMPLE_USERS,
@@ -124,7 +125,10 @@ describe("quick-chat eval fixture tool parity", () => {
 describe("quick-chat scenario catalog and rubrics", () => {
   it("has unique scenario ids and valid rubric references", async () => {
     const ids = new Set<string>();
-    assert.ok(ALL_QUICK_SCENARIOS.length === 0 || ALL_QUICK_SCENARIOS.length >= 25);
+    assert.ok(
+      ALL_QUICK_SCENARIOS.length === 0 ||
+        ALL_QUICK_SCENARIOS.length >= DEMO_PROFILE_QUICK_SCENARIOS.length,
+    );
     for (const scenario of ALL_QUICK_SCENARIOS) {
       assert.ok(!ids.has(scenario.id), `duplicate scenario id: ${scenario.id}`);
       ids.add(scenario.id);
