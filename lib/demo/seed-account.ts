@@ -30,8 +30,10 @@ import {
   chat,
   issue,
   pearlAutomation,
+  userOnboarding,
 } from "@/lib/db/schema";
 import { upsertUserProfile } from "@/lib/db/profile";
+import { ONBOARDING_VERSION } from "@/lib/onboarding/catalog";
 import { userEnvelopeKeyConfigured } from "@/lib/crypto/user-envelope-core";
 import {
   MemoryUnavailableError,
@@ -664,6 +666,35 @@ export async function seedDemoAccount(
       "Use concise, evidence-backed bearings. Connect current tasks to goals and calendar conflicts.",
     healthNotes: null,
   });
+  const completedAt = new Date("2026-12-01T12:00:00.000Z");
+  await db
+    .insert(userOnboarding)
+    .values({
+      userId,
+      version: ONBOARDING_VERSION,
+      status: "completed",
+      focusIds: [],
+      currentStep: "done",
+      tourCompleted: true,
+      upgradeOutcome: "continued_free",
+      completedAt,
+      skippedAt: null,
+      updatedAt: completedAt,
+    })
+    .onConflictDoUpdate({
+      target: userOnboarding.userId,
+      set: {
+        version: ONBOARDING_VERSION,
+        status: "completed",
+        focusIds: [],
+        currentStep: "done",
+        tourCompleted: true,
+        upgradeOutcome: "continued_free",
+        completedAt,
+        skippedAt: null,
+        updatedAt: completedAt,
+      },
+    });
   await seedGoals(userId, fixture);
   await seedIssues(userId, fixture);
   await seedChats(userId, fixture);
@@ -696,7 +727,7 @@ export async function demoAccountIsSeeded(
   userId: string,
   fixture: DemoAccountFixture,
 ): Promise<boolean> {
-  const [goals, issues, chats] = await Promise.all([
+  const [goals, issues, chats, onboarding] = await Promise.all([
     listAllGoals(userId),
     listOpenIssues(userId),
     db
@@ -708,12 +739,18 @@ export async function demoAccountIsSeeded(
           eq(chat.id, stableId(fixture.id, "chat", "bearings")),
         ),
       ),
+    db
+      .select({ status: userOnboarding.status })
+      .from(userOnboarding)
+      .where(eq(userOnboarding.userId, userId))
+      .limit(1),
   ]);
   return (
     fixture.goals.every((goal) => goals.some((row) => row.title === goal.title)) &&
     fixture.issues.every((spec) =>
       issues.some((row) => row.title === spec.title),
     ) &&
-    chats.length === 1
+    chats.length === 1 &&
+    onboarding[0]?.status === "completed"
   );
 }
