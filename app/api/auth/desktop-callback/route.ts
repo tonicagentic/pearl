@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server.js";
 import { auth } from "@/lib/auth";
 import {
-  desktopCallback, desktopScheme, isHandoffSecret, issueDesktopCode,
+  desktopCallback, desktopScheme, handoffSecret, isHandoffSecret, issueDesktopCode,
 } from "@/lib/auth/desktop-handoff";
 
 export async function GET(request: NextRequest) {
@@ -16,7 +16,28 @@ export async function GET(request: NextRequest) {
   }
 
   const finish = (result: { code: string } | { error: string }) => {
-    const response = NextResponse.redirect(desktopCallback(scheme, result), { status: 303, headers });
+    const appURL = desktopCallback(scheme, result);
+    const scriptNonce = handoffSecret();
+    // An HTTP redirect can inherit a fragment from the provider's redirect.
+    // Start a new browser navigation so only our exact callback reaches Pearl.
+    const response = new NextResponse(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to Pearl</title></head>
+<body>
+<main>
+<h1>Return to Pearl</h1>
+<p>If the app does not open automatically, select the link below.</p>
+<a id="open-pearl" href="${appURL}">Open Pearl</a>
+</main>
+<script nonce="${scriptNonce}">window.location.replace(document.getElementById("open-pearl").getAttribute("href"));</script>
+</body>
+</html>`, {
+      headers: {
+        ...headers,
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${scriptNonce}'; base-uri 'none'; frame-ancestors 'none'`,
+      },
+    });
     response.cookies.set("pearl_desktop_oauth", "", {
       httpOnly: true, secure: request.nextUrl.protocol === "https:",
       sameSite: "lax", maxAge: 0, path: "/api/auth/desktop-callback",
