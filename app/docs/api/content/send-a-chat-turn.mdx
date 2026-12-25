@@ -1,0 +1,54 @@
+## Prepare a persistent chat
+
+From a signed-in Pearl page, create a request ID for one logical send.
+Omit `chatId` for a new conversation; pass the existing ID for a follow-up.
+
+```js
+const input = {
+  requestId: crypto.randomUUID(),
+  message: 'Summarize my priorities for today.',
+  // chatId: existingChatId,
+}
+
+const response = await fetch('/api/chats/prepare', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(input),
+})
+
+if (response.status === 409) {
+  throw new Error('Reload the chat and its cursor before sending.')
+}
+if (!response.ok) throw new Error(`Prepare failed: ${response.status}`)
+
+const result = await response.json()
+if (!result.allowed) {
+  throw new Error(`Rate limited; retry after ${result.retryAfter} seconds.`)
+}
+const chatId = result.chat.id
+```
+
+Keep the original `input` if the response is lost. During the replay window,
+retry the same payload and request ID so the server can recognize your send.
+
+## Send through eve
+
+Preparation does not start a model call. Use Pearl's configured eve session
+for this chat to send the message once. If you already have that session
+handle, the eve client API looks like this:
+
+```ts
+const delivery = await session.send(input.message)
+for await (const event of delivery.stream()) {
+  // Apply events to the transcript and keep track of the stream cursor.
+  console.log(event.type)
+}
+```
+
+`chatId` identifies Pearl's persisted chat. It is not the eve session ID.
+Pass the saved eve session state to your session client when resuming an
+existing chat. Native clients use `POST /api/chats/{id}/sync` to keep the
+event history and cursor available on both mobile and web.
+
+See [Streaming and retries](/docs/api/streaming-and-retries) for disconnects,
+cursor conflicts, and when it is safe to retry.

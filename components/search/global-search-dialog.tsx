@@ -124,6 +124,8 @@ export function GlobalSearchDialog() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        const { pathname } = window.location;
+        if (pathname === "/docs/api" || pathname.startsWith("/docs/api/")) return;
         event.preventDefault();
         setOpen((prev) => !prev);
       } else if (event.key === "Escape") {

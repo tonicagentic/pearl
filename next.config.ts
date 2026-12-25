@@ -1,7 +1,9 @@
 import { networkInterfaces } from "node:os";
+import { resolve } from "node:path";
 import type { NextConfig } from "next";
 import { withAui } from "@assistant-ui/next";
 import { withPostHogConfig } from "@posthog/nextjs-config";
+import createMDX from "@next/mdx";
 import { withEve } from "eve/next";
 
 /** Phone → Mac LAN IP for Next.js 16 allowedDevOrigins (hostname only). */
@@ -109,8 +111,12 @@ const nextConfig: NextConfig = {
 const eveBuildCommand =
   "node ./node_modules/eve/bin/eve.js build && node ./scripts/publish-automation-routes.mjs";
 
+const withMDX = createMDX({
+  options: { remarkPlugins: [resolve("scripts/remark-api-docs.mjs")] },
+});
+
 export default withEve(
-  withPostHogConfig(withAui(nextConfig), {
+  withPostHogConfig(withAui(withMDX(nextConfig)), {
     personalApiKey: process.env.POSTHOG_API_KEY ?? "",
     projectId: process.env.POSTHOG_PROJECT_ID ?? "830998",
     host: "https://us.posthog.com",

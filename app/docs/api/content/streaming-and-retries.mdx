@@ -1,0 +1,34 @@
+## Pick the right stream
+
+- **Assistant turns:** Read the eve session stream. The client reconnects
+  from the next unread line when a connection drops. Attach to an existing
+  session with its saved `streamIndex` when resuming later.
+- **Chat-list changes:** `GET /api/chats/stream` is a server-sent event feed.
+  Its `chats` frames update the chat list; they do not carry assistant text.
+
+```ts
+const session = client.sessions.attach(savedSessionId, {
+  streamIndex: savedStreamIndex,
+})
+for await (const event of session.stream()) {
+  // Use event.meta.position when deduplicating replayed events.
+  console.log(event.type)
+}
+```
+
+Reconnecting to a stream does not require sending the chat message again.
+
+## Persist events and resolve conflicts
+
+Save event history and the session cursor together. Native clients can
+send an `append` batch and its expected writer and index to
+`POST /api/chats/{id}/sync`. Use `events` for a snapshot instead; don't send
+`append` and `events` together.
+
+If prepare or sync returns `409`, reload the current transcript and cursor.
+Decide whether the intended write is still relevant before retrying. Don't
+overwrite the writer that won the race.
+
+- **Prepare response lost:** Retry the same payload and `requestId`.
+- **Prepare returns `allowed: false`:** Wait for the returned `retryAfter`
+  in seconds. The HTTP status can still be `200`.

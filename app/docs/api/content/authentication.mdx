@@ -1,0 +1,27 @@
+## Browser and native sessions
+
+The Pearl web app sends its Better Auth session cookie on same-origin
+requests. For example, from a signed-in Pearl page:
+
+```js
+const response = await fetch('/api/chats/stream', { credentials: 'same-origin' })
+if (!response.ok) throw new Error(`Could not open chat list: ${response.status}`)
+```
+
+Pearl's native client uses a Better Auth session token instead:
+
+```http
+Authorization: Bearer <session token>
+```
+
+Treat the token as a credential. Don't include it in URLs, logs, or shared
+examples. On `401`, restore the signed-in session before retrying.
+
+## Documentation access
+
+Hosted docs require a verified, allowlisted Pearl account. Having a working
+session for application requests does not automatically grant docs access.
+
+Webhooks, scheduled jobs, and OAuth callbacks have their own authentication
+or verification rules. The [endpoint catalog](/docs/api/catalog) does not
+establish which credentials those routes accept.
