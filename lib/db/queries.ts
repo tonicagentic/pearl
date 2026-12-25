@@ -1207,6 +1207,7 @@ export async function deleteChatForUser(
     .select({
       eveSession: chat.eveSession,
       customAgentId: chat.customAgentId,
+      codeManifest: chat.codeManifest,
     })
     .from(chat)
     .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
@@ -1249,6 +1250,13 @@ export async function deleteChatForUser(
     await db
       .delete(chat)
       .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
+  }
+
+  if (row.codeManifest) {
+    const { closeProjectCodeWorkspace } = await import("@/lib/coder/project-code-workspace");
+    await closeProjectCodeWorkspace({ userId, chatId }, row.codeManifest.projectId, true).catch(() => {
+      console.error("[project-code] could not remove a deleted chat's sandbox");
+    });
   }
 
   if (pathnames.length > 0) {

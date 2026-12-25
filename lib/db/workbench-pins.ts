@@ -129,6 +129,12 @@ export async function deleteWorkbenchPin(
     .delete(workbenchPin)
     .where(and(eq(workbenchPin.userId, userId), eq(workbenchPin.id, pinId)))
     .returning({ id: workbenchPin.id });
+  if (deleted.length) {
+    const { stopProjectCodeRootWorkspaces } = await import("@/lib/db/project-code");
+    await stopProjectCodeRootWorkspaces(userId, undefined, { id: pinId }).catch(() => {
+      console.error("[project-code] could not stop sandboxes after removing a repository pin");
+    });
+  }
   return deleted.length > 0;
 }
 
@@ -225,5 +231,11 @@ export async function unlinkPinFromProject(
       and(eq(projectPin.projectId, projectId), eq(projectPin.pinId, pinId)),
     )
     .returning({ id: projectPin.id });
+  if (deleted[0]) {
+    const { stopProjectCodeRootWorkspaces } = await import("@/lib/db/project-code");
+    await stopProjectCodeRootWorkspaces(userId, projectId, { id: pinId, grantId: deleted[0].id }).catch(() => {
+      console.error("[project-code] could not stop sandboxes after unlinking a repository pin");
+    });
+  }
   return deleted.length > 0;
 }

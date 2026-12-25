@@ -14,13 +14,25 @@ export default defineDynamic(async (ctx) => {
   const auth = requireCoderUserId(ctx.session.auth.current);
   if ("error" in auth) return null;
 
-  const settings = await ctx.memo(
+  const { settings, projectCode } = await ctx.memo(
     ["coder-settings-instructions", ctx.session.id, auth.userId],
-    () => getCoderSettings(auth.userId),
+    async () => {
+      const { isDatabaseConfigured } = await import("@/lib/db/client");
+      const [settings, projectCode] = await Promise.all([
+        getCoderSettings(auth.userId),
+        isDatabaseConfigured() ? import("@/lib/db/project-code").then(({ getProjectCodeChatByWriter }) =>
+          getProjectCodeChatByWriter(ctx.session.id, auth.userId)) : null,
+      ]);
+      return { settings, projectCode: Boolean(projectCode) };
+    },
   );
 
   const lines: string[] = [];
-  if (settings.defaultRepo) {
+  if (projectCode) {
+    lines.push(
+      "- This chat has a Project Code workspace. Call `code_workspace_roots` to discover its selected branches and folders. Use only those roots for workspace changes, even when the project brief lists other repository pins. Use `code_workspace_shell` to work in a folder or run a command across selected roots.",
+    );
+  } else if (settings.defaultRepo) {
     lines.push(
       `- Default repository: \`${settings.defaultRepo}\`. Use this repo when the request does not specify another \`owner/repo\` and does not ask to create a new repository.`,
     );

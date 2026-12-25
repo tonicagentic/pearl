@@ -11,10 +11,11 @@ import {
 const fixture = `data:text/javascript,${encodeURIComponent(`
   export const state = {};
   export const CODE_REPO_DIR = "/vercel/sandbox/repo";
-  export const getCodeWorkspace = async (ctx, repo) => {
+  export const getCodeCheckout = async (ctx, repo) => {
     state.opened.push([ctx.session.id, repo]);
-    return state.sandbox;
+    return { sandbox: state.sandbox, dir: CODE_REPO_DIR };
   };
+  export const codeScopeForTool = async () => ({ scope: state.codeScope });
   export const listBuiltinSpecialistIntegrationAllowlist = async () => state.allowed;
   export const getVercelUserToken = async user => {
     state.tokens.push(user);
@@ -32,7 +33,7 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
 `)}`;
 const mocks = new Set([
   "@/lib/builtin-specialists/prefs", "@/lib/connections/tokens", "@/lib/db/chat-previews",
-  "@/lib/connections/expo-projects", "@/lib/coder/ship-access",
+  "@/lib/connections/expo-projects", "@/lib/coder/ship-access", "@/lib/coder/workspace",
 ]);
 const hooks = registerHooks({
   resolve(name, ctx, next) {
@@ -96,7 +97,7 @@ beforeEach((t) => {
     },
   };
   Object.assign(state, {
-    sandbox, allowed: null, commands: [], paths: [], policies: [], opened: [], pins: [], tokens: [],
+    sandbox, allowed: null, codeScope: null, commands: [], paths: [], policies: [], opened: [], pins: [], tokens: [],
     profile: {
       turnId: "turn", userId: "user", mode: "coder", inline: true, plan: false,
       external: false, integrations: null,
@@ -282,6 +283,17 @@ test("environment command shares child refusals, per-process injection and redac
     ...ctx, getSandbox: async () => ({ run: () => ({ exitCode: 0, stdout: "child", stderr: "" }) }),
   });
   assert.equal(child.stdout, "child");
+});
+
+test("Project Code refuses to put provider secrets in its shared shell", async () => {
+  state.codeScope = { manifest: {} };
+  const { run_with_env: tool } = await shipping(ctx);
+  const input = {
+    repoFullName: "org/site", names: ["MY_KEY"], target: "preview", projectId: "prj_1", command: "pnpm test",
+  };
+  await assert.rejects(tool.execute(tool.inputSchema.parse(input), ctx), /cannot put Vercel secrets/);
+  assert.deepEqual(state.tokens, []);
+  assert.deepEqual(state.commands, []);
 });
 
 test("preview and Expo pins attach to the root chat, handoff returns a receipt, child keeps its sandbox", async () => {

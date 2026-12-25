@@ -39,7 +39,9 @@ test("concurrent retries create one conversation and mirrored presence coalesces
   const empty = generateDrizzleJson({});
   const { project, projectGoal, customAgent, connectedAgent, chat, chatEvent, devicePushToken } = schema;
   const base = generateDrizzleJson({ user: schema.user, project, projectGoal, customAgent,
-    connectedAgent, chat, chatEvent, devicePushToken }, empty.id);
+    connectedAgent, chat, chatEvent, devicePushToken,
+    pearlAutomation: schema.pearlAutomation, feedActionCard: schema.feedActionCard,
+  }, empty.id);
   await pool.query((await generateMigration(empty, base)).join("\n"));
   await pool.query(readFileSync("lib/db/migrations/0085_chat_delivery.sql", "utf8"));
   await pool.query(readFileSync("lib/db/migrations/0092_chat_transcript.sql", "utf8"));

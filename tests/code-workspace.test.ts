@@ -13,6 +13,20 @@ const stub = `data:text/javascript,${encodeURIComponent(`
   export const state = {};
   export const listBuiltinSpecialistIntegrationAllowlist = async () => state.allowed;
   export const getChatLinkByEveSessionId = async () => state.chat;
+  export const getChatCodeWorkspace = async (userId, chatId) =>
+    userId === state.chat.userId && chatId === state.chat.id
+      ? state.code ?? { sessionId: "session", manifest: null } : null;
+  export const markProjectCodeProvisioned = async () => {
+    state.code.manifest = { ...state.code.manifest, provisioned: true };
+    return true;
+  };
+  export const Drive = {
+    getOrCreate: async options => { state.folderDrives.push(options.name); return options; },
+  };
+  export const authorizeCodeManifest = async () => {
+    if (state.revoked) throw state.revoked;
+    return { defaultEnvironment: "local", cloudVcpus: 2, cloudTimeoutMinutes: 30 };
+  };
   export const getChatProjectId = async () => state.project;
   export const PROJECT_DRIVE_MOUNT = "/workspace/drive";
   export const ensureProjectDrive = async scope => { state.drive = scope; return "drive1"; };
@@ -34,7 +48,19 @@ const stub = `data:text/javascript,${encodeURIComponent(`
     },
     get: async options => {
       state.get.push(options);
-      return { delete: async opts => state.deleted.push(opts) };
+      if (options.resume) {
+        if (state.expired) throw Object.assign(new Error("snapshot not found"), { response: { status: 410 } });
+        if (state.resume) {
+          state.resume = false;
+          await options.onResume(state.vm);
+        }
+        return state.vm;
+      }
+      return {
+        status: "running",
+        stop: async () => { state.stopped = true; },
+        delete: async opts => state.deleted.push(opts),
+      };
     },
   };
 `)}`;
@@ -42,7 +68,7 @@ const mocked = new Set([
   "@/lib/builtin-specialists/prefs", "@/lib/db/queries", "@/lib/db/projects", "@/lib/db/client",
   "@/lib/project-drive", "@/lib/billing/sandbox-meter", "@/lib/sandbox/store",
   "@/lib/billing/cloud-sandbox",
-  "@/lib/connections/tokens", "@/lib/coder/settings-store", "@vercel/sandbox",
+  "@/lib/connections/tokens", "@/lib/coder/settings-store", "@/lib/db/project-code", "@vercel/sandbox",
 ]);
 const hooks = registerHooks({
   resolve(name, ctx, next) {
@@ -60,6 +86,7 @@ const { state } = await import(stub);
 const { workProfile } = await import("../agent/lib/work-mode.ts");
 const { getCodeWorkspace, workspaceName, CODE_REPO_DIR, closeCodeWorkspaces } =
   await import("../lib/coder/workspace.ts");
+const { codeRootDirectory, codeFolderDrive, ProjectCodeError } = await import("../lib/coder/project-code-model.ts");
 const group = (await import("../agent/tools/repo.ts")).default[Symbol.for("eve.dynamic")];
 const principal = { principalId: "owner", principalType: "user", issuer: "better-auth" };
 const ctx = {
@@ -80,6 +107,7 @@ beforeEach(t => {
     approval: "ask", options: [], open: [], closed: [], tokens: [], rows: [],
     get: [], deleted: [], requests: [], policies: [], git: [], commands: [],
     prepared: true, resume: false, failure: false, head: sha, remote: sha, stopped: false,
+    code: null, drive: undefined, folderDrives: [], checkedOut: new Set(), revoked: null, expired: false,
   });
   t.mock.method(workProfile, "get", () => state.profile);
   const session = {
@@ -87,6 +115,7 @@ beforeEach(t => {
     async runCommand(params) {
       state.git.push(params);
       if (state.failure) throw new Error("fixture-secret");
+      if (state.code) state.checkedOut.add(params.args.at(-2));
       state.prepared = true;
       return command(0);
     },
@@ -97,6 +126,8 @@ beforeEach(t => {
     async runCommand(params) {
       state.commands.push(params);
       if (params.args[2] === "prepare") return command(state.prepared ? 0 : 10);
+      if (params.args[2] === "check-root") return command(state.checkedOut.has(params.args[3]) ? 0 : 10);
+      if (params.cmd === "bash" && params.args[1]?.includes("pearl-code-pnpm")) return command(0);
       if (params.cmd === "git") return command(0, state.head);
       if (params.cmd === "python3") {
         // Run just the fixed file helper in an isolated local fixture; no
@@ -352,4 +383,82 @@ test("session cleanup finds only its durable meters, without opening or resuming
   assert.deepEqual(state.deleted, [{ deleteOrphanSnapshots: true }]);
   assert.deepEqual(state.closed, [name]);
   assert.deepEqual(state.options, []);
+});
+
+test("Project Code provisions two repos simultaneously, scopes the Drive, and resumes without recloning", async () => {
+  const first = { id: "70cbe028-41ef-41dc-b0c6-11e730ed0899", kind: "repo", repo, ref: "main", alias: "Widget", grantId: "one" };
+  const second = { id: "4fbb6c74-a35f-42c6-93cc-836fa88a0e73", kind: "repo", repo: "acme/service", ref: "release/v2", alias: "Service", grantId: "two" };
+  const folder = { id: "384d17b2-77cd-4af5-b8e8-615e243a0791", kind: "folder", alias: "Notes" };
+  state.code = {
+    projectId: "project", workMode: "coder", kind: "chat", sessionId: ctx.session.id,
+    manifest: { projectId: "project", roots: [first, second, folder] },
+  };
+  const tools = await group(ctx);
+  const checkout = await tools.repo_checkout.execute({ repo }, ctx);
+  assert.equal(checkout.directory, codeRootDirectory(first));
+  assert.equal(state.commands.at(-1).cwd, codeRootDirectory(first));
+  assert.deepEqual(state.git.map(call => call.args.slice(-3)), [
+    [`https://github.com/${first.repo}.git`, codeRootDirectory(first), "main"],
+    [`https://github.com/${second.repo}.git`, codeRootDirectory(second), "release/v2"],
+  ]);
+  assert.deepEqual(state.options[0].mounts, {
+    [codeRootDirectory(folder)]: { drive: codeFolderDrive(folder), mode: "read-write" },
+  });
+  assert.deepEqual(state.options[0].resources, { vcpus: 2 });
+  assert.equal(state.options[0].timeout, 1_800_000);
+  assert.equal(state.drive, undefined);
+  state.resume = true;
+  await tools.repo_shell.execute({ repo: second.repo, command: "git status" }, ctx);
+  assert.equal(state.commands.at(-1).cwd, codeRootDirectory(second));
+  assert.equal(state.git.length, 2);
+  assert.equal(new Set(state.options.map(option => option.name)).size, 1);
+  await tools.code_workspace_shell.execute({ rootId: folder.id, command: "ls" }, ctx);
+  assert.equal(state.commands.at(-1).cwd, codeRootDirectory(folder));
+  assert.equal(state.git.length, 2);
+  assert.equal(state.options.length, 1, "After provisioning, the named VM is only retrieved, never recreated");
+  assert.equal(state.deleted.length, 0);
+  assert.deepEqual((await tools.code_workspace_roots.execute({}, ctx)).roots.map(root => root.id), [first.id, second.id, folder.id]);
+  await assert.rejects(tools.repo_shell.execute({ repo: "acme/unselected", command: "ls" }, ctx), /not selected/);
+  state.expired = true;
+  await assert.rejects(tools.repo_shell.execute({ repo, command: "ls" }, ctx), /snapshot is unavailable/);
+  assert.equal(state.options.length, 1);
+  assert.equal(state.deleted.length, 0);
+  state.expired = false;
+  state.revoked = new ProjectCodeError("A Project Code root was revoked.", 403);
+  const commandCount = state.commands.length;
+  await assert.rejects(tools.repo_shell.execute({ repo, command: "ls" }, ctx), /revoked/);
+  assert.equal(state.commands.length, commandCount);
+  assert.equal(state.stopped, true);
+  assert.equal(state.get.at(-1).resume, false);
+  assert.equal(state.closed.at(-1), state.options[0].name);
+});
+
+test("Project Code retries a failed checkout without replacing a completed sibling", async () => {
+  const first = { id: "70cbe028-41ef-41dc-b0c6-11e730ed0899", kind: "repo", repo, ref: "main", alias: "Widget", grantId: "one" };
+  const second = { id: "4fbb6c74-a35f-42c6-93cc-836fa88a0e73", kind: "repo", repo: "acme/service", ref: "main", alias: "Service", grantId: "two" };
+  state.code = {
+    projectId: "project", workMode: "coder", kind: "chat", sessionId: ctx.session.id,
+    manifest: { projectId: "project", roots: [first, second] },
+  };
+  const session = state.vm.currentSession();
+  const run = session.runCommand;
+  const attempts: string[] = [];
+  session.runCommand = params => {
+    const dir = params.args.at(-2);
+    attempts.push(dir);
+    if (dir === codeRootDirectory(second) && attempts.length === 2) throw new Error("checkout interrupted");
+    return run(params);
+  };
+  const tools = await group(ctx);
+  await assert.rejects(tools.repo_checkout.execute({ repo }, ctx));
+  assert.equal(state.code.manifest.provisioned, undefined);
+  assert.equal(state.stopped, true);
+  assert.deepEqual([...state.checkedOut], [codeRootDirectory(first)]);
+
+  state.resume = true;
+  await tools.repo_checkout.execute({ repo: second.repo }, ctx);
+  assert.deepEqual(attempts, [codeRootDirectory(first), codeRootDirectory(second), codeRootDirectory(second)]);
+  assert.equal(state.code.manifest.provisioned, true);
+  assert.equal(new Set(state.options.map(option => option.name)).size, 1);
+  assert.deepEqual(state.deleted, []);
 });

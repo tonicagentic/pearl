@@ -23,6 +23,7 @@ import type {
   PearlAutomationTriggerKind,
 } from "@/lib/automations/types";
 import type { SpokenTurn } from "@/lib/chat/spoken-turns";
+import type { CodeManifest, ProjectCodeConfig } from "@/lib/coder/project-code-model";
 import type { WorkMode } from "@/lib/work-mode";
 
 export type {
@@ -144,6 +145,7 @@ export const chat = pgTable(
     kind: text("kind", { enum: ["chat", "job"] }).notNull().default("chat"),
     eveOnly: boolean("eve_only").notNull().default(false),
     eveSession: jsonb("eve_session").$type<ClientSessionState | null>(),
+    codeManifest: jsonb("code_manifest").$type<CodeManifest>(),
     historySessionId: text("history_session_id"),
     historyClaim: jsonb("history_claim").$type<{
       sessionId: string | null;
@@ -842,6 +844,7 @@ export const project = pgTable(
     color: text("color").$type<ProjectLabelColor>(),
     /** Vercel Drive name shared by every agent sandbox in this project. Lazy. */
     driveName: text("drive_name"),
+    codeConfig: jsonb("code_config").$type<ProjectCodeConfig>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

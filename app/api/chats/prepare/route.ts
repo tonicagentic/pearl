@@ -5,6 +5,8 @@ import { getServerViewer } from "@/lib/session";
 import { captureProductEvent } from "@/lib/observability/product-events";
 import { attachPostHogSpanIdentity, flushPearlTracing, withPearlSpan } from "@/lib/observability/otel";
 import { getSetupStatus } from "@/lib/setup";
+import { assertCloudSandboxAccess, CloudSandboxPlanError } from "@/lib/billing/cloud-sandbox";
+import { ProjectCodeError } from "@/lib/coder/project-code-model";
 import { after } from "next/server";
 
 /** Database-backed sends only. Preparing a writer must never start a model
@@ -19,6 +21,9 @@ export async function POST(request: Request) {
   const parsed = prepareChatInput.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Invalid message or chat." }, { status: 400 });
   const input = parsed.data;
+  if (input.codeWorkspace && viewer.isAnonymous) {
+    return Response.json({ error: "Sign in to use Project Code." }, { status: 401 });
+  }
   const limits = getChatRateLimitConfig();
   try {
     const base = { key: viewer.id, requestId: input.requestId };
@@ -41,7 +46,14 @@ export async function POST(request: Request) {
     return Response.json({ allowed: false, message: error.message, retryAfter: error.retryAfter });
   }
   attachPostHogSpanIdentity(request.headers);
-  const chat = await withPearlSpan("chat.send", {}, () => prepareChat(viewer.id, input));
+  let chat;
+  try {
+    if (input.codeWorkspace) await assertCloudSandboxAccess(viewer.id);
+    chat = await withPearlSpan("chat.send", {}, () => prepareChat(viewer.id, input, request.signal));
+  } catch (error) {
+    if (!(error instanceof ProjectCodeError || error instanceof CloudSandboxPlanError)) throw error;
+    return Response.json({ error: error.message }, { status: error.status });
+  }
   if (!chat) return Response.json({ error: "Chat changed or unavailable. Reopen it before sending." }, { status: 409 });
   captureProductEvent({
     event: "chat_message_sent",
