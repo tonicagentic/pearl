@@ -406,11 +406,21 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           }
           if (probe.status === "ok") {
             const id = idFromAuthUser(probe.user);
-            if (id && !session.userId) {
-              await saveSession(session.cookie, session.email, id, AGENT_URL);
+            const email = emailFromAuthUser(probe.user);
+            if (
+              id &&
+              (!session.userId || (email !== null && email !== session.email))
+            ) {
+              await saveSession(
+                session.cookie,
+                email ?? session.email,
+                id,
+                AGENT_URL,
+              );
               if (cancelled || getAuthCookie() !== session.cookie) return;
               setViewerId(id);
             }
+            if (email) setViewerEmail(email);
             const name = nameFromAuthUser(probe.user);
             if (name) setViewerName(name);
             setViewerImage(imageFromAuthUser(probe.user));
