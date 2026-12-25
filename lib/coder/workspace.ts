@@ -8,6 +8,7 @@ import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { requireCoderUserId } from "@/lib/coder/principal";
 import { coderTimeoutMs } from "@/lib/sandbox/settings";
 import { baselinePolicy, checkoutRepo, repoSlug } from "./workspace-git.ts";
+import { projectCodeWorkspace, readProjectCodeScope } from "./project-code-workspace.ts";
 
 export const CODE_REPO_DIR = "/vercel/sandbox/repo";
 const DEFAULT_MAX_CODER_TIMEOUT_MINUTES = 45;
@@ -96,8 +97,27 @@ function normalizeWorkspaceAttachError(error: unknown): Error {
 }
 
 export async function getCodeWorkspace(ctx: ToolContext, repo: string): Promise<Sandbox> {
+  return (await getCodeCheckout(ctx, repo)).sandbox;
+}
+
+export async function getCodeCheckout(ctx: ToolContext, repo: string) {
   const slug = repoSlug.parse(repo);
   const { userId, sessionId, chatId } = await verifyCodeWorkspaceOwner(ctx);
+  const projectCode = await projectCodeWorkspace({ userId, chatId }, { repo: slug }, ctx.abortSignal, sessionId);
+  if (projectCode) return projectCode;
+  return { sandbox: await openLegacyWorkspace(ctx, userId, sessionId, chatId, slug), dir: CODE_REPO_DIR };
+}
+
+export async function codeScopeForTool(ctx: ToolContext, repo?: string) {
+  const owner = await verifyCodeWorkspaceOwner(ctx);
+  const scope = await readProjectCodeScope(owner, owner.sessionId, ctx.abortSignal);
+  if (scope && repo && !scope.manifest.roots.some(root => root.kind === "repo" && root.repo === repo)) {
+    throw new Error("That repository was not selected for this Code session.");
+  }
+  return { ...owner, scope };
+}
+
+async function openLegacyWorkspace(ctx: ToolContext, userId: string, sessionId: string, chatId: string, slug: string) {
   const { getChatProjectId } = await import("@/lib/db/projects");
   const projectId = await getChatProjectId(userId, chatId);
   const name = workspaceName(userId, sessionId, projectId, slug);

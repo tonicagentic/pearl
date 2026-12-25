@@ -117,17 +117,23 @@ test "$(git -C "$2" rev-parse HEAD)" = "$4"
 
 export async function checkoutRepo(
   ctx: GitContext, sandbox: Sandbox, repo: string, dir: string, userId: string,
+  ref?: string,
 ) {
   // Stage beside the destination. Cancellation must not leave a partial tree
   // at the checkout path or overwrite work from another concurrent opener.
   await runGit(ctx, sandbox, repo, await tokenFor(userId), "clone", `
 tmp=$(mktemp -d "$2.checkout.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-git -c core.hooksPath=/dev/null clone --quiet -- "$1" "$tmp"
+if [ -n "\${3:-}" ]; then
+  git -c core.hooksPath=/dev/null clone --quiet --template= --branch "$3" -- "$1" "$tmp"
+  test "$(git -C "$tmp" symbolic-ref HEAD)" = "refs/heads/$3"
+else
+  git -c core.hooksPath=/dev/null clone --quiet -- "$1" "$tmp"
+fi
 git -C "$tmp" config user.name Pearl
 git -C "$tmp" config user.email pearl@pearl.invalid
 mv -Tn -- "$tmp" "$2"
-`, [dir]);
+`, ref === undefined ? [dir] : [dir, branchName.parse(ref)]);
 }
 
 async function github<T>(ctx: GitContext, repo: string, token: string, path: string, body?: object) {

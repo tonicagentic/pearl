@@ -4,8 +4,9 @@ import { z } from "zod";
 
 import { inlineCodeSession } from "@/agent/lib/code-connection";
 import { requireCoderUserId } from "@/lib/coder/principal";
-import { CODE_REPO_DIR, getCodeWorkspace, verifyCodeWorkspaceOwner } from "@/lib/coder/workspace";
-import { repoCommand, repoFile, repoPath } from "@/lib/coder/workspace-files";
+import { codeScopeForTool, getCodeCheckout, verifyCodeWorkspaceOwner } from "@/lib/coder/workspace";
+import { projectRootCommand, repoCommand, repoFile, repoPath, shellInCheckout } from "@/lib/coder/workspace-files";
+import { codeRootDirectory, publicCodeRoot } from "@/lib/coder/project-code-model";
 import { inspectRepoFiles } from "@/lib/coder/repo-inspection";
 import { summarizeChecks } from "@/lib/coder/github-checks";
 import {
@@ -51,7 +52,7 @@ const tools = {
     description: "Read package manifests, instructions and CI for this checkout and return the commands Pearl should run. Does not install or test.",
     inputSchema: z.object({ repo: repoSlug }),
     async execute({ repo }, ctx) {
-      await verifyCodeWorkspaceOwner(ctx);
+      await codeScopeForTool(ctx, repo);
       const read = async (path: string) => {
         try {
           const file = await repoFile(ctx, { repo, path });
@@ -75,7 +76,7 @@ const tools = {
     description: "Read GitHub check runs and commit status for one commit. Returns redacted failure summaries and whether it is green, pending, failed or unknown.",
     inputSchema: z.object({ repo: repoSlug, sha: commitSha }),
     async execute({ repo, sha }, ctx) {
-      const { userId } = await verifyCodeWorkspaceOwner(ctx);
+      const { userId } = await codeScopeForTool(ctx, repo);
       const { getGithubUserToken } = await import("@/lib/connections/tokens");
       const token = await getGithubUserToken(userId);
       const headers = {
@@ -103,8 +104,9 @@ const tools = {
     description: "Open or resume this chat's GitHub checkout. Preserves local changes. Use repo_shell for git switch -c, inspection and local commits.",
     inputSchema: z.object({ repo: repoSlug }),
     async execute({ repo }, ctx) {
-      const status = await repoCommand(ctx, repo, "git status --short --branch && (git rev-parse -q --verify HEAD || true)");
-      return { repo, directory: CODE_REPO_DIR, ...status };
+      const checkout = await getCodeCheckout(ctx, repo);
+      const status = await shellInCheckout(ctx, checkout, "git status --short --branch && (git rev-parse -q --verify HEAD || true)");
+      return { repo, directory: checkout.dir, ...status };
     },
   }),
   repo_read: defineTool({
@@ -142,8 +144,8 @@ const tools = {
       base: branchName,
     }),
     async execute({ repo, branch, base }, ctx) {
-      const sandbox = await getCodeWorkspace(ctx, repo);
-      return syncRepo(ctx, sandbox, CODE_REPO_DIR, { repo, branch, base });
+      const { sandbox, dir } = await getCodeCheckout(ctx, repo);
+      return syncRepo(ctx, sandbox, dir, { repo, branch, base });
     },
   }),
   repo_push: defineTool({
@@ -161,8 +163,8 @@ const tools = {
       prompt: ({ input }) => `Push ${input.sha} to ${input.repo}:${input.branch}?`,
     },
     async execute({ repo, branch, sha }, ctx) {
-      const sandbox = await getCodeWorkspace(ctx, repo);
-      return pushRepo(ctx, sandbox, CODE_REPO_DIR, { repo, branch, sha });
+      const { sandbox, dir } = await getCodeCheckout(ctx, repo);
+      return pushRepo(ctx, sandbox, dir, { repo, branch, sha });
     },
   }),
   repo_draft_pr: defineTool({
@@ -180,9 +182,27 @@ const tools = {
     },
     async execute(input, ctx) {
       // The branch is already on GitHub; don't resume a VM for an API call.
-      await verifyCodeWorkspaceOwner(ctx);
+      await codeScopeForTool(ctx, input.repo);
       return openDraftPr(ctx, input);
     },
+  }),
+  code_workspace_roots: defineTool({
+    availableInSubagents: false,
+    description: "List the repositories and folders selected for this Project Code session and their absolute paths. Use it before working across roots; commands in any selected root run in the same VM.",
+    inputSchema: z.strictObject({}),
+    async execute(_input, ctx) {
+      const { scope } = await codeScopeForTool(ctx);
+      return { roots: scope?.manifest.roots.map(root => ({ ...publicCodeRoot(root), directory: codeRootDirectory(root) })) ?? [] };
+    },
+  }),
+  code_workspace_shell: defineTool({
+    availableInSubagents: false,
+    description: "Run an uncredentialed local shell command in a selected Project Code folder or repository. Get the rootId from code_workspace_roots. Use explicit approval tools for remote writes.",
+    inputSchema: z.strictObject({
+      rootId: z.uuid(), command: z.string().min(1).max(16_000),
+      timeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    }),
+    execute: ({ rootId, command, timeoutMs }, ctx) => projectRootCommand(ctx, rootId, command, timeoutMs),
   }),
 };
 

@@ -356,7 +356,14 @@ export async function deleteProject(
   projectId: string,
   version?: number,
 ): Promise<boolean> {
-  return deleteVersioned(project, and(eq(project.userId, userId), eq(project.id, projectId)), version);
+  const deleted = await deleteVersioned(project, and(eq(project.userId, userId), eq(project.id, projectId)), version);
+  if (deleted) {
+    const { stopProjectCodeRootWorkspaces } = await import("@/lib/db/project-code");
+    await stopProjectCodeRootWorkspaces(userId, projectId).catch(() => {
+      console.error("[project-code] could not stop sandboxes after removing a project");
+    });
+  }
+  return deleted;
 }
 
 export async function listProjectChats(

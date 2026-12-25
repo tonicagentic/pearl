@@ -4,7 +4,7 @@ import type { SandboxSession } from "eve/sandbox";
 import type { ToolContext } from "eve/tools";
 
 import { withFileLock } from "@/lib/agent/file-mutex";
-import { CODE_REPO_DIR, getCodeWorkspace } from "./workspace.ts";
+import { getCodeCheckout } from "./workspace.ts";
 import { baselinePolicy } from "./workspace-git.ts";
 
 /** Keep shipping commands and file reads in the same checkout as edits and tests. */
@@ -13,13 +13,13 @@ export async function shippingWorkspace(
   repo: string,
   workingDirectory?: string | null,
 ) {
-  const cwd = posix.resolve(CODE_REPO_DIR, workingDirectory?.trim() || ".");
-  if (cwd !== CODE_REPO_DIR && !cwd.startsWith(`${CODE_REPO_DIR}/`)) {
+  const { sandbox, dir } = await getCodeCheckout(ctx, repo);
+  const cwd = posix.resolve(dir, workingDirectory?.trim() || ".");
+  if (cwd !== dir && !cwd.startsWith(`${dir}/`)) {
     throw new Error("The app directory must be inside the checkout.");
   }
-  const sandbox = await getCodeWorkspace(ctx, repo);
   const signal = ctx.abortSignal;
-  if (cwd !== CODE_REPO_DIR) {
+  if (cwd !== dir) {
     const real = await sandbox.runCommand({ cmd: "realpath", args: ["-e", "--", cwd], signal });
     if (real.exitCode !== 0 || (await real.stdout()).trimEnd() !== cwd) {
       throw new Error("Use an existing, non-symlinked app directory in the checkout.");
@@ -64,9 +64,9 @@ export async function shippingWorkspace(
         throw error;
       }
     },
-    resolvePath: (path: string) => posix.resolve(CODE_REPO_DIR, path),
+    resolvePath: (path: string) => posix.resolve(dir, path),
     async readTextFile({ path }: { path: string }) {
-      const file = await sandbox.readFileToBuffer({ path, cwd: CODE_REPO_DIR }, { signal });
+      const file = await sandbox.readFileToBuffer({ path, cwd: dir }, { signal });
       return file?.toString("utf8") ?? null;
     },
   };

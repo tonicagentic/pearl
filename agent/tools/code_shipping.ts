@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { formatApprovalPrompt } from "@/lib/chat/approval-brief";
 import { repoSlug } from "@/lib/coder/workspace-git";
+import { codeScopeForTool } from "@/lib/coder/workspace";
 import { shippingWorkspace, submitWorkspaceDeploy } from "@/lib/coder/workspace-shipping";
 import { vercelTokenUnavailableMessage } from "@/lib/connections/grant-errors";
 import { getVercelUserToken } from "@/lib/connections/tokens";
@@ -130,6 +131,8 @@ const runWithEnv = defineTool({
   async execute(input, ctx) {
     await authorize(ctx, "github");
     await authorize(ctx, "vercel");
+    const { scope } = await codeScopeForTool(ctx, input.repoFullName);
+    if (scope) throw new Error("Project Code sessions cannot put Vercel secrets into their shared shell.");
     return runEnv(input, ctx);
   },
 });

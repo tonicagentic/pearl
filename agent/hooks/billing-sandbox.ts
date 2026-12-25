@@ -15,6 +15,17 @@ export default defineHook({
         import("@/lib/coder/workspace").then(({ closeCodeWorkspaces }) =>
           closeCodeWorkspaces(ctx.session.id),
         ),
+        (async () => {
+          const { isDatabaseConfigured } = await import("@/lib/db/client");
+          if (!isDatabaseConfigured()) return;
+          const { getProjectCodeChatByWriter } = await import("@/lib/db/project-code");
+          const linked = await getProjectCodeChatByWriter(ctx.session.id);
+          if (!linked) return;
+          const { closeProjectCodeWorkspace } = await import("@/lib/coder/project-code-workspace");
+          // A replacement eve writer or the Code files panel can reopen the
+          // same chat; retain dirty edits when stopping the VM and its meter.
+          await closeProjectCodeWorkspace(linked, linked.projectId);
+        })(),
       ]);
       for (const result of results) {
         if (result.status === "rejected") {
