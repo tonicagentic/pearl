@@ -1,6 +1,6 @@
 "use client";
 
-import { GlobeIcon, SmartphoneIcon } from "lucide-react";
+import { GlobeIcon, MonitorIcon, SmartphoneIcon } from "lucide-react";
 import { GITHUB_URL } from "@/components/marketing/constants";
 import { MarketingSection } from "@/components/marketing/section";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
@@ -29,9 +29,11 @@ const ROWS = [
 export function DownloadPage({
   authMode,
   githubStars,
+  macosDownloadURL,
 }: {
   readonly authMode: AuthMode;
   readonly githubStars: number | null;
+  readonly macosDownloadURL?: string;
 }) {
   return (
     <MarketingShell
@@ -40,7 +42,7 @@ export function DownloadPage({
       githubStars={githubStars}
     >
       {({ onGetStarted }) => (
-        <DownloadPageContent onGetStarted={onGetStarted} />
+        <DownloadPageContent onGetStarted={onGetStarted} macosDownloadURL={macosDownloadURL} />
       )}
     </MarketingShell>
   );
@@ -48,8 +50,10 @@ export function DownloadPage({
 
 function DownloadPageContent({
   onGetStarted,
+  macosDownloadURL,
 }: {
   readonly onGetStarted: () => void;
+  readonly macosDownloadURL?: string;
 }) {
   return (
     <MarketingSection className="pt-28 sm:pt-32">
@@ -57,7 +61,7 @@ function DownloadPageContent({
         <h1 className={marketingType.sectionTitle}>Download</h1>
         <p className={`mt-4 ${marketingType.body}`}>
           Pearl is the AI assistant for self-employed professionals—on the web
-          and on iPhone.
+          {macosDownloadURL ? ", iPhone, and Mac." : " and on iPhone."}
         </p>
 
         <ul className="mt-12">
@@ -88,6 +92,25 @@ function DownloadPageContent({
               </li>
             );
           })}
+          {macosDownloadURL ? (
+            <li>
+              <Separator className="my-0" />
+              <div className="flex items-center gap-4 py-6">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+                  <MonitorIcon aria-hidden className="size-4 text-foreground" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-base font-medium tracking-tight text-foreground">macOS (alpha)</p>
+                  <p className={`mt-1 ${marketingType.caption}`}>
+                    Native Pearl for macOS 26 or later, with automatic updates. Sign in with your Pearl account.
+                  </p>
+                </div>
+                <Button asChild className="shrink-0 rounded-full" variant="outline">
+                  <a href={macosDownloadURL} aria-label="Download Pearl for macOS">Download</a>
+                </Button>
+              </div>
+            </li>
+          ) : null}
         </ul>
 
         <p className={`mt-8 ${marketingType.caption}`}>

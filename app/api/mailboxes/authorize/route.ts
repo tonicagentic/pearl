@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     deviceCode?: unknown;
     returnToApp?: unknown;
     returnPath?: unknown;
+    desktopScheme?: unknown;
   } | null;
 
   const config = googleWorkspaceConfiguration();
@@ -128,6 +129,7 @@ export async function POST(request: Request) {
       ? `${origin}/connections/mobile-return?${new URLSearchParams({
         id: "gmail",
         ...(returnPath ? { returnPath } : {}),
+        ...(body?.desktopScheme === "pearl-dev" ? { scheme: "pearl-dev" } : {}),
       }).toString()}`
       : `${origin}/settings/connections/return?${new URLSearchParams({
         connected: "gmail",
