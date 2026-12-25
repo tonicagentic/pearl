@@ -21,7 +21,7 @@ export default defineHook({
           const { getProjectCodeChatByWriter } = await import("@/lib/db/project-code");
           const linked = await getProjectCodeChatByWriter(ctx.session.id);
           if (!linked) return;
-          const { closeProjectCodeWorkspace } = await import("@/lib/coder/project-code-workspace");
+          const { closeProjectCodeWorkspace } = await import("@/lib/coder/project-code-lifecycle");
           // A replacement eve writer or the Code files panel can reopen the
           // same chat; retain dirty edits when stopping the VM and its meter.
           await closeProjectCodeWorkspace(linked, linked.projectId);

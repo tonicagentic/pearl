@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import type { Sandbox, SandboxMounts } from "@vercel/sandbox";
 
 import { withFileLock } from "@/lib/agent/file-mutex";
 import { assertCloudSandboxAccess } from "@/lib/billing/cloud-sandbox";
 import { GitFailure } from "./git-errors.ts";
+import { closeProjectVM, projectWorkspaceName } from "./project-code-lifecycle.ts";
 import {
   codeFolderDrive, codeRootDirectory, ProjectCodeError, type CodeManifest, type CodeSettings,
 } from "./project-code-model.ts";
@@ -11,33 +11,6 @@ import { baselinePolicy, checkoutRepo } from "./workspace-git.ts";
 
 type Scope = { userId: string; chatId: string };
 export type CodeScope = Scope & { manifest: CodeManifest; settings: CodeSettings };
-
-export function projectWorkspaceName(userId: string, chatId: string, projectId: string) {
-  const suffix = createHash("sha256").update(JSON.stringify([userId, chatId, projectId])).digest("hex").slice(0, 40);
-  return `pearl-project-code-${suffix}`;
-}
-
-function isMissing(error: unknown) {
-  return (error as { response?: { status?: number } })?.response?.status === 404;
-}
-
-async function closeProjectVM(name: string, remove: boolean) {
-  const { Sandbox } = await import("@vercel/sandbox");
-  const { noteSandboxStopped } = await import("@/lib/billing/sandbox-meter");
-  try {
-    const vm = await Sandbox.get({ name, resume: false });
-    if (remove) await vm.delete({ deleteOrphanSnapshots: true });
-    else if (!["stopped", "failed", "aborted"].includes(vm.status)) await vm.stop();
-  } catch (error) {
-    if (!isMissing(error)) throw error;
-  }
-  await noteSandboxStopped({ sandboxId: name });
-}
-
-export async function closeProjectCodeWorkspace(scope: Scope, projectId: string, remove = false) {
-  const name = projectWorkspaceName(scope.userId, scope.chatId, projectId);
-  return withFileLock(name, () => closeProjectVM(name, remove));
-}
 
 /** Revalidate every selected root; raw commands can see all session roots. */
 async function checkedScope(

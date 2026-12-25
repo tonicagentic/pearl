@@ -1253,7 +1253,7 @@ export async function deleteChatForUser(
   }
 
   if (row.codeManifest) {
-    const { closeProjectCodeWorkspace } = await import("@/lib/coder/project-code-workspace");
+    const { closeProjectCodeWorkspace } = await import("@/lib/coder/project-code-lifecycle");
     await closeProjectCodeWorkspace({ userId, chatId }, row.codeManifest.projectId, true).catch(() => {
       console.error("[project-code] could not remove a deleted chat's sandbox");
     });

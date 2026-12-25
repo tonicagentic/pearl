@@ -124,7 +124,7 @@ export async function stopProjectCodeRootWorkspaces(
         ${root.grantId ? sql`and root->>'grantId' = ${root.grantId}` : sql``})` : undefined,
   ));
   if (!rows.length) return;
-  const { closeProjectCodeWorkspace, projectWorkspaceName } = await import("@/lib/coder/project-code-workspace");
+  const { closeProjectCodeWorkspace, projectWorkspaceName } = await import("@/lib/coder/project-code-lifecycle");
   const open = await db.select({ id: sandboxOpen.sandboxId }).from(sandboxOpen).where(and(
     eq(sandboxOpen.userId, userId), like(sandboxOpen.sandboxId, "pearl-project-code-%"),
   ));
