@@ -1,4 +1,5 @@
-import { OpenAPIRegistry, OpenApiGeneratorV31, extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
+import "./api-docs/schema.mjs";
+import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { MAX_CHAT_MESSAGE_CHARS } from "../lib/chat/limits.ts";
 import { codeFilesQuery, codeFilesWrite } from "../lib/coder/project-code-files.ts";
@@ -6,8 +7,18 @@ import { projectCodePatch } from "../lib/coder/project-code-model.ts";
 import { chatWriteGuard, chatSessionInput } from "../lib/db/chat-write.ts";
 import { prepareChatInput } from "../lib/db/prepare-chat.ts";
 import { WORK_MODES } from "../lib/work-mode.ts";
-
-extendZodWithOpenApi(z);
+import { registerContracts as registerAgents } from "./api-docs/agents.mjs";
+import { registerContracts as registerBody } from "./api-docs/body.mjs";
+import { registerContracts as registerChat } from "./api-docs/chat.mjs";
+import { registerContracts as registerContent } from "./api-docs/content.mjs";
+import { registerContracts as registerFinance } from "./api-docs/finance.mjs";
+import { registerContracts as registerIdentity } from "./api-docs/identity.mjs";
+import { registerContracts as registerIntegrations } from "./api-docs/integrations.mjs";
+import { registerContracts as registerPersonal } from "./api-docs/personal.mjs";
+import { registerContracts as registerPlatform } from "./api-docs/platform.mjs";
+import { registerContracts as registerProjects } from "./api-docs/projects.mjs";
+import { registerContracts as registerTax } from "./api-docs/tax.mjs";
+import { registerContracts as registerV1 } from "./api-docs/v1.mjs";
 
 const registry = new OpenAPIRegistry();
 const workMode = z.enum(WORK_MODES.map(({ key }) => key));
@@ -260,9 +271,23 @@ registry.registerPath({
   },
 });
 
-export function generatePearlPaths() {
+for (const register of [
+  registerAgents, registerBody, registerChat, registerContent, registerFinance,
+  registerIdentity, registerIntegrations, registerPersonal, registerPlatform,
+  registerProjects, registerTax, registerV1,
+]) register(registry);
+
+export function generatePearlContracts() {
+  const keys = new Set();
+  for (const definition of registry.definitions) {
+    if (definition.type !== "route") continue;
+    const { method, path } = definition.route;
+    const key = `${method.toUpperCase()} ${path}`;
+    if (keys.has(key)) throw new Error(`Duplicate API contract: ${key}`);
+    keys.add(key);
+  }
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({
     openapi: "3.1.1",
     info: { title: "Pearl", version: "1" },
-  }).paths;
+  });
 }

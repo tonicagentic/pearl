@@ -41,14 +41,20 @@ test("the legacy baseline can shrink but cannot take on new exceptions", () => {
   assert.throws(() => checkBaselineGrowth(["GET /api/new"], previous), /New inventory-only exceptions/);
 });
 
-test("the artifact has exactly the Next, Better Auth and eve operations", async () => {
+test("the artifact has contracts for exactly the Next, Better Auth and eve operations", async () => {
   const { entries } = await collectInventory(fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, ""), auth.api);
   const spec = JSON.parse(await readFile(new URL("../lib/api-docs/openapi.generated.json", import.meta.url)));
   const documented = Object.entries(spec.paths).flatMap(([path, item]) =>
     Object.keys(item).map(method => `${method.toUpperCase()} ${path}`));
   assert.deepEqual(new Set(documented), new Set(entries.map(({ method, path }) => `${method} ${path}`)));
   assert.equal(spec.paths["/api/auth/callback/{id}"].post["x-pearl-coverage"], "vendor-generated");
-  assert.equal(spec.paths["/api/automations/{id}"].patch["x-pearl-coverage"], "inventory-only");
+  assert.equal(spec.paths["/api/automations/{id}"].patch["x-pearl-coverage"], "verified");
+  assert.equal(spec["x-pearl-coverage"]["inventory-only"], 0);
+  assert.equal(spec["x-pearl-coverage"].verified + spec["x-pearl-coverage"]["vendor-generated"], entries.length);
+  for (const { method, path } of entries) {
+    const operation = spec.paths[path][method.toLowerCase()];
+    assert.ok(["verified", "vendor-generated"].includes(operation["x-pearl-coverage"]), `${method} ${path}`);
+  }
   assert.ok(spec.paths["/eve/v1/session/{sessionId}/stream"].get);
   assert.ok(spec.paths["/.well-known/assetlinks.json"].get);
   assert.ok(spec.paths["/api/chats/prepare"].post.requestBody.content["application/json"].schema.properties.requestId);
@@ -57,7 +63,7 @@ test("the artifact has exactly the Next, Better Auth and eve operations", async 
   assert.deepEqual(spec.servers, [{ url: "/" }]);
 });
 
-test("the portal shows only reviewed contracts in the reference and catalogs all remaining operations", async () => {
+test("coverage classification keeps reviewed and vendor-generated contracts distinct", async () => {
   const spec = JSON.parse(await readFile(new URL("../lib/api-docs/openapi.generated.json", import.meta.url)));
   const { contracts, reviewed, catalog } = partitionApiPaths(spec.paths);
   assert.equal(reviewed.length, spec["x-pearl-coverage"].verified);

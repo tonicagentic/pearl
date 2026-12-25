@@ -1,7 +1,7 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { AdvancedIndex } from "fumadocs-core/search/server";
-import spec from "@/lib/api-docs/openapi.generated.json";
-import { partitionApiPaths } from "@/lib/api-docs/portal";
+import generatedSpec from "@/lib/api-docs/openapi.generated.json";
+import { buildApiNavigation, referenceSearchIndex, scopeApiDocument, type ApiDocument } from "@/lib/api-docs/portal";
 import Quickstart, { structuredData as quickstartData } from "./content/quickstart.mdx";
 import Authentication, { structuredData as authData } from "./content/authentication.mdx";
 import SendChat, { structuredData as sendData } from "./content/send-a-chat-turn.mdx";
@@ -42,16 +42,33 @@ export const guides = [
 export const reference = {
   slug: "reference",
   title: "API reference",
-  description: "Reviewed Pearl operations, with request and response schemas.",
+  description: "Browse Pearl contracts and Better Auth’s generated reference by domain.",
 };
 export const catalog = {
   slug: "catalog",
   title: "Endpoint catalog",
-  description: "Browse the remaining registered operations by method and path.",
+  description: "Search every registered operation by method, path, or domain.",
 };
 
 function urlFor(slug: string) {
   return slug ? `${docsPath}/${slug}` : docsPath;
+}
+
+// Do not structurally compare the entire generated JSON with the OpenAPI type.
+const spec = generatedSpec as unknown as ApiDocument;
+export const referencePath = urlFor(reference.slug);
+const navigation = buildApiNavigation(spec.paths, referencePath);
+export const referenceSections = navigation.sections;
+export const catalogEntries = navigation.entries;
+
+export function getReferenceGroup(slug: string) {
+  if (!slug.startsWith(`${reference.slug}/`)) return;
+  return navigation.groups.get(slug.slice(reference.slug.length + 1));
+}
+
+export function getReferencePayload(group: NonNullable<ReturnType<typeof getReferenceGroup>>) {
+  const operations = group.operations.map(({ method, path }) => ({ method, path }));
+  return { document: scopeApiDocument(spec, operations), operations };
 }
 
 export const docsTree: PageTree.Root = {
@@ -61,18 +78,13 @@ export const docsTree: PageTree.Root = {
     ...guides.map(({ slug, title }) => ({ type: "page" as const, name: title, url: urlFor(slug) })),
     { type: "separator", name: "Reference" },
     ...[reference, catalog].map(({ slug, title }) => ({ type: "page" as const, name: title, url: urlFor(slug) })),
+    ...referenceSections.map(({ title, groups }) => ({
+      type: "folder" as const,
+      name: title,
+      defaultOpen: false,
+      children: groups.map(({ slug, title }) => ({ type: "page" as const, name: title, url: `${referencePath}/${slug}` })),
+    })),
   ],
-};
-
-const api = partitionApiPaths(spec.paths);
-export const catalogEntries = api.catalog;
-export const reviewedOperations = api.reviewed.map(({ method, path }) => ({ method, path }));
-export const reviewedSpec = {
-  openapi: spec.openapi,
-  info: { title: spec.info.title, version: spec.info.version },
-  servers: spec.servers,
-  components: spec.components,
-  paths: api.contracts,
 };
 
 export function searchIndexes(): AdvancedIndex[] {
@@ -85,18 +97,14 @@ export function searchIndexes(): AdvancedIndex[] {
       structuredData,
     })),
     {
-      id: urlFor(reference.slug),
-      url: urlFor(reference.slug),
+      id: referencePath,
+      url: referencePath,
       title: reference.title,
       description: reference.description,
-      structuredData: {
-        headings: [],
-        contents: api.reviewed.map(({ method, path, operation }) => ({
-          heading: undefined,
-          content: [method.toUpperCase(), path, operation.summary, operation.description].filter(Boolean).join(" "),
-        })),
-      },
+      structuredData: { headings: [], contents: [] },
     },
+    ...referenceSections.flatMap(({ title, groups }) =>
+      groups.map(group => referenceSearchIndex(group, referencePath, title))),
     {
       id: urlFor(catalog.slug),
       url: urlFor(catalog.slug),

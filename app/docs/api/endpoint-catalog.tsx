@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { filterCatalogEntries, type CatalogEntry } from "@/lib/api-docs/portal";
+import Link from "next/link";
+import { coverageLabels, filterCatalogEntries, type CatalogEntry } from "@/lib/api-docs/portal";
 
 export function EndpointCatalog({ entries }: { entries: CatalogEntry[] }) {
   const [query, setQuery] = useState("");
@@ -33,12 +34,16 @@ export function EndpointCatalog({ entries }: { entries: CatalogEntry[] }) {
         <details key={group} open={query.trim() ? true : undefined} className="rounded-lg border px-4 py-3">
           <summary className="cursor-pointer font-medium">{group} ({operations.length})</summary>
           <ul className="mt-2 divide-y">
-            {operations.map(({ method, path, coverage }) => (
+            {operations.map(({ method, path, coverage, href }) => (
               <li key={`${method} ${path}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-sm">
                 <span className="w-16 shrink-0 font-mono font-semibold">{method.toUpperCase()}</span>
-                <code className="min-w-0 wrap-anywhere">{path}</code>
+                {href ? (
+                  <Link className="min-w-0 wrap-anywhere underline underline-offset-2" href={href} prefetch={false}>
+                    <span className="sr-only">{method.toUpperCase()} </span><code>{path}</code>
+                  </Link>
+                ) : <code className="min-w-0 wrap-anywhere">{path}</code>}
                 <span className="text-xs text-fd-muted-foreground">
-                  {coverage === "vendor-generated" ? "Better Auth generated" : "Inventory only"}
+                  {coverageLabels[coverage]}
                 </span>
               </li>
             ))}

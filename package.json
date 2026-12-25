@@ -19,6 +19,7 @@
   "scripts": {
     "api:docs:check": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types scripts/api-docs.mjs",
     "api:docs:generate": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types scripts/api-docs.mjs --write",
+    "api:docs:test": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --test 'tests/api-docs*.test.mjs'",
     "build": "next build && node scripts/publish-automation-routes.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",

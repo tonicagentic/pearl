@@ -6,13 +6,15 @@ import SwaggerParser from "@apidevtools/swagger-parser";
 import { betterAuth } from "better-auth";
 import { openAPI } from "better-auth/plugins";
 import { auth } from "../lib/auth.ts";
-import { generatePearlPaths } from "./api-docs-contracts.mjs";
+import { checkCompatibility } from "./api-docs-compat.mjs";
+import { generatePearlContracts } from "./api-docs-contracts.mjs";
 import { collectInventory, HTTP_METHODS } from "./api-docs-inventory.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const baselinePath = "docs/api/legacy.json";
+const outputPath = "lib/api-docs/openapi.generated.json";
 const baselineFile = resolve(root, baselinePath);
-const outputFile = resolve(root, "lib/api-docs/openapi.generated.json");
+const outputFile = resolve(root, outputPath);
 const keyOf = (method, path) => `${method.toUpperCase()} ${path}`;
 
 function operationMap(paths) {
@@ -54,18 +56,18 @@ export function checkBaselineGrowth(baseline, previous) {
   }
 }
 
-function priorBaseline(base) {
+function priorFiles(base) {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
   const revision = git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim();
-  // The initial rollout has no baseline to compare against.
-  return git("ls-tree", "--name-only", revision, "--", baselinePath).trim()
-    ? JSON.parse(git("show", `${revision}:${baselinePath}`))
-    : null;
+  const files = new Set(git("ls-tree", "--name-only", revision, "--", baselinePath, outputPath).trim().split("\n"));
+  const read = path => files.has(path) ? JSON.parse(git("show", `${revision}:${path}`)) : null;
+  return { baseline: read(baselinePath), spec: read(outputPath) };
 }
 
 async function buildSpec(baseline) {
   const { entries } = await collectInventory(root, auth.api);
-  const pearl = operationMap(generatePearlPaths());
+  const contracts = generatePearlContracts();
+  const pearl = operationMap(contracts.paths);
   // This throwaway instance generates schemas offline; its reference and schema
   // endpoints are never mounted in Pearl. The inventory uses the live config.
   const authWithDocs = betterAuth({
@@ -85,6 +87,11 @@ async function buildSpec(baseline) {
   ));
   checkCoverage(entries, pearl, vendor, baseline);
 
+  const schemas = { ...authSpec.components?.schemas };
+  for (const [name, schema] of Object.entries(contracts.components?.schemas ?? {})) {
+    if (Object.hasOwn(schemas, name)) throw new Error(`Duplicate OpenAPI component schema: ${name}`);
+    schemas[name] = schema;
+  }
   const paths = {};
   const coverage = { verified: 0, "vendor-generated": 0, "inventory-only": 0 };
   for (const { method, path, source, owner } of entries) {
@@ -121,14 +128,16 @@ async function buildSpec(baseline) {
     info: {
       title: "Pearl API",
       version: "1",
-      description: `${entries.length} authored or registered operations: ${coverage.verified} Pearl contracts, ${coverage["vendor-generated"]} Better Auth generated entries, ${coverage["inventory-only"]} inventory only. Inventory-only entries do not specify a request, response, or authentication contract.`,
+      description: `${entries.length} authored or registered operations: ${coverage.verified} Pearl contracts, ${coverage["vendor-generated"]} Better Auth generated entries, ${coverage["inventory-only"]} inventory only.`,
     },
     servers: [{ url: "/" }],
     "x-pearl-coverage": coverage,
     paths,
     components: {
-      schemas: authSpec.components?.schemas,
+      ...contracts.components,
+      schemas,
       securitySchemes: {
+        ...contracts.components?.securitySchemes,
         pearlSessionCookie: { type: "apiKey", in: "cookie", name: "__Secure-better-auth.session_token", description: "Better Auth session cookie; non-HTTPS development may omit the __Secure- prefix." },
         pearlBearer: { type: "http", scheme: "bearer", description: "Better Auth session token used by native clients." },
       },
@@ -146,12 +155,11 @@ function formatSpec({ paths, components, ...metadata }) {
 async function main(mode) {
   const baseline = JSON.parse(await readFile(baselineFile, "utf8"));
   const baseRef = process.env.PEARL_API_DOCS_BASE_REF;
-  if (baseRef && !/^0+$/.test(baseRef)) {
-    const previous = priorBaseline(baseRef);
-    if (previous) checkBaselineGrowth(baseline, previous);
-  }
+  const previous = baseRef && !/^0+$/.test(baseRef) ? priorFiles(baseRef) : null;
+  if (previous?.baseline) checkBaselineGrowth(baseline, previous.baseline);
   const spec = await buildSpec(baseline);
   await SwaggerParser.validate(structuredClone(spec), { resolve: { external: false } });
+  checkCompatibility(previous?.spec, spec);
   const output = formatSpec(spec);
   if (mode === "--write") await writeFile(outputFile, output);
   else if (await readFile(outputFile, "utf8") !== output) {

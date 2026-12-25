@@ -17,11 +17,24 @@ Authorization: Bearer <session token>
 Treat the token as a credential. Don't include it in URLs, logs, or shared
 examples. On `401`, restore the signed-in session before retrying.
 
+## Sign in and check the session
+
+On sign-in flows that issue a session cookie, Better Auth can expose the
+same credential in `set-auth-token` for native clients. Email sign-up
+doesn't establish a session until the user verifies their address and
+signs in. Use `GET /api/auth/get-session` to check the session: `200` with
+JSON `null` means there is no active session. Pearl's `eve_logged_in`
+cookie is a UI hint, not an authentication credential.
+
+The Better Auth section is generated from Pearl's installed auth library.
+Pearl's wrapper can also return a `307` to `/auth/error` if the installation
+is missing database configuration, migrations, or auth configuration.
+
 ## Documentation access
 
 Hosted docs require a verified, allowlisted Pearl account. Having a working
 session for application requests does not automatically grant docs access.
 
 Webhooks, scheduled jobs, and OAuth callbacks have their own authentication
-or verification rules. The [endpoint catalog](/docs/api/catalog) does not
-establish which credentials those routes accept.
+or verification rules. Find the operation in the [endpoint catalog](/docs/api/catalog)
+and follow the credentials and signature requirements in its reference.

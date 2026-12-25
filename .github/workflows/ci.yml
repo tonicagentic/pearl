@@ -18,10 +18,12 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Validate OpenAPI and check route coverage
+      - name: Validate OpenAPI, route coverage, and compatibility
         run: pnpm api:docs:check
         env:
           PEARL_API_DOCS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Test API documentation and representative handlers
+        run: pnpm api:docs:test
 
   unit-and-fault-injection:
     # Tier 1 + tier 3: deterministic, no model calls, on every commit.
