@@ -77,7 +77,7 @@ export function BusinessDetailScreen({
             {tab === "overview" ? (
               <>
                 <View className="mt-5 rounded-2xl border border-border bg-card p-4">
-                  <Text variant="detail" weight="medium">Upcoming responsibilities</Text>
+                  <Text variant="detail" weight="medium">Upcoming routines</Text>
                   {query.data.obligations.slice(0, 5).map((row) => (
                     <View key={row.id} className="mt-2 border-b border-border pb-2">
                       <Text variant="detail">{row.title}</Text>

@@ -1,5 +1,5 @@
 export const LATEST_CHANGELOG_ITEM = {
-  title: "Responsibilities and checklists",
+  title: "Routines and checklists",
   release: "0.1.12 (OTA 23)",
   date: "2026-12-15",
   href: "/changelog#0-1-12-ota-23-2026-12-15",

@@ -162,8 +162,8 @@ function PracticeVisual() {
   const rows = [
     { kind: "Project", detail: "Northline brand refresh" },
     { kind: "Task", detail: "Send revised logo options" },
-    { kind: "Responsibility", detail: "Quarterly taxes · due Friday" },
-    { kind: "Responsibility", detail: "Client check-in · last done in March" },
+    { kind: "Routine", detail: "Quarterly taxes · due Friday" },
+    { kind: "Routine", detail: "Client check-in · last done in March" },
   ] as const;
 
   return (
@@ -289,12 +289,12 @@ export function CapabilityBands() {
           body={
             <p>
               A project holds the goal, tasks, notes, files, and chats that
-              belong to it. Responsibilities bring recurring work back when it
+              belong to it. Routines bring recurring work back when it
               is due, with a note from the last time you handled it.
             </p>
           }
           copyFirst={false}
-          title="Keep projects and responsibilities moving"
+          title="Keep projects and routines moving"
           visual={<PracticeVisual />}
         />
 

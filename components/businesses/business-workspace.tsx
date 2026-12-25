@@ -300,7 +300,7 @@ export function BusinessWorkspace({
 
       {active === "calendar" ? (
         <section className="rounded-lg border bg-card">
-          <div className="border-b px-3 py-2 text-sm font-medium">Upcoming responsibilities</div>
+          <div className="border-b px-3 py-2 text-sm font-medium">Upcoming routines</div>
           <ul className="divide-y">
             {workspace.obligations.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3 px-3 py-2">

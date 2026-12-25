@@ -16,10 +16,10 @@ export const EMPTY_STATE_PROMPTS: readonly EmptyStatePrompt[] = [
     id: "attention",
     emoji: "🧭",
     title: "What needs my attention?",
-    body: "Review goals, projects, responsibilities, and recent work, then suggest my next three steps.",
+    body: "Review goals, projects, routines, and recent work, then suggest my next three steps.",
     cta: "Plan today",
     prompt:
-      "Look at my goals, active projects, responsibilities, and recent work. Tell me what needs my attention today and suggest the next three steps.",
+      "Look at my goals, active projects, routines, and recent work. Tell me what needs my attention today and suggest the next three steps.",
   },
   {
     id: "decision",

@@ -411,7 +411,7 @@ function contentFor<K extends EmailTemplateId>(
         preheader: "Automate a brief, reminder, or recurring piece of work.",
         eyebrow: "Getting started · 4 of 4",
         heading: "Set up one thing to happen on its own",
-        deck: "Let one recurring responsibility move without another system to maintain.",
+        deck: "Let one recurring routine move without another system to maintain.",
         paragraphs: [
           hello,
           "Try a weekly catch-up, a recurring research brief, or a reminder tied to real context.",

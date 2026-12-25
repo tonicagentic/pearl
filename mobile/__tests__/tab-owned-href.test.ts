@@ -16,6 +16,7 @@ describe("tabOwnedHref", () => {
     ["/wiki/page-1", "(workspace)", "/(drawer)/(tabs)/(workspace)/wiki/page-1"],
     ["/library", "(workspace)", "/(drawer)/(tabs)/(workspace)/library"],
     ["/businesses/b-1", "(workspace)", "/(drawer)/(tabs)/(workspace)/businesses/b-1"],
+    ["/routines/r-1", "(workspace)", "/(drawer)/(tabs)/(workspace)/routines/r-1"],
     ["/responsibilities/r-1", "(workspace)", "/(drawer)/(tabs)/(workspace)/responsibilities/r-1"],
     ["/finances/transactions", "(workspace)", "/(drawer)/(tabs)/(workspace)/finances/transactions"],
     ["/automations/edit", "(workspace)", "/(drawer)/(tabs)/(workspace)/automations/edit"],

@@ -18,9 +18,9 @@ import {
 } from "@/lib/db/project-goals";
 import {
   createTrackedArea,
-  loadResponsibilityWorkspace,
+  loadRoutinesWorkspace,
   saveRoutine,
-} from "@/lib/db/responsibilities";
+} from "@/lib/db/routines";
 import {
   createWikiPage,
   listWikiPages,
@@ -48,7 +48,7 @@ import { loadStore } from "@/lib/memory/store";
 import type {
   DemoAccountFixture,
   DemoAutomation,
-  DemoResponsibility,
+  DemoRoutine,
 } from "./account-fixtures";
 
 export const DEMO_SEED_VERSION = 1;
@@ -62,7 +62,7 @@ export type DemoSeedSummary = {
   readonly memories: number;
   readonly memory: "seeded" | "not-configured";
   readonly automations: number;
-  readonly responsibilities: number;
+  readonly routines: number;
   readonly wikiPages: number;
   readonly finance:
     | "seeded"
@@ -303,7 +303,7 @@ async function seedAutomations(userId: string, fixture: DemoAccountFixture) {
   }
 }
 
-function routineSchedule(spec: DemoResponsibility) {
+function routineSchedule(spec: DemoRoutine) {
   switch (spec.cadence) {
     case "weekly":
       return { weekday: 1 };
@@ -318,15 +318,15 @@ function routineSchedule(spec: DemoResponsibility) {
   }
 }
 
-async function seedResponsibilities(
+async function seedRoutines(
   userId: string,
   fixture: DemoAccountFixture,
 ) {
-  for (const spec of fixture.responsibilities) {
+  for (const spec of fixture.routines) {
     const area =
       (await findAreaByName(userId, spec.area)) ??
       (await createTrackedArea(userId, spec.area));
-    const workspace = await loadResponsibilityWorkspace(userId);
+    const workspace = await loadRoutinesWorkspace(userId);
     const current = workspace.areas
       .flatMap((entry) => entry.routines)
       .find((routine) => routine.name === spec.routine);
@@ -699,7 +699,7 @@ export async function seedDemoAccount(
   await seedIssues(userId, fixture);
   await seedChats(userId, fixture);
   await seedAutomations(userId, fixture);
-  await seedResponsibilities(userId, fixture);
+  await seedRoutines(userId, fixture);
   await seedWiki(userId, fixture);
   const memory = await seedMemories(userId, fixture);
   const finance = await seedFinance(
@@ -717,7 +717,7 @@ export async function seedDemoAccount(
     memories: memory === "seeded" ? fixture.memories.length + 1 : 0,
     memory,
     automations: fixture.automations.length,
-    responsibilities: fixture.responsibilities.length,
+    routines: fixture.routines.length,
     wikiPages: fixture.wikiPages.length,
     finance,
   };

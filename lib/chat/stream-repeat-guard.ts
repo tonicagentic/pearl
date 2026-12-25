@@ -132,6 +132,8 @@ export const QUICK_TOOLS_ACTIVE_TOOLS = [
   "search_wiki",
   "read_wiki_page",
   "write_wiki_page",
+  "list_routines",
+  "read_routine",
   "list_responsibilities",
   "read_responsibility",
   "get_profile",

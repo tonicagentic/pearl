@@ -442,7 +442,7 @@ export const area = pgTable(
       onDelete: "cascade",
     }),
     sortIndex: integer("sort_index").notNull().default(0),
-    // Set when the user adds this area to Responsibilities. Seeded life-tree
+    // Set when the user adds this area to Routines. Seeded life-tree
     // rows and Inbox stay out of that workspace until then.
     trackedAt: timestamp("tracked_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -945,7 +945,7 @@ export const taskList = pgTable(
     kind: text("kind", { enum: ["list", "routine", "template"] })
       .notNull()
       .default("list"),
-    // Responsibilities area. Null for legacy lists and templates.
+    // Routines area. Null for legacy lists and templates.
     areaId: text("area_id").references(() => area.id, { onDelete: "set null" }),
     // Create the task this many days before the due date.
     leadDays: integer("lead_days").notNull().default(0),

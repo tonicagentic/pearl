@@ -39,7 +39,7 @@ type WorkspaceTileKey =
   | "library"
   | "wiki"
   | "goals"
-  | "responsibilities"
+  | "routines"
   | "businesses"
   | "scheduled"
   | "finances";
@@ -135,9 +135,9 @@ export function HomeMoreView() {
         iconClassName: "text-rose-400",
       },
       {
-        key: "responsibilities",
-        label: "Responsibilities",
-        href: "/responsibilities",
+        key: "routines",
+        label: "Routines",
+        href: "/routines",
         Icon: ListChecksIcon,
         iconClassName: "text-amber-400",
       },

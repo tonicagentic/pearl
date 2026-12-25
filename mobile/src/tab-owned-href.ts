@@ -28,6 +28,7 @@ export function tabGroupForPathname(pathname: string): TabGroup | null {
       "/wiki",
       "/library",
       "/businesses",
+      "/routines",
       "/responsibilities",
       "/finances",
       "/automations",

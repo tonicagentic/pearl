@@ -20,7 +20,7 @@ const ROWS = [
   {
     id: "ios",
     title: "iOS",
-    body: "Start and revisit Jobs, approve actions, open files, and keep up with projects, responsibilities, email, and finances from iPhone.",
+    body: "Start and revisit Jobs, approve actions, open files, and keep up with projects, routines, email, and finances from iPhone.",
     icon: SmartphoneIcon,
     cta: "Get started",
   },

@@ -76,7 +76,7 @@ describe("canonical demo account fixtures", () => {
       assert.match(fixture.correction, /actually/i);
       assert.ok(fixture.automations.some((item) => item.lastRun === "acted"));
       assert.ok(fixture.automations.some((item) => item.lastRun === "quiet"));
-      assert.ok(fixture.responsibilities.length > 0);
+      assert.ok(fixture.routines.length > 0);
       assert.ok(fixture.wikiPages.length > 0);
       assert.ok(
         fixture.wikiPages.some((page) =>

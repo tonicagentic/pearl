@@ -100,7 +100,7 @@ export type QuickFixtureWikiPage = {
   readonly markdown: string;
 };
 
-export type QuickFixtureResponsibilityArea = {
+export type QuickFixtureRoutineArea = {
   readonly id: string;
   readonly name: string;
   readonly routines: readonly {
@@ -259,7 +259,7 @@ export type QuickFixtureState = {
     readonly status: "active" | "exploring" | "archived";
     readonly summary: string;
   }[];
-  readonly responsibilities?: readonly QuickFixtureResponsibilityArea[];
+  readonly routines?: readonly QuickFixtureRoutineArea[];
   readonly wikiPages?: readonly QuickFixtureWikiPage[];
   readonly githubConnected?: boolean;
   readonly githubRepos?: readonly {
@@ -1601,26 +1601,26 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       return { status: "ok" as const, capabilities };
     },
 
-    list_responsibilities: async () => {
-      const err = checkInjectedError("list_responsibilities");
+    list_routines: async () => {
+      const err = checkInjectedError("list_routines");
       if (err) return err;
       return {
         status: "ok" as const,
-        areas: state.responsibilities ?? [],
+        areas: state.routines ?? [],
         templates: [],
       };
     },
 
-    read_responsibility: async (input) => {
-      const err = checkInjectedError("read_responsibility");
+    read_routine: async (input) => {
+      const err = checkInjectedError("read_routine");
       if (err) return err;
-      const areas = state.responsibilities ?? [];
+      const areas = state.routines ?? [];
       for (const area of areas) {
         const routine = area.routines.find((candidate) => candidate.id === input.id);
         if (routine) {
           return {
             status: "ok" as const,
-            responsibility: {
+            routine: {
               kind: "routine" as const,
               areaId: area.id,
               areaName: area.name,
@@ -1629,7 +1629,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
           };
         }
       }
-      return { status: "error" as const, error: "Responsibility not found." };
+      return { status: "error" as const, error: "Routine not found." };
     },
 
     list_wiki_pages: async () => {
@@ -2223,6 +2223,10 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       };
     },
   };
+
+  // Deprecated aliases retained for durable quick-chat eval sessions.
+  handlers.list_responsibilities = handlers.list_routines!;
+  handlers.read_responsibility = handlers.read_routine!;
 
   const tools: ToolSet = {};
   for (const [name, prodTool] of Object.entries(prodTools)) {

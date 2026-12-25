@@ -84,7 +84,7 @@ export type DemoAutomation = {
   readonly result: string;
 };
 
-export type DemoResponsibility = {
+export type DemoRoutine = {
   readonly area: string;
   readonly routine: string;
   readonly cadence: "daily" | "weekly" | "monthly" | "quarterly" | "yearly";
@@ -190,7 +190,7 @@ export type DemoAccountFixture = {
   readonly memories: readonly string[];
   readonly correction: string;
   readonly automations: readonly DemoAutomation[];
-  readonly responsibilities: readonly DemoResponsibility[];
+  readonly routines: readonly DemoRoutine[];
   readonly wikiPages: readonly DemoWikiPage[];
   readonly mailThreads: readonly DemoMailThread[];
   readonly driveFiles: readonly DemoDriveFile[];
@@ -205,7 +205,7 @@ const core = (
     | "memories"
     | "correction"
     | "automations"
-    | "responsibilities"
+    | "routines"
     | "wikiPages"
     | "mailThreads"
     | "driveFiles"
@@ -219,7 +219,7 @@ const core = (
         | "memories"
         | "correction"
         | "automations"
-        | "responsibilities"
+        | "routines"
         | "wikiPages"
         | "mailThreads"
         | "driveFiles"
@@ -232,7 +232,7 @@ const core = (
   memories: [],
   correction: `Use ${fixture.identity.email} for future follow-ups.`,
   automations: [],
-  responsibilities: [],
+  routines: [],
   wikiPages: [],
   mailThreads: [],
   driveFiles: [],
@@ -379,7 +379,7 @@ export const PHOTOGRAPHER_DEMO = core({
       result: "Flagged Wilder Winery invoice #1042 for $4,200.",
     },
   ],
-  responsibilities: [
+  routines: [
     {
       area: "Backups",
       routine: "Back up active shoot cards",
@@ -512,7 +512,7 @@ export const RESTAURATEUR_DEMO = core({
     { id: "marcus-labor-summary", name: "Labor percentage after Friday close", instructions: "Report weekly labor cost against the 32% target.", scheduleSummary: "Fridays at 11:30 PM", cron: "30 23 * * 5", lastRun: "acted", lastRunAt: "2026-12-18T23:30:00-06:00", result: "Labor was 33.4%, 1.4 points over target." },
     { id: "marcus-walkin-watch", name: "Walk-in temperature watch", instructions: "Stay quiet unless the walk-in exceeds 41°F.", scheduleSummary: "Daily at 7:00 AM", cron: "0 7 * * *", lastRun: "quiet", lastRunAt: "2026-12-24T07:00:00-06:00", result: "No new excursion; stayed quiet." },
   ],
-  responsibilities: [
+  routines: [
     { area: "Operations", routine: "Walk-in temperature log", cadence: "daily", lastDoneAt: "2026-12-23T23:15:00-06:00" },
     { area: "Staff", routine: "Staff 1:1s", cadence: "weekly", lastDoneAt: "2026-12-17T15:00:00-06:00" },
     { area: "Compliance", routine: "Health permit inspection prep", cadence: "quarterly", lastDoneAt: null },
@@ -574,7 +574,7 @@ export const BRAND_OWNER_DEMO = core({
     { id: "priya-support-digest", name: "Support ticket backlog digest", instructions: "Flag only when open tickets exceed 25.", scheduleSummary: "Daily at 8:30 AM", cron: "30 8 * * *", lastRun: "acted", lastRunAt: "2026-12-24T08:30:00-05:00", result: "47 open tickets, 12 marked shipping-risk." },
     { id: "priya-stock-watch", name: "Serum 01 stock cover", instructions: "Stay quiet unless cover falls below 14 days or an ETA changes.", scheduleSummary: "Daily at 7:30 AM", cron: "30 7 * * *", lastRun: "quiet", lastRunAt: "2026-12-23T07:30:00-05:00", result: "Cover unchanged; stayed quiet." },
   ],
-  responsibilities: [
+  routines: [
     { area: "Inventory", routine: "Review SKU cover and reorder points", cadence: "weekly", lastDoneAt: "2026-12-21T09:00:00-05:00" },
     { area: "Customer support", routine: "Review support macros", cadence: "monthly", lastDoneAt: null },
   ],
@@ -641,7 +641,7 @@ export const MUSICIAN_DEMO = core({
     { id: "jonah-drummer-watch", name: "Watch for Cam's tour reply", instructions: "Notify when Cam confirms or declines January dates; otherwise no_reply.", scheduleSummary: "Daily at noon", cron: "0 12 * * *", lastRun: "quiet", lastRunAt: "2026-12-24T12:00:00-05:00", result: "No reply; stayed quiet." },
     { id: "jonah-routing-digest", name: "College-show hold digest", instructions: "List holds expiring in the next seven days.", scheduleSummary: "Mondays at 10:00 AM", cron: "0 10 * * 1", lastRun: "acted", lastRunAt: "2026-12-21T10:00:00-05:00", result: "Albany and Amherst holds expire Dec 29." },
   ],
-  responsibilities: [
+  routines: [
     { area: "Practice", routine: "Practice and songwriting", cadence: "daily", lastDoneAt: "2026-12-22T23:00:00-05:00" },
     { area: "Archives", routine: "Back up stems", cadence: "weekly", lastDoneAt: null },
   ],
@@ -689,7 +689,7 @@ export const THERAPIST_DEMO = core({
     { id: "rebecca-notes-check", name: "Notes-not-done check", instructions: "On weekdays, stay quiet unless administrative note status is pending more than 24 hours. Never include clinical text.", scheduleSummary: "Weekdays at 6:00 PM", cron: "0 18 * * 1-5", lastRun: "quiet", lastRunAt: "2026-12-23T18:00:00-07:00", result: "No notes over 24 hours; stayed quiet." },
     { id: "rebecca-ce-deadline", name: "CE deadline check", instructions: "Notify when a CE registration deadline is within seven days.", scheduleSummary: "Mondays at 8:00 AM", cron: "0 8 * * 1", lastRun: "acted", lastRunAt: "2026-12-21T08:00:00-07:00", result: "Ethics workshop registration closes Friday." },
   ],
-  responsibilities: [
+  routines: [
     { area: "Professional development", routine: "Review CE credit progress", cadence: "monthly", lastDoneAt: "2026-12-01T09:00:00-07:00" },
     { area: "Compliance", routine: "License renewal review", cadence: "yearly", lastDoneAt: null },
   ],
@@ -808,7 +808,7 @@ const coreOnlyFixtures: readonly DemoAccountFixture[] = [
     memories: ["Sells about 60% through the co-op regardless of spot price.", "Bad knees; book a trailer before harvest."],
     correction: "Actually, use hank@millergrain.example for co-op notices.",
     automations: [{ id: "hank-usda-countdown", name: "USDA deadline countdown", instructions: "Give a weekly countdown until the Jan 5 filing is complete.", scheduleSummary: "Mondays at 7:00 AM", cron: "0 7 * * 1", lastRun: "acted", lastRunAt: "2026-12-21T07:00:00-06:00", result: "15 days remain; two forms still need signatures." }],
-    responsibilities: [
+    routines: [
       { area: "Storage", routine: "Grain bin checks", cadence: "weekly", lastDoneAt: "2026-12-12T08:00:00-06:00" },
       { area: "Equipment", routine: "Equipment maintenance log", cadence: "monthly", lastDoneAt: null },
     ],
@@ -876,7 +876,7 @@ const coreOnlyFixtures: readonly DemoAccountFixture[] = [
     bearings: { prompt: "Who needs my attention?", issueIds: ["jake-dues", "jake-lease", "jake-pdfs"], answer: "Five clients still owe December dues, the gym lease negotiation is Monday and conflicts with M.R.'s assessment, and the challenge-program PDFs need consolidating before launch work continues." },
     driveFiles: [{ id: "jake-challenge-pdf", name: "Six Week Challenge — Program v7.pdf", modifiedTime: "2026-12-22T14:00:00-05:00", content: "Canonical six-week challenge plan, version 7. Supersedes v5 and v6." }],
     integrations: [{ id: "google-drive", accountLabel: "jake@torrestraining.example", records: [{ files: 4, canonical: "Six Week Challenge — Program v7.pdf" }] }],
-    responsibilities: [
+    routines: [
       { area: "Clients", routine: "Client program reviews", cadence: "weekly", lastDoneAt: "2026-12-22T18:00:00-05:00" },
       { area: "Compliance", routine: "First-aid certification renewal", cadence: "yearly", lastDoneAt: "2026-03-01T09:00:00-05:00" },
     ],

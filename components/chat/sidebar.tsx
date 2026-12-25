@@ -89,7 +89,7 @@ export function ChatSidebar({
   const onChatRoute = pathname === "/" || pathname?.startsWith("/chat") || false;
   const newSessionActive = activeChatId === null && onChatRoute;
   const tasksActive = pathname?.startsWith("/tasks") ?? false;
-  const responsibilitiesActive = pathname?.startsWith("/responsibilities") ?? false;
+  const routinesActive = pathname?.startsWith("/routines") ?? false;
   const feedActive = pathname?.startsWith("/feed") ?? false;
   const goalsActive = pathname?.startsWith("/goals") ?? false;
   const businessesActive = pathname?.startsWith("/businesses") ?? false;
@@ -249,12 +249,12 @@ export function ChatSidebar({
           Wiki
         </SidebarDestination>
         <SidebarDestination
-          active={responsibilitiesActive}
-          href="/responsibilities"
+          active={routinesActive}
+          href="/routines"
           icon={ListChecksIcon}
           onNavigate={onNavigate}
         >
-          Responsibilities
+          Routines
         </SidebarDestination>
         <SidebarDestination
           active={financesActive}

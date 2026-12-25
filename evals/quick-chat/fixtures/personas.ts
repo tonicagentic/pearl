@@ -331,7 +331,7 @@ export function toDemoAccountQuickFixture(
   const gmail = demo.integrations.find((item) => item.id === "gmail");
   const calendar = demo.calendar;
   const finance = demo.finance;
-  const responsibilities = new Map<
+  const routines = new Map<
     string,
     {
       id: string;
@@ -344,9 +344,9 @@ export function toDemoAccountQuickFixture(
       }[];
     }
   >();
-  for (const [index, routine] of demo.responsibilities.entries()) {
-    const area = responsibilities.get(routine.area) ?? {
-      id: `area-${demo.id}-${responsibilities.size}`,
+  for (const [index, routine] of demo.routines.entries()) {
+    const area = routines.get(routine.area) ?? {
+      id: `area-${demo.id}-${routines.size}`,
       name: routine.area,
       routines: [],
     };
@@ -356,7 +356,7 @@ export function toDemoAccountQuickFixture(
       cadence: routine.cadence,
       lastDoneAt: routine.lastDoneAt,
     });
-    responsibilities.set(routine.area, area);
+    routines.set(routine.area, area);
   }
 
   return {
@@ -467,7 +467,7 @@ export function toDemoAccountQuickFixture(
       scheduleSummary: automation.scheduleSummary,
       timezone: demo.identity.timezone,
     })),
-    responsibilities: [...responsibilities.values()],
+    routines: [...routines.values()],
     wikiPages: demo.wikiPages.map((page) => ({
       id: page.id,
       title: page.title,

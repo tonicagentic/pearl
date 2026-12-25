@@ -9,10 +9,10 @@ import { searchChats, type ChatSearchHit } from "@/src/chats-client";
 import { setIssueResolvedRequest, type IssueDto } from "@/src/issues-client";
 import { isRetryableMutationError } from "@/src/offline-mutation-queue";
 import {
-  responsibilityDetailHref,
-  responsibilityListHref,
-  responsibilityTaskHref,
-} from "@/src/responsibilities-hrefs";
+  routineDetailHref,
+  routineListHref,
+  routineTaskHref,
+} from "@/src/routines-hrefs";
 
 const mockQueue = jest.fn();
 jest.mock("expo-router", () => ({}));
@@ -41,12 +41,12 @@ test("finance links use canonical routes and preserve filters", () => {
     .toBe("/finances/transactions?accountId=a%26b");
 });
 
-test("responsibility links use canonical tab-owned routes", () => {
-  expect(responsibilityListHref("more")).toBe("/responsibilities");
-  expect(responsibilityDetailHref("more", "area 1")).toBe(
-    "/responsibilities/area%201",
+test("routine links use canonical tab-owned routes", () => {
+  expect(routineListHref("more")).toBe("/routines");
+  expect(routineDetailHref("more", "area 1")).toBe(
+    "/routines/area%201",
   );
-  expect(responsibilityTaskHref("drawer", "task 1")).toBe(
+  expect(routineTaskHref("drawer", "task 1")).toBe(
     "/tasks/task%201",
   );
 });

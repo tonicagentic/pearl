@@ -150,7 +150,7 @@ async function seedCanonicalAccount(fixture, override) {
     `Seeded "${fixture.id}" (${fixture.identity.displayName}) -> ${email} (${userId})`,
   );
   console.log(
-    `  Goals ${summary.goals}, Tasks ${summary.issues}, Chats ${summary.chats}, Memory ${summary.memories}, Automations ${summary.automations}, Responsibilities ${summary.responsibilities}, Wiki ${summary.wikiPages}, Finance ${summary.finance}`,
+    `  Goals ${summary.goals}, Tasks ${summary.issues}, Chats ${summary.chats}, Memory ${summary.memories}, Automations ${summary.automations}, Routines ${summary.routines}, Wiki ${summary.wikiPages}, Finance ${summary.finance}`,
   );
 }
 

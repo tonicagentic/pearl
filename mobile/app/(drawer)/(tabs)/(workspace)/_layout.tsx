@@ -21,7 +21,7 @@ const workspaceHubs = new Set([
   "library/folder/[folder]",
   "wiki/index",
   "goals/index",
-  "responsibilities/index",
+  "routines/index",
   "businesses/index",
   "finances/index",
 ]);
@@ -69,8 +69,11 @@ export default function WorkspaceStackLayout() {
       <Stack.Screen name="notes/[id]" options={{ title: "Document" }} />
       <Stack.Screen name="wiki/index" options={{ title: "Wiki" }} />
       <Stack.Screen name="wiki/[id]" options={{ title: "Page" }} />
-      <Stack.Screen name="responsibilities/index" options={{ title: "Responsibilities" }} />
-      <Stack.Screen name="responsibilities/[id]" options={{ title: "Responsibilities" }} />
+      <Stack.Screen name="routines/index" options={{ title: "Routines" }} />
+      <Stack.Screen name="routines/[id]" options={{ title: "Routines" }} />
+      <Stack.Screen name="routines/task/[id]" options={{ title: "Task" }} />
+      <Stack.Screen name="responsibilities/index" options={{ title: "Routines" }} />
+      <Stack.Screen name="responsibilities/[id]" options={{ title: "Routines" }} />
       <Stack.Screen name="responsibilities/task/[id]" options={{ title: "Task" }} />
       <Stack.Screen name="businesses/index" options={{ title: "Businesses" }} />
       <Stack.Screen name="businesses/[id]" options={{ title: "Business" }} />
@@ -144,11 +147,11 @@ export default function WorkspaceStackLayout() {
       <Stack.Screen name="more/wiki" options={{ title: "Wiki" }} />
       <Stack.Screen
         name="more/responsibilities/index"
-        options={{ title: "Responsibilities" }}
+        options={{ title: "Routines" }}
       />
       <Stack.Screen
         name="more/responsibilities/[id]"
-        options={{ title: "Responsibilities" }}
+        options={{ title: "Routines" }}
       />
       <Stack.Screen
         name="more/finances/index"

@@ -1,6 +1,6 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
 
-import { loadResponsibilityWorkspace } from "@/lib/db/responsibilities";
+import { loadRoutinesWorkspace } from "@/lib/db/routines";
 
 import { latestUserTextFromMessages } from "../lib/lane-tools.ts";
 import { principalUserId } from "../lib/principal.ts";
@@ -9,7 +9,7 @@ import { briefTopics, indexLines } from "./lib/brief.ts";
 const OUTLINE_CAP = 8;
 
 function outline(userId: string) {
-  return loadResponsibilityWorkspace(userId).then((workspace) => {
+  return loadRoutinesWorkspace(userId).then((workspace) => {
     const lines: string[] = [];
     for (const area of workspace.areas) {
       if (area.routines.length === 0) {
@@ -26,25 +26,25 @@ function outline(userId: string) {
     for (const template of workspace.templates) {
       lines.push(`- Template ${template.name} (id: ${template.id})`);
     }
-    return indexLines(lines, OUTLINE_CAP, "More: list_responsibilities.");
+    return indexLines(lines, OUTLINE_CAP, "More: list_routines.");
   });
 }
 
 export default defineDynamic(async (ctx) => {
   const userId = principalUserId(ctx.session.auth.current);
   if (!userId) return null;
-  if (!briefTopics(latestUserTextFromMessages(await ctx.messages())).responsibilities) {
+  if (!briefTopics(latestUserTextFromMessages(await ctx.messages())).routines) {
     return null;
   }
   const lines = await ctx.memo(
-    ["responsibilities-outline", userId, ctx.turn?.id ?? null],
+    ["routines-outline", userId, ctx.turn?.id ?? null],
     () => outline(userId).catch(() => []),
   );
   if (!lines.length) return null;
   return defineInstructions({
     role: "system",
     content: [
-      "Responsibilities on file (turn start; list_responsibilities / read_responsibility for the checklist). Report only these facts:",
+      "Routines on file (turn start; list_routines / read_routine for the checklist). Report only these facts:",
       ...lines,
     ].join("\n"),
   });

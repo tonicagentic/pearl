@@ -37,7 +37,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Responsibilities on web and iPhone: areas such as apartment, self-care,
+- Routines on web and iPhone: areas such as apartment, self-care,
   finances, and startup, with routines that become one task when they are due
   and a note for the last time you handled each one.
 - Checklist templates, such as packing or leaving for the airport, that you

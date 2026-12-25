@@ -7,7 +7,7 @@ export function briefTopics(text: string) {
     issues: overview || /\b(?:open loops?|issues?|tasks?|to-?dos?|overdue)\b/i.test(text),
     profile: /\b(?:my (?:profile|name|home|residence|plan preferences)|where (?:do )?i live|near (?:me|home)|in my area|who am i)\b/i.test(text),
     wiki: /\b(?:wiki|my (?:setup|configuration|procedure|process)|how (?:do|did) (?:i|we) (?:set up|configure|run)|how (?:is|are) my)\b/i.test(text),
-    responsibilities: /\b(?:responsibilit(?:y|ies)|routines?|prescriptions?|packing|airport|taxes|forget(?:ting)?|forgot|renew(?:ed|ing)?|last time i|did i (?:renew|file|pack)|checklist)\b/i.test(text),
+    routines: /\b(?:responsibilit(?:y|ies)|routines?|prescriptions?|packing|airport|taxes|forget(?:ting)?|forgot|renew(?:ed|ing)?|last time i|did i (?:renew|file|pack)|checklist)\b/i.test(text),
     capabilities: /\b(?:capabilit(?:y|ies)|my skills|marketable|sell|offerings?|my offer|prospecting|leads?|icp|go.to.market|gtm|outreach|positioning)\b/i.test(text),
   };
 }

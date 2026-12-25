@@ -1,7 +1,7 @@
 /** Bundled announcement. Bump `id` with `extra.pearlOta` when the card should show again. */
 export const WHATS_NEW = {
   id: "23",
-  title: "Responsibilities",
+  title: "Routines",
   body: "You can keep areas like apartment, self-care, and taxes in one place, with checklists and the last time you handled each one.",
   changelogUrl: "https://pearl.diy/changelog",
   buttonLabel: "See what's new",

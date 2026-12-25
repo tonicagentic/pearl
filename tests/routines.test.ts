@@ -9,12 +9,12 @@ import {
   itemsToCopy,
   sourceIdsOf,
   summarizeOccurrences,
-} from "../lib/responsibilities/summary.ts";
-import { upcomingResponsibilities } from "../lib/responsibilities/upcoming.ts";
+} from "../lib/routines/summary.ts";
+import { upcomingRoutines } from "../lib/routines/upcoming.ts";
 import { addCalendarDays } from "../lib/lists/schedule.ts";
 import { shouldShowWhatsNew } from "../mobile/src/whats-new.ts";
 
-describe("responsibility evidence", () => {
+describe("routine evidence", () => {
   it("keeps seeded areas and Inbox off the workspace", () => {
     assert.equal(isTrackedArea({ trackedAt: null, name: "Health" }), false);
     assert.equal(isTrackedArea({ trackedAt: new Date(), name: "Inbox" }), false);
@@ -64,11 +64,11 @@ describe("responsibility evidence", () => {
   });
 });
 
-describe("upcoming responsibilities", () => {
+describe("upcoming routines", () => {
   const today = "2026-12-15";
 
   it("lists each occurrence due in the next 30 days", () => {
-    const rows = upcomingResponsibilities(
+    const rows = upcomingRoutines(
       [
         {
           id: "rx",
@@ -105,7 +105,7 @@ describe("upcoming responsibilities", () => {
   });
 
   it("includes a daily routine on every day of the window", () => {
-    const rows = upcomingResponsibilities(
+    const rows = upcomingRoutines(
       [
         {
           id: "meds",
@@ -130,25 +130,47 @@ describe("upcoming responsibilities", () => {
   });
 });
 
-describe("responsibility cues", () => {
+describe("routine cues", () => {
   it("indexes routines and packing, and stays quiet on unrelated turns", () => {
-    assert.equal(briefTopics("did I renew my prescription").responsibilities, true);
-    assert.equal(briefTopics("what's on the packing list").responsibilities, true);
-    assert.equal(briefTopics("when do I file taxes").responsibilities, true);
-    assert.equal(briefTopics("rewrite this paragraph").responsibilities, false);
+    assert.equal(briefTopics("did I renew my prescription").routines, true);
+    assert.equal(briefTopics("what's on the packing list").routines, true);
+    assert.equal(briefTopics("when do I file taxes").routines, true);
+    assert.equal(briefTopics("rewrite this paragraph").routines, false);
   });
 
-  it("keeps a Responsibilities playbook next to Wiki", () => {
+  it("keeps a Routines playbook next to Wiki", () => {
     const playbooks = readFileSync(
       join(import.meta.dirname, "../agent/instructions/lib/playbooks.md"),
       "utf8",
     );
-    const responsibilities = playbooks.indexOf("# Responsibilities");
+    const routines = playbooks.indexOf("# Routines");
     const wiki = playbooks.indexOf("# Wiki");
-    assert.ok(responsibilities >= 0);
-    assert.ok(wiki > responsibilities);
-    assert.match(playbooks, /list_responsibilities/);
-    assert.match(playbooks, /read_responsibility/);
+    assert.ok(routines >= 0);
+    assert.ok(wiki > routines);
+    assert.match(playbooks, /list_routines/);
+    assert.match(playbooks, /read_routine/);
+  });
+});
+
+describe("routine compatibility routes", () => {
+  it("keeps Routines canonical and forwards legacy endpoints", () => {
+    const root = join(import.meta.dirname, "..");
+    const canonicalApi = readFileSync(
+      join(root, "app/api/routines/route.ts"),
+      "utf8",
+    );
+    const legacyApi = readFileSync(
+      join(root, "app/api/responsibilities/route.ts"),
+      "utf8",
+    );
+    const legacyPage = readFileSync(
+      join(root, "app/(chat)/responsibilities/page.tsx"),
+      "utf8",
+    );
+
+    assert.match(canonicalApi, /loadRoutinesWorkspace/);
+    assert.match(legacyApi, /from "\.\.\/routines\/route"/);
+    assert.match(legacyPage, /redirect\("\/routines"\)/);
   });
 });
 

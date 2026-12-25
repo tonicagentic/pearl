@@ -3,7 +3,7 @@ import {
   listUserIdsWithScheduledLists,
   spawnDueListsForUser,
 } from "@/lib/db/lists";
-import { spawnDueRoutinesForUser } from "@/lib/db/responsibilities";
+import { spawnDueRoutinesForUser } from "@/lib/db/routines";
 import { runCronJob } from "@/lib/observability/cron";
 import { reportAppError } from "@/lib/observability/report-error";
 

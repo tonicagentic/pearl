@@ -43,7 +43,7 @@ import { usePinnedChats } from "@/src/pinned-chats";
 import { fetchProjects } from "@/src/projects-client";
 import { fetchBusinesses } from "@/src/businesses-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
-import { fetchResponsibilities } from "@/src/responsibilities-client";
+import { fetchRoutines } from "@/src/routines-client";
 import { fetchWikiBootstrap } from "@/src/wiki-client";
 import { useCSSVariable } from "uniwind";
 
@@ -114,9 +114,9 @@ export function DrawerPanel({
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });
-  const responsibilitiesQuery = useQuery({
-    queryKey: queryKeys.responsibilities,
-    queryFn: ({ signal }) => fetchResponsibilities(signal),
+  const routinesQuery = useQuery({
+    queryKey: queryKeys.routines,
+    queryFn: ({ signal }) => fetchRoutines(signal),
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });
@@ -159,7 +159,7 @@ export function DrawerPanel({
     const wikiCount = Array.isArray(wikiQuery.data)
       ? wikiQuery.data.length
       : 0;
-    const areaCount = responsibilitiesQuery.data?.areas.length ?? 0;
+    const areaCount = routinesQuery.data?.areas.length ?? 0;
     const activeSchedules = (automationsQuery.data ?? []).filter(
       (a) => a.enabled,
     ).length;
@@ -188,8 +188,8 @@ export function DrawerPanel({
         badge: wikiCount > 0 ? String(wikiCount) : undefined,
       },
       {
-        label: "Responsibilities",
-        href: "/responsibilities",
+        label: "Routines",
+        href: "/routines",
         icon: ListChecksIcon,
         badge: areaCount > 0 ? String(areaCount) : undefined,
       },
@@ -214,7 +214,7 @@ export function DrawerPanel({
     automationsQuery.data,
     businessesQuery.data,
     projectsQuery.data,
-    responsibilitiesQuery.data,
+    routinesQuery.data,
     wikiQuery.data,
   ]);
 

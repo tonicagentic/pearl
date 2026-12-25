@@ -111,9 +111,9 @@ import {
   searchWiki,
 } from "@/lib/db/wiki";
 import {
-  loadResponsibilityWorkspace,
-  readResponsibility,
-} from "@/lib/db/responsibilities";
+  loadRoutinesWorkspace,
+  readRoutine,
+} from "@/lib/db/routines";
 import {
   buildAccountsPayload,
   buildTransactionsPayload,
@@ -193,8 +193,10 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   update_memory: "Updating a memory",
   remove_memory: "Removing a memory",
   list_wiki_pages: "Listing wiki pages",
-  list_responsibilities: "Reading responsibilities",
-  read_responsibility: "Reading a responsibility",
+  list_routines: "Reading routines",
+  read_routine: "Reading a routine",
+  list_responsibilities: "Reading routines",
+  read_responsibility: "Reading a routine",
   search_wiki: "Searching the wiki",
   read_wiki_page: "Reading a wiki page",
   write_wiki_page: "Saving wiki page",
@@ -263,6 +265,8 @@ const READ_ONLY_LOCAL_TOOLS = new Set<string>([
   "read_project_file",
   "list_automations",
   "list_capabilities",
+  "list_routines",
+  "read_routine",
   "list_responsibilities",
   "read_responsibility",
   "list_wiki_pages",
@@ -1426,13 +1430,13 @@ export function createLocalChatTools(input: {
       },
     }),
 
-    list_responsibilities: tool({
+    list_routines: tool({
       description:
-        "List Responsibilities areas, routines (cadence, next due, last done, open task), and checklist templates. Does not include checklist steps — use read_responsibility.",
+        "List Routines areas, routines (cadence, next due, last done, open task), and checklist templates. Does not include checklist steps — use read_routine.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const workspace = await loadResponsibilityWorkspace(userId);
+          const workspace = await loadRoutinesWorkspace(userId);
           return {
             status: "ok" as const,
             areas: workspace.areas.map((area) => ({
@@ -1460,30 +1464,30 @@ export function createLocalChatTools(input: {
             error:
               cause instanceof Error
                 ? cause.message
-                : "Could not list responsibilities.",
+                : "Could not list routines.",
           };
         }
       },
     }),
 
-    read_responsibility: tool({
+    read_routine: tool({
       description:
-        "Read one routine or checklist template by id from list_responsibilities. Returns the checklist and recent completion notes. Report only what comes back.",
+        "Read one routine or checklist template by id from list_routines. Returns the checklist and recent completion notes. Report only what comes back.",
       inputSchema: z.object({ id: z.string().min(1) }),
       execute: async (input) => {
         try {
-          const row = await readResponsibility(userId, input.id.trim());
+          const row = await readRoutine(userId, input.id.trim());
           if (!row) {
-            return { status: "error" as const, error: "Responsibility not found." };
+            return { status: "error" as const, error: "Routine not found." };
           }
-          return { status: "ok" as const, responsibility: row };
+          return { status: "ok" as const, routine: row };
         } catch (cause) {
           return {
             status: "error" as const,
             error:
               cause instanceof Error
                 ? cause.message
-                : "Could not read that responsibility.",
+                : "Could not read that routine.",
           };
         }
       },
@@ -3023,7 +3027,13 @@ export function createLocalChatTools(input: {
       },
     }),
   };
-  return wrapLocalToolsWithReadCache(userId, tools);
+  const compatibilityTools = {
+    ...tools,
+    // Deprecated aliases retained for durable quick-chat sessions.
+    list_responsibilities: tools.list_routines,
+    read_responsibility: tools.read_routine,
+  };
+  return wrapLocalToolsWithReadCache(userId, compatibilityTools);
 }
 
 export type LocalChatTools = ReturnType<typeof createLocalChatTools>;

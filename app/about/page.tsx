@@ -22,7 +22,7 @@ export default function AboutPage() {
         </h1>
         <p className="text-base leading-7 text-muted-foreground">
           Pearl helps independent professionals think, research, write, keep
-          projects and responsibilities current, build products, manage email,
+          projects and routines current, build products, manage email,
           and understand their finances. It runs on the web and on iPhone.
           Durable Jobs continue on Pearl’s server and return when they have a
           result or need approval.
@@ -42,7 +42,7 @@ export default function AboutPage() {
           </li>
           <li>
             Keep goals, projects, tasks, files, wiki documentation,
-            responsibilities, and scheduled work together.
+            routines, and scheduled work together.
           </li>
           <li>
             Use optional connections such as Calendar, Drive, GitHub, Vercel,

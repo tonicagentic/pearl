@@ -342,18 +342,24 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     "Project file upsert is last-write-wins by slug; an identical retry stores identical content.",
   ),
   // Personal Wiki (encrypted life/systems docs).
-  list_responsibilities: policy(
+  list_routines: policy(
     true,
     ["network", "timeout"],
     2,
-    "DB read of responsibilities, no side effect.",
+    "DB read of routines, no side effect.",
   ),
-  read_responsibility: policy(
+  read_routine: policy(
     true,
     ["network", "timeout"],
     2,
     "DB read of one routine or template, no side effect.",
   ),
+  mark_routine_done: write,
+  upsert_routine: write,
+  upsert_routine_template: write,
+  // Deprecated aliases retained for durable eve sessions.
+  list_responsibilities: policy(true, ["network", "timeout"], 2, "DB read of routines, no side effect."),
+  read_responsibility: policy(true, ["network", "timeout"], 2, "DB read of one routine or template, no side effect."),
   mark_responsibility_routine_done: write,
   upsert_responsibility_routine: write,
   upsert_responsibility_template: write,

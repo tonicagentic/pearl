@@ -29,8 +29,8 @@ export function TaskChecklist({ issueId }: { readonly issueId: string }) {
 
   const load = useCallback(async () => {
     const [checklistResponse, workspaceResponse] = await Promise.all([
-      fetch(`/api/responsibilities?checklist=${encodeURIComponent(issueId)}`),
-      fetch("/api/responsibilities"),
+      fetch(`/api/routines?checklist=${encodeURIComponent(issueId)}`),
+      fetch("/api/routines"),
     ]);
     const checklist = await readJson<{ items?: ChecklistItem[] }>(checklistResponse);
     if (!checklistResponse.ok) throw new Error(checklist.error ?? "Could not load the checklist.");
@@ -72,7 +72,7 @@ export function TaskChecklist({ issueId }: { readonly issueId: string }) {
                           : row,
                       ),
                     );
-                    void fetch("/api/responsibilities", {
+                    void fetch("/api/routines", {
                       method: "POST",
                       headers: { "content-type": "application/json" },
                       body: JSON.stringify({
@@ -121,7 +121,7 @@ export function TaskChecklist({ issueId }: { readonly issueId: string }) {
             type="button"
             variant="outline"
             onClick={() => {
-              void fetch("/api/responsibilities", {
+              void fetch("/api/routines", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({
