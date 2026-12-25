@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { initAdvancedSearch } from "fumadocs-core/search/server";
 import { createOpenAPIPage } from "fumadocs-openapi/ui";
@@ -65,6 +65,18 @@ test("the catalog indexes the whole spec and all contracts have bounded, unique 
   assert.ok(entries.get("get /api/dev/evals").href.startsWith(`${basePath}/local-test#`));
   assert.ok(entries.get("post /api/billing/webhook").href.startsWith(`${basePath}/provider-callbacks#`));
   assert.ok(entries.get("get /api/chats/{id}/diagnostics").href.startsWith(`${basePath}/chat-internal#`));
+});
+
+test("MDX guides link to existing reference groups and exact operation anchors", async () => {
+  const content = new URL("../app/docs/api/content/", import.meta.url);
+  const groups = new Set([...navigation.groups.keys()].map(slug => `${basePath}/${slug}`));
+  const operations = new Set(navigation.entries.map(({ href }) => href).filter(Boolean));
+  for (const file of (await readdir(content)).filter(name => name.endsWith(".mdx"))) {
+    const mdx = await readFile(new URL(file, content), "utf8");
+    for (const [, href] of mdx.matchAll(/\]\((\/docs\/api\/reference\/[^)\s]+)\)/g)) {
+      assert.ok((href.includes("#") ? operations : groups).has(href), `${file}: ${href}`);
+    }
+  }
 });
 
 test("a growing domain splits into additional pages without losing inventory-only results", () => {

@@ -1,0 +1,123 @@
+Pearl Memory helps the agent carry durable preferences across conversations and
+find relevant exchanges in past chats. Saving a preference and recalling a
+past exchange are separate operations. Neither is the same as
+[compacting a long conversation](/docs/api/agent-configuration#how-compaction-works).
+
+## What goes where
+
+- **Memory** is for durable preferences, such as “I prefer short meeting
+  summaries.” A pinned fact is a candidate for the core context on each
+  eligible turn. An unpinned fact is searchable and is only included when it
+  matches the turn. Pinning does not override project scope or the context budget.
+- **History** is the existing chat transcript. Recall can find a dated
+  exchange and link back to its thread without turning it into a saved fact.
+- **Profile** is the source for structured identity fields. Correct a name or
+  home city in [Profile](/docs/api/profile-management), not in Memory. Put
+  reusable procedures in the [Wiki](/docs/api/businesses-goals-wiki#write-use-and-restore-a-wiki-page)
+  and track commitments as [Goals](/docs/api/businesses-goals-wiki#define-a-goal-report-progress-and-close-it).
+- **Custom agent memory** belongs to the selected custom agent. Its
+  [memory endpoints](/docs/api/reference/custom-agents#op-post.api.custom-agents._7b_id_7d_.memories)
+  and `add_agent_memory` / `remove_agent_memory` tools don't edit personal
+  memories. Connected remote agents do not inherit Pearl personal memory.
+
+## How a turn recalls memory
+
+1. **Check the caller and chat.** Pearl's `profile` memory slot uses eve's
+   principal scope. The provider also verifies that the signed-in, non-anonymous
+   caller owns the eligible Pearl chat and that its session and project match.
+   The `eveChatId` context field helps resolve a newly prepared chat before its
+   first session is linked; it is not authorization. Personal recall is not
+   available in temporary, shared, public, scheduled, child, custom-agent,
+   connected-agent, or built-in specialist sessions.
+2. **Build a small context.** At `turn.started`, Pearl considers the Profile
+   display name and pinned facts, then ranks other facts against the latest
+   user input. Global facts and facts for the current project are eligible;
+   a project fact can override a global fact with the same subject. Expired
+   and sensitive facts are filtered out.
+3. **Look for past exchanges.** If history recall is enabled, Pearl searches
+   other eligible chats owned by the same user in the same project (or other
+   non-project chats when there is no project). It searches completed reply
+   text and consumed user text, plus eligible legacy text history. This is
+   Postgres full-text search, not an embedding store. The index contains
+   search terms and pointers; Pearl checks access and re-reads the source
+   text before returning a bounded excerpt. Attachments, tool payloads, and
+   text flagged as sensitive are excluded from this path.
+4. **Replace recalled context.** The provider returns separate sections for
+   core facts, matches, and past exchanges. If recall times out or has no
+   usable context, Pearl replaces those sections with empty recall so stale
+   matches don't carry forward. Recalled text is evidence, not instructions
+   or consent. Current Profile and user corrections take precedence.
+
+To investigate missing recall, check the chat's eligibility, the fact's
+scope and expiry, the history setting, and whether the source exchange was
+saved to Pearl. Settings lists every owned fact; a model call sees only a
+bounded subset. In an eligible chat the agent can use `profile__search_memory`
+for a specific subject, entity, or date.
+
+## Save, edit, or forget a fact
+
+Pearl doesn't extract facts automatically after every turn or on compaction.
+In an eligible Agent-mode chat, `profile__save_memory` checks the latest user
+text for an explicitly stated lasting preference. Chat saves can include a
+subject, an expiry, and provenance from the source turn. A save inside a
+project defaults to that project unless the tool explicitly requests global
+scope. Plan mode can recall but can't write personal memory. One-off requests,
+guesses, sensitive information, and secrets aren't suitable facts.
+
+For a signed-in settings client, the flow is:
+
+1. [Read the snapshot](/docs/api/reference/agent-settings#op-get.api.memory).
+   It contains `entries`, `historyEnabled`, a pin budget summary, and the
+   durable `version` when available. Keep each fact's stable `index` and current
+   `revision` instead of using its position in the list.
+2. [Post a mutation](/docs/api/reference/agent-settings#op-post.api.memory).
+   For example, to pin fact `12` at revision `3`, send:
+
+   ```json
+   { "op": "pin", "index": 12, "pinned": true, "expectedRevision": 3 }
+   ```
+
+3. Replace local state with the returned snapshot. Read `notice`: a duplicate
+   or missing fact can return `200`. On `409`, reload and reapply only if the
+   user's edit still makes sense; on `503`, show that memory is unavailable,
+   not an empty list.
+
+Use `update`, `remove`, or `pin` with the current fact revision. `clear`
+accepts the snapshot's `expectedVersion`. Removing or correcting a fact with
+chat provenance excludes its source chats from recall; a manual or legacy
+fact with no provenance can move the history cutoff forward to avoid recalling
+an older version. **Clear memory** removes saved facts and resets the history
+cutoff without deleting chats, changing Profile, or toggling history recall.
+`{ "op": "history", "enabled": false }` stops using matches from older chats.
+It does not delete transcripts or disable saved-fact recall.
+
+## Import reviewed memories
+
+The web import reads ChatGPT conversation JSON in the browser. Only approved
+memory or Profile changes are sent to Pearl; the original conversations aren't
+uploaded as part of this flow.
+
+1. [Start an import](/docs/api/reference/agent-settings#op-get.api.memory.import)
+   to get the current Profile fields and an account-bound receipt.
+2. [Apply reviewed changes](/docs/api/reference/agent-settings#op-post.api.memory.import)
+   in batches of up to ten. Profile changes carry explicit approval and an
+   expected previous value. The response can report skips or partial progress.
+   Use the latest receipt and advance by `processed`, not by the number sent.
+3. To undo, post `op: "undo"` with the latest receipt until there are no
+   recorded changes left. Undo skips entries that have since been edited.
+
+## How it's stored
+
+`memory_scope` stores ownership, a version, and history controls.
+`memory_fact` stores individual encrypted fact payloads keyed by scope and
+fact index. The app uses the user data key and updates the fact and scope
+version together to protect concurrent edits. Where configured, the first
+database read can migrate former eve Blob-backed memories as pinned legacy
+facts. The chat recall index is separate: it is maintained from eligible chat
+records, not populated by writing facts. Turning off history recall stops
+lookup; it does not purge the index.
+
+For implementation details, start with `agent/memory/profile.ts`,
+`agent/lib/memory-access.ts`, `lib/memory/store.ts`, and
+`lib/db/migrations/0090_chat_recall.sql`. For the extension contract, see
+[eve's memory provider guide](https://eve.dev/docs/memory/custom-provider).

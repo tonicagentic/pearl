@@ -15,7 +15,8 @@ export const repoSlug = z.string().max(140)
   .toLowerCase().describe("GitHub owner/repo, not a URL.");
 
 export const branchName = z.string().max(240)
-  .regex(/^[a-z0-9_][a-z0-9_.-]*(?:\/[a-z0-9_][a-z0-9_.-]*)*$/i)
+  // OpenAPI patterns have no flags; spell out both ASCII cases.
+  .regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/)
   .refine(name => !name.includes("..") && !/\.lock(?:\/|$)|\.$|^refs\/|^HEAD$/i.test(name));
 export const featureBranch = branchName.refine(name => !DEFAULT_BRANCH_NAMES.has(name.toLowerCase()));
 export const commitSha = z.string().regex(/^[a-f0-9]{40}$/).describe("Full git rev-parse HEAD SHA.");

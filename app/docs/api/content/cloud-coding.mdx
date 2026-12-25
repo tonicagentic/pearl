@@ -1,0 +1,160 @@
+Pearl runs Code turns in the current eve conversation. Project Code adds a
+saved workspace: the user chooses which repository branches and folders a
+private coding thread can work in.
+
+## Connect GitHub and attach a repository
+
+Sign in to a personal Pearl account. Follow [Connections](/docs/api/connections)
+to authorize `github` through
+[`POST /api/connections/authorize`](/docs/api/reference/integrations#op-post.api.connections.authorize).
+Open the returned URL and complete the grant. Use
+[`GET /api/repos`](/docs/api/reference/project-code#op-get.api.repos) to populate
+the picker. Check `connected` even on HTTP `200`; use `hasNext` in paginated
+mode or `truncated` with `all=1`. If a repository is missing, check the grant
+and organization access. Listing a repository does not establish push access.
+
+Link the repository to an owned project with
+[`POST /api/projects/{id}/pins`](/docs/api/reference/project-tracking#op-post.api.projects._7b_id_7d_.pins).
+Send `{ pinId }` for an existing Workbench pin, or `{ fullName: "owner/repo" }`
+to reuse or create a pin. A pin is a project attachment, not a GitHub grant.
+
+## Select the roots and branches
+
+[`GET /api/projects/{id}/code`](/docs/api/reference/project-code#op-get.api.projects._7b_id_7d_.code)
+returns the project's `settings`, available `roots`, and saved Project Code
+`sessions`. Select roots by their returned `id`, not by the GitHub numeric
+repository ID. Use
+[`PATCH /api/projects/{id}/code`](/docs/api/reference/project-code#op-patch.api.projects._7b_id_7d_.code)
+to set `root.defaultRef` on a repository root or add a branchless root with
+`addFolder: { alias }`. Set `root.defaultRef` to `null` to clear the override.
+
+For each repository in a new thread, Pearl resolves the starting branch from
+the selected `ref`, then the project's `defaultRef` for that root, then
+GitHub's default branch. Pass a branch name like `release/next`, not a tag,
+commit SHA, or `refs/heads/` path. Omit `ref` for folder roots. The session
+records the resolved starting branch, not a frozen commit or the current
+worktree branch after a local switch.
+
+## Start or reopen a coding thread
+
+For the first turn, prewarm an empty
+[eve session](/docs/api/reference/eve-sessions#op-post.eve.v1.session) and pass
+its session state to [`POST /api/chats/prepare`](/docs/api/reference/chat#op-post.api.chats.prepare).
+Binding the writer before sending matters: Code tools resolve the owned
+Pearl chat from the active eve session ID. Use one to eight distinct roots.
+
+```json
+{
+  "requestId": "c37a1f7a-7b09-4a2d-b1ef-82c18ccb8af3",
+  "projectId": "your-project-id",
+  "kind": "chat",
+  "workMode": "coder",
+  "session": { "sessionId": "your-prewarmed-session-id", "streamIndex": 0 },
+  "codeWorkspace": {
+    "roots": [{ "id": "ffaeae33-9779-4add-acf1-1b985c6cb573" }]
+  },
+  "message": "Add tests for the project settings form and run the test suite."
+}
+```
+
+Replace the example IDs with real values. This example uses the root's
+default branch; set `ref` on that entry to choose another. Preparation
+saves the selection and pending text; it neither runs the model nor opens
+the sandbox. Check `allowed` in the response. Then send the actual turn to
+[`POST /eve/v1/session/{sessionId}`](/docs/api/reference/eve-sessions#op-post.eve.v1.session._7b_sessionId_7d_)
+with `eveChatId` set to `chat.id` and
+`eveAgentMode: "agent"` in `clientContext`. Plan mode does not enable Code
+execution tools. Follow the [eve stream](/docs/api/streaming-and-retries) and
+[checkpoint the chat](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync)
+as for other turns.
+
+To reopen, use the saved Code session's `id` as the **Pearl chat ID**, not
+the eve session ID. Reuse that chat's saved eve state for follow-ups. Its
+root selection is fixed: start a new coding thread to select different
+roots or starting branches. An ordinary Code turn without a Project Code
+selection can use a separate per-repository checkout; it does not create a
+Project Code session.
+
+## Open, inspect, and edit the workspace
+
+The first workspace tool or file request can open a Vercel Sandbox. Selected
+roots share that VM; folder roots mount their own persistent Drives, not the
+project's general Drive. A later request can resume the checkout with
+uncommitted changes intact without resetting it or fetching a new branch tip.
+The workspace belongs to the Pearl chat, not to the current eve writer.
+
+For new sandboxes, project `cloudVcpus` and `cloudTimeoutMinutes` override
+[account sandbox settings](/docs/api/reference/agent-settings#op-get.api.sandbox-settings);
+set either override to `null` to inherit the account value. The deployment
+can cap the timeout. The API stores `defaultEnvironment: "local"` as a
+preference, but this workspace API still provisions in the cloud. It does
+not start a local checkout or fall back to one if cloud access is unavailable.
+The shared shell does not receive GitHub credentials or Vercel project secrets.
+
+Use [`GET /api/chats/{id}/code-files`](/docs/api/reference/project-code#op-get.api.chats._7b_id_7d_.code-files)
+with a selected `rootId`. Omit `path` to list the root; use `action=read` or
+`action=diff` with a root-relative file path. The diff compares the working
+file with local `HEAD`, not the PR base; a folder has no Git diff.
+[`PATCH /api/chats/{id}/code-files`](/docs/api/reference/project-code#op-patch.api.chats._7b_id_7d_.code-files)
+saves an existing UTF-8 file with `{ rootId, path, text, version }` using the
+version from the read. Reload and reconcile before saving on `409`. A save
+changes the workspace only; it does not commit or push.
+
+## Show progress and handle access changes
+
+The `sessions` list describes saved chats, not VM health. Show turn progress
+from [eve events](/docs/api/rendering-stream-events): `call.started` and
+`call.settled` track tool execution, and `interaction.opened` can carry an
+approval request. Render the choices from the interaction and send the
+answer to the same eve session. A completed reply is not proof that a
+particular tool or GitHub action succeeded.
+
+- `401` means sign-in is required. `402` means cloud access is unavailable
+  under the current plan or usage limit. With billing enabled, ordinary
+  accounts need Pearl Monthly and remaining access to cloud compute.
+- `403` can mean missing GitHub access or a revoked root. Pearl rechecks all
+  selected roots before opening the workspace. Unlinking and relinking a
+  pin creates a new `bindingGeneration`; it does not restore access to the
+  old workspace. Start a new Code session with the current roots.
+- `400` can mean an invalid branch, path, or unsupported file. `404` can
+  mean the project, chat workspace, root, or file is missing. `413` means
+  a file or directory result exceeded the editor's limits or wasn't text.
+- On `409`, reload the affected settings, chat, or file before retrying.
+  If the roots no longer match or the checkout is missing, start a new
+  thread. On `410`, the sandbox or its snapshot is unavailable; Pearl did
+  not replace the old checkout. Start a new Code session. `503` can
+  indicate a temporary workspace, database, or GitHub failure.
+- Prepare can return HTTP `200` with `allowed: false` and `retryAfter`
+  in seconds. If the prepare response was lost, retry the same payload
+  and request ID during the replay window. If delivery is uncertain,
+  [resume the stream](/docs/api/streaming-and-retries) before considering
+  another send.
+
+## Review changes before publishing
+
+Review the workspace diff and test results before asking Pearl to publish.
+The Code ship-access check can return an authorization or grant-management
+URL when GitHub access needs attention. `repo_push` is a separate eve tool
+call targeting an exact local commit and a feature branch in the same
+repository. It requires approval by default;
+[Coder settings](/docs/api/reference/agent-settings#op-get.api.coder-settings)
+can preapprove feature-branch pushes. Default-branch and force pushes
+are not supported by this path.
+
+`repo_draft_pr` always requires approval. Pearl checks that the remote
+branch still points to the chosen commit and can return an existing open
+PR instead of creating another. The tool defaults to draft; ready for
+review and merged are separate states. `merge_pr` requires separate
+approval before squash-merging and rechecks the approved head, draft
+status, mergeability, and green GitHub checks. Missing check evidence is
+not green. Use tool results for the PR receipt and
+[`GET /api/workbench/pins/{id}/status`](/docs/api/reference/workbench#op-get.api.workbench.pins._7b_id_7d_.status)
+for repository PR and deployment status. A PR does not approve a deployment.
+
+## Keep external agents separate
+
+[Connected agents](/docs/api/reference/agent-directory#op-get.api.connected-agents)
+are separate eve deployments linked by the user. Selecting one via
+`clientContext.eveRemoteAgentId` delegates to that deployment using its own
+stored bearer credential. This does not start Pearl Code or share its
+workspace, repository grants, or whole transcript with the remote agent.

@@ -1,0 +1,44 @@
+Start with what you're trying to build. Each guide explains which records
+are involved, what the client calls, and where to look for success or failure.
+Use the [API reference](/docs/api/reference) for exact request and response
+schemas, or the [endpoint catalog](/docs/api/catalog) to find a route by name.
+
+## Plan, organize, and automate
+
+- [Scheduled](/docs/api/scheduled-routines#schedule-a-prompt): run an agent
+  prompt later and check what happened.
+- [Routines](/docs/api/scheduled-routines#track-and-complete-a-routine):
+  set up recurring human work, follow a checklist, and log completion.
+- [Businesses](/docs/api/businesses-goals-wiki#set-up-a-business-and-track-an-obligation):
+  set up an entity, group related entities, and record obligations.
+- [Goals](/docs/api/businesses-goals-wiki#define-a-goal-report-progress-and-close-it):
+  define an outcome, report progress, and close it when achieved.
+- [Wiki](/docs/api/businesses-goals-wiki#write-use-and-restore-a-wiki-page):
+  write playbooks, use them in chat, and restore earlier versions. Use
+  [Memory](/docs/api/memory) for personal preferences and chat recall.
+- [Files and artifacts](/docs/api/files): handle chat attachments, project
+  files, generated outputs, and connected Drive files.
+- [Finances](/docs/api/finances): set up the owner or business context,
+  connect financial accounts, and review or reconcile records.
+- [Cloud coding](/docs/api/cloud-coding): connect a repository, start a
+  Project Code chat, and follow changes through review.
+
+## Manage access and the account
+
+- [Connections](/docs/api/connections): connect external services, check what
+  access is available, and recover or disconnect an account.
+- [Billing and usage](/docs/api/billing-and-usage): find the Pearl subscription,
+  plan and usage state, and billing portal. This is separate from the
+  personal and business Finances features.
+- [Profile management](/docs/api/profile-management): manage the login account
+  and Profile data used by the agent. Use [Authentication](/docs/api/authentication)
+  when integrating sign-in or choosing credentials for a client.
+
+## Know which surface you're calling
+
+A workflow can cross an authenticated Pearl HTTP route, a web-only server
+action, or a tool in an eve turn. These aren't interchangeable. Use the
+documented client endpoints for HTTP integrations, and follow structured
+[interaction events](/docs/api/streaming-and-retries) when an agent needs
+approval or sign-in. Provider webhooks and service-triggered jobs appear in
+the reference for operators; they aren't substitutes for client actions.

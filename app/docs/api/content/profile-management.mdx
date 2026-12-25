@@ -1,0 +1,81 @@
+Pearl keeps personal context (such as a birthday) separate from the Better
+Auth account used to sign in. Memory is separate from both.
+
+## Edit personal details
+
+On the web, go to **Settings → Personal profile** (`/settings/identity`)
+for display name and birthday, or **Sizing profile** for clothing sizes.
+These forms use server actions. In Expo, tap your account card in Settings
+and edit **Birthday** or **Clothing sizes** in **Personal details**.
+The native account name editor also updates the Better Auth name and
+attempts to mirror it to the personal profile. A web display-name edit
+only changes the personal profile.
+
+For API clients, [`GET /api/profile`](/docs/api/reference/account#op-get.api.profile)
+returns the signed-in viewer and a `profile` that can be `null` before the
+first save. Both profile operations require a non-guest viewer and durable
+database storage. Send a [web cookie or native bearer token](/docs/api/authentication).
+
+## Save without overwriting newer edits
+
+Send only changed fields to
+[`POST /api/profile`](/docs/api/reference/account#op-post.api.profile).
+Omitted fields stay unchanged; `null` or blank text clears a field.
+Use a real `YYYY-MM-DD` date for a birthday; Pearl rejects future dates
+and derives age instead of storing an editable age field.
+
+Include `expected` with the last value you actually reviewed for every
+changed field, using `null` if it was unset. For example, to clear a
+display name that was previously `Sam`:
+
+```json
+{ "displayName": null, "expected": { "displayName": "Sam" } }
+```
+
+Without `expected`, the update doesn't check for a conflict. On `409`,
+reload the profile and review your changes against the new values before
+saving again. On `400`, correct the submitted values. Expo can queue
+personal-details edits when offline; **Pending sync** means the server
+hasn't confirmed the save.
+
+## Manage sign-in methods
+
+The Expo **Account** screen manages the account name and photo, email,
+password, and supported Google or Apple sign-in methods. These are not
+part of the web **Personal profile** form.
+
+- [`POST /api/auth/update-user`](/docs/api/reference/better-auth-accounts#op-post.api.auth.update-user)
+  edits the Better Auth account name or image.
+  [`POST /api/auth/change-email`](/docs/api/reference/better-auth-accounts#op-post.api.auth.change-email)
+  starts an email change. Follow the confirmation sent to the current
+  inbox when prompted; don't assume success means the address already changed.
+- [List sign-in methods](/docs/api/reference/account#op-get.api.account.providers)
+  before unlinking. [Pearl's provider operation](/docs/api/reference/account#op-post.api.account.providers)
+  can set an initial password or unlink a linked provider, but won't
+  remove the last sign-in method. Use
+  [Change password](/docs/api/reference/better-auth-accounts#op-post.api.auth.change-password)
+  with the current password to replace an existing one, or
+  [request a reset](/docs/api/reference/better-auth-sign-in#op-post.api.auth.request-password-reset).
+- Link a configured provider through
+  [Better Auth](/docs/api/reference/better-auth-accounts#op-post.api.auth.link-social).
+  Linking for sign-in doesn't authorize Gmail, Drive, or other tools;
+  manage those under [Connections](/docs/api/connections).
+
+## Export or delete an account
+
+Export before deleting. Select **Export all data** in Expo Settings or
+**Export all data (.zip)** on the web **Activity** or **Memory** page.
+[`GET /api/account/export`](/docs/api/reference/account#op-get.api.account.export)
+requires sign-in and durable storage. The ZIP includes a README describing
+what it contains. Keep the archive private.
+
+Use **Delete account** in Expo **Account** for permanent removal.
+[`DELETE /api/account`](/docs/api/reference/account#op-delete.api.account)
+requires a signed-in viewer in email or Vercel auth mode and rejects a
+nonmatching `Origin` when one is sent. Deletion removes the Pearl account,
+owned records and sessions. The app clears its local sign-in state on
+success; API clients should also discard their saved credentials.
+
+Pearl attempts Stripe cancellation and external grant cleanup, but those
+steps are best effort. Account deletion doesn't cancel an App Store
+subscription; cancel it separately in Apple subscription settings.

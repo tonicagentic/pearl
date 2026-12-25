@@ -4,6 +4,13 @@ This document explains the eve chat template end to end. It is written for
 future maintainers who need to understand why the app is shaped this way, where
 state lives, how messages stream, and how to safely change the chat experience.
 
+For the overview across web, iOS, and macOS, see the
+[Chat architecture guide](../app/docs/api/content/architecture.mdx)
+(`/docs/api/architecture` in the developer portal). The
+[Agent configuration guide](../app/docs/api/content/agent-configuration.mdx)
+covers server-side model routing, tool policies, and compaction. This file
+goes deeper on the web client.
+
 The short version: this is not a generic stateless chat UI. The browser talks to
 an eve agent through same-origin `/eve/v1/*` routes, persists eve stream events
 and the eve session cursor in either browser storage or Postgres, and uses a
@@ -87,11 +94,10 @@ eve where to resume from in the remote session stream. The local
 Do not treat those indices as interchangeable.
 
 Long-term memory is separate from both app-chat persistence and eve session
-history. `agent/memory/profile.ts` scopes a bounded, model-maintained document
-to the authenticated eve principal. On Vercel, the slot stays disabled until an
-`EVE_MEMORY_BLOB_*` store is configured; generic `BLOB_*` variables are
-intentionally ignored. The setup script provisions that private Blob store. In
-local development, eve uses process-local memory.
+history. `agent/memory/profile.ts` scopes recall to the current principal.
+Hosted memory uses encrypted facts in Postgres (`memory_scope` and
+`memory_fact`); `EVE_MEMORY_BLOB_*` is used to import legacy documents if
+configured. Local development uses process-local memory.
 
 ## Rendering Strategy
 

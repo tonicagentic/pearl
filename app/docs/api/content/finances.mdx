@@ -1,0 +1,119 @@
+## Open the finance workspace
+
+Finances tracks a user's bank accounts, transactions, bills, and budgets.
+Use a [Pearl session cookie or bearer token](/docs/api/authentication).
+This is bookkeeping, not a way to move money or manage the user's Pearl
+subscription. For Pearl plans, payments, and usage, see
+[Billing and usage](/docs/api/billing-and-usage).
+
+Start with [`GET /api/v1/accounts`](/docs/api/reference/bank-accounts#op-get.api.v1.accounts).
+It separates register accounts, connected bank feeds, and archived accounts.
+Use account IDs for the register and statements, and feed item IDs for sync
+or reconnect. For monthly views, read the
+[spending summary](/docs/api/reference/finance-plans#op-get.api.v1.finances.spend-summary)
+or [budget](/docs/api/reference/finance-plans#op-get.api.v1.finances.budget).
+Budget writes go through the
+[budget endpoint](/docs/api/reference/finance-plans#op-post.api.v1.finances.budget).
+
+## Link or reconnect a bank
+
+Plaid is the bank and card feed provider in Finances. Manual transactions do
+not require Plaid Link. Xero is not a connectable feed in the current
+workspace. For other integrations, see [Connections](/docs/api/connections).
+
+1. [List entities](/docs/api/reference/accounting#op-get.api.v1.entities) and
+   choose the owner for the accounts being linked. The first-party client can
+   [create an individual entity](/docs/api/reference/accounting#op-post.api.v1.entities)
+   when none exists.
+2. Call [`POST /api/v1/plaid/link-token`](/docs/api/reference/bank-accounts#op-post.api.v1.plaid.link-token)
+   and open Plaid Link with the returned `linkToken`. Use an empty body or
+   `{}` for a new connection. If the user exits Link, do not call exchange.
+3. On success, call
+   [`POST /api/v1/plaid/exchange`](/docs/api/reference/bank-accounts#op-post.api.v1.plaid.exchange)
+   with `publicToken` and `entityId`. It links the feed and attempts the first
+   import. A successful response can still contain a pending or failed import;
+   inspect `sync` and `feeds`.
+4. To reconnect an existing feed, pass `{ plaidItemId }` to both endpoints,
+   with a successful Link update in between. To relink an archived account,
+   run new Link and send `relinkAccountId` with the new exchange.
+
+The [sandbox link endpoint](/docs/api/reference/bank-accounts#op-post.api.v1.plaid.sandbox-link)
+is available only on a Plaid sandbox deployment. A deployment without Plaid
+configuration returns `503` from Link or sync routes.
+
+## Sync and show bank status
+
+Request a [single-feed sync](/docs/api/reference/bank-accounts#op-post.api.v1.plaid.items._7b_id_7d_.sync)
+or [sync all feeds](/docs/api/reference/bank-accounts#op-post.api.v1.plaid.sync-all).
+`allowRefresh: false` checks for updates Plaid already has without asking the
+bank for a refresh. Even with refresh enabled, it may be skipped. Check each
+result; a sync-all HTTP `200` does not mean every item succeeded.
+
+- For `linked`, `importing`, `syncing`, or `awaiting_bank`, show progress and
+  refetch accounts. Do not equate an empty register with a completed import.
+- For `login_required` or `reconnect`, offer Plaid Link update mode. For
+  `error` or `retry`, offer sync again. Refresh accounts after a failed sync
+  too; it may have changed the connection status.
+- `lastSuccessfulUpdate` is Plaid's last known institution check;
+  `lastSyncedAt` is Pearl's import time. A `lastRefreshedAt` newer than the
+  bank check means Pearl asked for a refresh, not that the bank responded.
+
+Plaid webhooks and scheduled bookkeeping run server-side; clients do not
+call those routes. Refresh finance reads after an import. Classification may
+still be queued even after balances or transactions have updated.
+
+## Read, edit, and review transactions
+
+Use the [register list](/docs/api/reference/accounting#op-get.api.v1.transactions)
+for account activity, or the [finance transaction list](/docs/api/reference/finance-records#op-get.api.v1.finances.transactions)
+for the workspace transaction view. Follow each endpoint's pagination.
+[Create a manual transaction](/docs/api/reference/accounting#op-post.api.v1.transactions)
+for an existing account. [Patch a register row](/docs/api/reference/accounting#op-patch.api.v1.transactions._7b_id_7d_)
+to change its category, merchant, linked bill, or transfer classification.
+Ordinary edits do not set a default for future imports; explicitly request
+`learnMerchant` to do that. Merchant default changes and single-row
+mark/undo review actions require the latest `expectedRevision`. Reload on `409`.
+
+There are separate review flows:
+
+- **Bank changes.** [List the Plaid review queue](/docs/api/reference/bank-accounts#op-get.api.v1.plaid.reviews)
+  using `nextCursor`. [Post a decision](/docs/api/reference/bank-accounts#op-post.api.v1.plaid.reviews)
+  with the row ID and one of its allowed actions (`keep`, `skip`, `import`).
+  `keep` leaves the entry in the register without marking it reviewed;
+  `skip` leaves a held import out. On `409`, reload the queue.
+- **Classification.** [Preview a rule](/docs/api/reference/finance-rules#op-post.api.v1.finances.automation)
+  without saving it, then [save the rule](/docs/api/reference/finance-rules#op-post.api.v1.finances.bank-rules).
+  To process the register now, [run classification](/docs/api/reference/finance-rules#op-post.api.v1.finances.run-classify).
+  [List classification reviews](/docs/api/reference/finance-rules#op-get.api.v1.finances.automation)
+  and [resolve them](/docs/api/reference/finance-rules#op-patch.api.v1.finances.automation)
+  separately from Plaid bank changes.
+- **Register review.** [List posted rows awaiting review](/docs/api/reference/bank-accounts#op-get.api.v1.accounts._7b_id_7d_.uncleared),
+  then [mark or undo review](/docs/api/reference/bank-accounts#op-post.api.v1.accounts._7b_id_7d_.reconcile)
+  for selected rows. A row must be posted, categorized, and free of a
+  flagged bank change before you can mark it reviewed.
+  `cleared` means reviewed, not matched to a statement.
+- **Statement reconciliation.** [Read statements](/docs/api/reference/bank-accounts#op-get.api.v1.accounts._7b_id_7d_.statements)
+  and [preview a CSV or update a statement](/docs/api/reference/bank-accounts#op-post.api.v1.accounts._7b_id_7d_.statements).
+  A preview does not import transactions. Match posted activity to a draft
+  statement, then close it separately. Send the latest statement revision
+  when editing, matching, closing, or reopening.
+
+Expo can queue supported manual edits through the
+[offline finance endpoint](/docs/api/reference/finance-records#op-post.api.v1.finances.offline).
+Retry an identical edit with the same `mutationId` to recover its receipt.
+Do not treat a locally queued edit as committed. Bank sync and review actions
+require an online connection.
+
+## Disconnect a bank and protect finance data
+
+[Disconnect the feed](/docs/api/reference/bank-accounts#op-delete.api.v1.plaid.items._7b_id_7d_)
+to archive its accounts while keeping their transaction history. The response
+separates local archive from Plaid revocation: `revoked: false` means Pearl
+could not confirm revocation. Permanently deleting an archived account is a
+[separate confirmed action](/docs/api/reference/bank-accounts#op-delete.api.v1.plaid.accounts._7b_id_7d_.permanent)
+that removes its transactions and can change past reports.
+
+Bank sign-in happens in Plaid Link. Pearl exchanges the temporary token
+server-side and stores the Plaid access token encrypted; it is not returned
+to the client. Finance reads and writes are scoped to the signed-in user.
+Keep financial payloads and Link tokens out of client logs.

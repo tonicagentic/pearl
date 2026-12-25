@@ -1,0 +1,78 @@
+Pearl and eve do different jobs. **Pearl owns the chat you see in the
+sidebar. eve owns the session that runs the agent.** The web, iOS, and
+macOS apps use both APIs for durable agent chat.
+
+## One origin, two APIs
+
+- [`/api/chats/*`](/docs/api/reference/chat) manages Pearl chat records,
+  titles, projects, saved transcript events, and the checkpoint used to reopen
+  a chat on another device.
+- [`/eve/v1/*`](/docs/api/reference/eve-sessions) handles agent sessions,
+  message delivery, tool calls and approvals, and the live event stream.
+
+Both use the Pearl server URL. Next.js handles Pearl's application API;
+`withEve` routes the agent requests to the eve service. The eve channel
+validates the same Pearl sign-in as the app: a Better Auth cookie on web,
+or a bearer token in the native apps. The sign-in session proves **who you
+are**; the eve session identifies **which agent conversation to continue**.
+
+Pearl's `chatId` stays stable as you move between devices. The chat
+record can hold an eve `sessionId` and its saved `streamIndex`. The two
+IDs aren't interchangeable, and an eve session created directly through
+the SDK doesn't automatically become a chat in Pearl.
+
+For the server-side model, tools, memory, and compaction settings, see
+[Agent configuration](/docs/api/agent-configuration).
+
+## What happens when you send a message
+
+1. **Prepare the chat.** For the database-backed prepare flow, the client
+   calls [`POST /api/chats/prepare`](/docs/api/reference/chat#op-post.api.chats.prepare)
+   with a `requestId` for that logical send. Pearl creates or updates the
+   chat, records the pending text, and checks whether the send can proceed.
+   Preparation does not start a model call. Some clients can warm up an
+   empty eve session first to reduce latency.
+2. **Deliver the message to eve.** The client sends the first message via
+   `POST /eve/v1/session`, or sends to `POST /eve/v1/session/{sessionId}`
+   if it already has a session. The receipt confirms eve accepted the
+   message, not that a reply is ready. eve runs the turn, including model
+   calls, tools, and any waits for approval or input.
+3. **Read the live events.** `GET /eve/v1/session/{sessionId}/stream`
+   returns newline-delimited JSON (NDJSON). The client turns events into
+   reply text, tool progress, and prompts for input. This isn't the feed
+   for [thread-list updates and push notifications](/docs/api/thread-list-and-notifications),
+   which summarize where attention is needed.
+4. **Save a checkpoint.** Pearl saves transcript events and the eve cursor
+   together. Web uses its chat persistence layer; native clients can write
+   through [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync).
+   In database-backed mode those records are in Postgres. When you reopen
+   the chat, the client renders that saved history and can reattach to eve
+   from the next unread line.
+
+If the connection drops, reconnect the **read** from the saved cursor.
+Don't resend the message just because no response arrived: eve may
+already have accepted it. If the **prepare** response was lost instead,
+retry the same payload and `requestId` during its replay window. See
+[Streaming and retries](/docs/api/streaming-and-retries) for cursor conflicts
+and retry behavior.
+
+## How each client connects
+
+- **Web** uses `useEveAgentRuntime` from `@assistant-ui/eve`. The runtime
+  handles streaming inside the chat UI; Pearl hooks into it to prepare
+  sends, persist events, and restore the active chat.
+- **iOS (Expo)** uses `SessionStore` from `eve/client` for chat and `Client`
+  for operations such as ending a session. It reads the current bearer
+  credential for each request and restores the saved eve session and
+  events when opening a chat. See [Rendering stream events](/docs/api/rendering-stream-events)
+  for how Expo turns that state into a live thread.
+- **macOS (SwiftUI)** implements the same protocol with Swift's `URLSession`
+  in `EveSessionClient`. It sends the Pearl bearer credential, decodes
+  NDJSON, and resumes with `startIndex`. Eligible short questions can
+  instead use [`POST /api/chat/quick`](/docs/api/reference/chat-legacy#op-post.api.chat.quick);
+  that path does not start a new eve session for the quick reply.
+
+The [eve Client SDK guide](https://eve.dev/docs/guides/client) is a good
+starting point for a script that only needs the agent. To build a client
+whose chats also appear in Pearl, follow [Send a chat turn](/docs/api/send-a-chat-turn)
+and use the Pearl persistence API as well.

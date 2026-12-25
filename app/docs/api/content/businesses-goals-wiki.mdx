@@ -1,0 +1,110 @@
+Use **Businesses** for an entity's setup and obligations, **Goals** for
+outcomes you want to track, and **Wiki** for reference material and
+playbooks. Goals can belong to a project or stand alone. A Business is a
+finance entity hub, not a project or a team access role. Wiki pages belong
+to the signed-in user and can nest under other pages; they are not Business
+or Goal records.
+
+The HTTP operations below are Pearl app contracts: use a signed-in browser
+session or native bearer token as described in
+[Authentication](/docs/api/authentication). React Server Actions are
+internal to the web app. Agent tools and skills run inside a chat; they
+are not HTTP routes. None of these workspace flows requires a scheduler
+credential.
+
+## Set up a business and track an obligation
+
+1. [List business hubs](/docs/api/reference/businesses#op-get.api.businesses)
+   or [create one](/docs/api/reference/businesses#op-post.api.businesses)
+   with `name` and `taxClass`. Keep the returned `createdId`. Creation
+   seeds setup items and, where available, suggested obligations for the
+   formation state. Review them before treating them as filing deadlines.
+2. [Read the business hub](/docs/api/reference/businesses#op-get.api.businesses._7b_id_7d_)
+   to get the primary entity, member entities, setup checklist, obligations,
+   and related resources. A `member` link groups an existing entity with
+   the hub. It is not a user invitation or an ownership stake.
+3. [PATCH the hub](/docs/api/reference/businesses#op-patch.api.businesses._7b_id_7d_)
+   with `resource: "obligation"` and a `payload` containing the title,
+   kind, jurisdiction, due date, and recurrence. Omit the resource ID to
+   create it. To record a filing, send its `id`, `status: "filed"`, and the
+   existing core fields, including `dueDate`; optionally send
+   `proofDocumentId` or `linkedIssueId`. Resource payloads are not
+   field-by-field patches. Use the returned hub to verify the change.
+   This records work already done; it does not file anything with an
+   authority or create a Scheduled automation.
+
+Use the returned checklist IDs when updating a `setup_item`; that branch
+does not create new items. [DELETE on the detail route](/docs/api/reference/businesses#op-delete.api.businesses._7b_id_7d_)
+takes `resource` and `resourceId` and deletes the resource, not the hub.
+Business creation and new-resource writes have no documented idempotency
+key. If the response is lost, reload before sending another create.
+
+To discuss a hub in context, [create a chat](/docs/api/reference/chat#op-post.api.chats)
+with `businessEntityId` set to the hub ID, then
+[send a turn](/docs/api/send-a-chat-turn) using the returned chat ID.
+In chat, `read_business_hub` reads the hub and `upsert_business_obligation`
+records an obligation. These tools are separate from the Business HTTP
+operations.
+
+## Define a goal, report progress, and close it
+
+1. [Create a goal](/docs/api/reference/goals-and-work#op-post.api.goals)
+   with `title` and optional `notes` and `targetDate` (`YYYY-MM-DD`). Use
+   `projectId` to attach it to an owned project or leave it out for a
+   standalone goal. Use the same `Idempotency-Key` if retrying a create.
+   A project client can instead
+   [create under that project](/docs/api/reference/project-tracking#op-post.api.projects._7b_id_7d_.goals).
+2. [Read goal detail](/docs/api/reference/goals-and-work#op-get.api.goals._7b_id_7d_)
+   for the goal and its linked tasks, chats, notes, and updates. You can
+   [create a goal chat](/docs/api/reference/chat#op-post.api.chats) with
+   `goalId`, or [post an update](/docs/api/reference/goals-and-work#op-post.api.goals._7b_id_7d_.updates)
+   with `body` and optional `progressStatus`: `on_track`, `ahead`, `behind`,
+   or `at_risk`. Reuse the same body `mutationId` when retrying that post.
+   Progress is separate from the goal's `active` or `done` status.
+3. When the outcome is achieved,
+   [PATCH the goal](/docs/api/reference/goals-and-work#op-patch.api.goals._7b_id_7d_)
+   with `status: "done"`. To guard against concurrent edits, set
+   `If-Unmodified-Since-Ms` to the last observed `updatedAt` in epoch
+   milliseconds. On `409`, reload and reconcile before retrying.
+
+The web Goals form uses React Server Actions such as `createGoalAction`
+and `updateGoalAction`; native clients call the HTTP routes above. The
+chat `goals` skill is a guided interview that helps define what done
+looks like, a target date if wanted, and optional project filing. The skill
+does not write anything itself: `create_goal` saves the outcome and
+`update_goal` changes it, both with eve's `once()` approval policy. In
+chat, `create_goal` defaults to the attached project when none is specified.
+
+## Write, use, and restore a Wiki page
+
+1. [List Wiki pages](/docs/api/reference/notes-and-wiki#op-get.api.wiki)
+   for the tree metadata. `bootstrap=1` can initialize it and returns the
+   page ID to open. [Create a page](/docs/api/reference/notes-and-wiki#op-post.api.wiki)
+   with `title`, `markdown`, and optional `parentId`. Set `pageKind` to
+   `"instruction"` for a playbook you intend to use in chat. Reuse an
+   optional body `mutationId` to retry the same create.
+2. [Read the page](/docs/api/reference/notes-and-wiki#op-get.api.wiki._7b_id_7d_)
+   and keep its `version`. [Save an edit](/docs/api/reference/notes-and-wiki#op-patch.api.wiki._7b_id_7d_)
+   with `expectedVersion` and whichever of `title` or `markdown` changed.
+   On `409`, the response includes the current page; reconcile your draft
+   with it before saving again. An identical save succeeds without a new
+   revision, and nearby edits can be coalesced.
+3. To follow an instruction page, ask Pearl in chat to read it by ID and
+   help apply it. The native **Use with Pearl** action sends that request.
+   An instruction page is not an automatically loaded agent skill.
+   In chat, `search_wiki` and `read_wiki_page` read content;
+   `write_wiki_page` and `delete_wiki_page` require approval on each call.
+   Web and native Wiki editors use the authenticated HTTP routes directly.
+4. To undo an edit, [list revisions](/docs/api/reference/notes-and-wiki#op-get.api.wiki._7b_id_7d_.revisions)
+   and [restore a revision](/docs/api/reference/notes-and-wiki#op-post.api.wiki._7b_id_7d_.restore)
+   with its `revisionId` and the live page's `expectedVersion`.
+   [Trashing a page](/docs/api/reference/notes-and-wiki#op-delete.api.wiki._7b_id_7d_)
+   also trashes its descendants. Use `GET /api/wiki?trash=1` to find the
+   page and [restore it from trash](/docs/api/reference/notes-and-wiki#op-post.api.wiki._7b_id_7d_.trash.restore),
+   which restores descendants deleted in the same batch.
+
+Use [Wiki search](/docs/api/reference/notes-and-wiki#op-get.api.wiki.search)
+to find live content or [export the Wiki](/docs/api/reference/notes-and-wiki#op-get.api.wiki.export)
+as a ZIP of Markdown files. Wiki requires a non-guest account, durable
+storage, and configured Wiki encryption; missing encryption configuration
+can return `503`.

@@ -1,0 +1,98 @@
+## Open the Library
+
+The Library combines Pearl notes and artifacts. Notes are Markdown records
+identified by a note ID; artifacts are private Blob objects identified by
+`pathname`. Both use [Pearl authentication](/docs/api/authentication) and
+require durable storage.
+
+- [`GET /api/notes`](/docs/api/reference/notes-and-wiki#op-get.api.notes) lists
+  note summaries. [Read the note](/docs/api/reference/notes-and-wiki#op-get.api.notes._7b_id_7d_)
+  for its Markdown, or [create](/docs/api/reference/notes-and-wiki#op-post.api.notes)
+  and [edit](/docs/api/reference/notes-and-wiki#op-patch.api.notes._7b_id_7d_)
+  it through the Notes API.
+- [`GET /api/artifacts`](/docs/api/reference/files#op-get.api.artifacts) lists
+  artifact metadata and project links, not file bodies. Keep the returned
+  `pathname`; display names need not be unique.
+- [`GET /api/file-folders`](/docs/api/reference/files#op-get.api.file-folders)
+  gives you folders and placements. Use
+  [`POST /api/file-folders`](/docs/api/reference/files#op-post.api.file-folders)
+  to create, rename, move, or remove a folder, or move a note or artifact.
+  A move changes placement, not the file ID or its storage location.
+  Removing a nonempty folder returns `409`.
+
+## Upload a Library file
+
+Library uploads accept nonempty supported files up to **25 MiB**: text and
+code, PDFs, supported Office documents, and PNG, JPEG, GIF, or WebP images.
+Use a new UUID v4 for each logical upload; keep the same UUID and name when
+retrying the same bytes.
+
+1. **Up to 3 MiB:** Send raw bytes to
+   [`POST /api/artifacts?id=…&name=…`](/docs/api/reference/files#op-post.api.artifacts).
+   No multipart wrapper. Expo can queue these small uploads locally; a queued
+   row is not yet a server file.
+2. **Over 3 MiB:** Send `{ action: "prepare", id, name, size }` to
+   [`POST /api/artifacts/upload`](/docs/api/reference/files#op-post.api.artifacts.upload),
+   where `size` is in bytes. `PUT` the raw bytes to the returned `putUrl` with
+   its supplied `headers`, without a Pearl credential. Then POST
+   `{ action: "complete", id, name, size, attempt }`
+   to the same Pearl endpoint. The signed URLs are scoped to this staging
+   attempt and expire after 15 minutes. To cancel staging, `DELETE` its
+   `cancelUrl`; that cannot delete a published file.
+3. **Publish:** The `pathname` and `etag` receipt confirms the upload.
+   In the staged flow, a successful transfer alone does not publish. If the
+   attempt is missing or expired (`404` or `422`), start a fresh attempt with
+   the original upload ID. Identical bytes can recover an existing receipt;
+   different bytes at the same final pathname return `409` instead of
+   overwriting. A rejected file type or invalid UTF-8 returns `415`.
+
+## Read, edit, or link a Library file
+
+Use [`GET /api/artifacts/content?pathname=…`](/docs/api/reference/files#op-get.api.artifacts.content)
+to stream the stored media type, with `download=1` for an attachment download.
+These reads are private and non-cacheable. For editable text, send
+`{ pathname, content }` to
+[`PUT /api/artifacts/content`](/docs/api/reference/files#op-put.api.artifacts.content)
+with the last `ETag` as `If-Match`. Keep the returned version; on `409`, reopen
+the current file before applying edits. PDFs, Office documents, and raster
+images do not use the text editor.
+
+To show an existing Library artifact in a project,
+[link its pathname](/docs/api/reference/project-files#op-post.api.projects._7b_id_7d_.artifacts).
+To work with project Markdown, [list files](/docs/api/reference/project-files#op-get.api.projects._7b_id_7d_.files),
+[create a file](/docs/api/reference/project-files#op-post.api.projects._7b_id_7d_.files),
+or [read](/docs/api/reference/project-files#op-get.api.projects._7b_id_7d_.files._7b_artifactId_7d_)
+and [edit](/docs/api/reference/project-files#op-patch.api.projects._7b_id_7d_.files._7b_artifactId_7d_)
+by project and artifact ID.
+[Unlinking an artifact](/docs/api/reference/project-files#op-delete.api.projects._7b_id_7d_.artifacts._7b_artifactId_7d_)
+does not delete the Library object.
+[`DELETE /api/artifacts`](/docs/api/reference/files#op-delete.api.artifacts)
+deletes it and removes its project links, folder placement, and file chat turns.
+
+## Use the right file API for chat or Drive
+
+- **Chat inputs.** [`POST /api/attachments`](/docs/api/reference/files#op-post.api.attachments)
+  takes one multipart `file` up to **10 MiB**. It registers an attachment,
+  not a Library artifact or a sent message. A successful response may still
+  lack a signed image URL or extracted PDF text. See
+  [Send attachments](/docs/api/send-a-chat-turn#send-attachments) for how
+  composers pass images and PDF excerpts to eve.
+- **Saved chat files.** [`GET /api/chats/{id}/files`](/docs/api/reference/chat#op-get.api.chats._7b_id_7d_.files)
+  lists files for an owned chat or reads one by `fileId` or `path`. An ID
+  read normally returns a stored string, which can be a signed Blob URL; a
+  path read can serve media or redirect. The
+  [save route](/docs/api/reference/chat#op-put.api.chats._7b_id_7d_.files)
+  writes to Pearl's durable chat-file mirror, not the live eve sandbox.
+- **Chat about a Library file.** The Expo editor saves and syncs the file
+  before using [`POST /api/file-chat`](/docs/api/reference/files#op-post.api.file-chat).
+  It reads `history`, opens an eve session, calls `begin` with the session ID
+  and editor snapshot, then sends the turn with `clientContext.pearlFileTurn`.
+  It calls `finish` after a successful reply to commit the result. `undo` and
+  `finish` can conflict with newer edits; on `409`, reload the file and history.
+- **Google Drive.** [`GET /api/drive/files/{fileId}`](/docs/api/reference/files#op-get.api.drive.files._7b_fileId_7d_)
+  reads a Drive ID through the viewer's
+  [Google Workspace connection](/docs/api/connections#manage-google-workspace-accounts)
+  and Drive permissions. Use `meta=1` for metadata. Google-native documents
+  preview as text; use `download=1&export=text` for a text download. Other
+  files stream as media. This is a read proxy, not a Library upload or a way
+  to grant access to a Drive file.

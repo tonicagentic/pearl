@@ -57,7 +57,8 @@ export function checkBaselineGrowth(baseline, previous) {
 }
 
 function priorFiles(base) {
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  // The committed OpenAPI document already exceeds execFileSync's 1 MiB default.
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   const revision = git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim();
   const files = new Set(git("ls-tree", "--name-only", revision, "--", baselinePath, outputPath).trim().split("\n"));
   const read = path => files.has(path) ? JSON.parse(git("show", `${revision}:${path}`)) : null;

@@ -59,12 +59,13 @@ session after an ambiguous delivery. Do not automatically resend it.
   and hosting costs (including abandoned prewarms) separately from model
   spend; don't treat an absent price or a failed turn as free.
 - Run `pnpm bench:chat --live --scenario=long --arms=warm` against an
-  untuned control and the same build with each compaction setting. Omit
-  `PEARL_COMPACTION_THRESHOLD` for eve's default 90%, or set it to `0.75`
-  **at build time**. Compare 100 completed turns, total cost, p90 latency,
-  compaction spikes, final recall and scrollback after reopening. A run
-  that never compacts cannot decide the threshold. Keep the default until
-  recall holds and total thread cost improves.
+  otherwise identical build for each compaction setting. Omitting
+  `PEARL_COMPACTION_THRESHOLD` uses Pearl's 75% default. Set it to `0.90`
+  **at build time** for the comparison with eve's default threshold.
+  Compare 100 completed turns, total cost, p90 latency, compaction spikes,
+  final recall and scrollback after reopening. A run that never compacts
+  cannot decide the threshold. Keep the current setting unless recall
+  holds and total thread cost improves.
 - Exercise typing then leaving, offline and capped sends, interrupted
   preparation, cancel during generation, reconnect after acceptance, and
   approve/reject. Open a mixed voice/legacy thread from an old client and

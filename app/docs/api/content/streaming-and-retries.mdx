@@ -1,29 +1,116 @@
 ## Pick the right stream
 
-- **Assistant turns:** Read the eve session stream. The client reconnects
-  from the next unread line when a connection drops. Attach to an existing
-  session with its saved `streamIndex` when resuming later.
-- **Chat-list changes:** `GET /api/chats/stream` is a server-sent event feed.
-  Its `chats` frames update the chat list; they do not carry assistant text.
+- **Inside a thread:** The [eve session stream](/docs/api/reference/eve-sessions#op-get.eve.v1.session._7b_sessionId_7d_.stream)
+  carries reply text, tool progress, and requests for input as NDJSON.
+- **Outside a thread:** Pearl's `GET /api/chats/stream` sends first-page
+  snapshots as server-sent events (SSE). Expo push also carries status hints
+  and notifications. Neither is a stream of assistant text. See
+  [Thread list and notifications](/docs/api/thread-list-and-notifications).
+
+Reconnecting to an eve stream does not require sending the chat message again.
+
+## What eve sends on the wire
+
+`GET /eve/v1/session/{sessionId}/stream` returns `application/x-ndjson`.
+Pearl currently serves eve stream version `27`, identified by the
+`x-eve-stream-version` response header. Buffer bytes until a newline and
+parse each complete line as JSON; a network chunk isn't necessarily a line.
+
+```ndjson
+{"at":"2026-07-27T18:04:11.912Z","facts":[{"type":"session.started","data":{}},{"type":"delivery.admitted","data":{"deliveryId":"delivery_0"}}]}
+{"progress":{"type":"content.delta","data":{"partId":"part_0","delta":"Hello"}}}
+{"$eve":"heartbeat"}
+```
+
+- A **facts batch** contains ordered events with a shared timestamp. A
+  **progress record** contains a single update. Each consumes one stored
+  line, even when a batch contains several events.
+- A **transport record** has a `$eve` field and isn't stored. Ignore
+  `heartbeat` and unknown markers without advancing the stored-line cursor.
+  A `position` marker's `next` field supplies the next line to read. After
+  `stream.lease-ended`, reconnect from the current cursor; after
+  `stream.ended`, stop following the session.
+
+The TypeScript SDK decodes these records into `SessionStreamEvent` objects.
+The Swift client decodes the wire format directly. Each decoded event has a
+`type` and `data`, with metadata such as `meta.position.line` and
+`meta.position.index` (the fact's offset within that line). `meta.endOfLine`
+identifies the boundary where a batch is complete. These metadata fields
+are added during decoding, not repeated inside each wire fact.
+
+## How Pearl uses the events
+
+- **Message accepted and turn started.** `delivery.consumed` links the
+  submitted message to the work eve is processing. `turn.started` means
+  the turn is working, not that any reply text is ready.
+- **Reply text.** Append `content.delta.data.delta` by part, keyed by
+  `partId` within the turn. Use `content.completed` as the finished part;
+  `phase: "reply"` is the answer, while `"narration"` describes ongoing work.
+  Known part kinds include `text`, `reasoning`, `result` (structured JSON),
+  and `file`. Only reply text belongs in the live text buffer. Pearl can
+  paint text before the line is committed. A delta without `kind` can be
+  reply text, but if the part already announced a non-text kind, later
+  deltas that omit `kind` stay out of the reply.
+- **Tools and subagents.** `call.input` is provisional and may contain
+  incomplete JSON. `call.requested` carries the input or an `inputError`;
+  a call that fails input validation never starts. `call.progress` replaces
+  the last progress snapshot for that `callId`. `call.settled` carries
+  `completed`, `failed`, `rejected`, `interrupted`, or `abandoned`. Child
+  sessions can report their own progress; it is not parent-reply text.
+- **Waiting for input.** `interaction.opened.data.request.kind` can be
+  `approval`, `question`, `budget`, or `sign-in`. Render the request from
+  its prompt and any options, free-text setting, or sign-in details.
+  Match `interaction.settled` by `interactionId` to clear it.
+  `turn.paused` lists the interactions the same turn is waiting on.
+- **Context changes.** `context.started` and `context.settled` with
+  `kind: "compaction"` mark eve summarizing older model context. They are
+  not reply text and don't remove saved chat messages. See
+  [How compaction works](/docs/api/agent-configuration#how-compaction-works).
+- **Finished.** `turn.settled.data.outcome` is `completed`, `failed`, or
+  `cancelled`. It does not end the conversation: `session.ended` means
+  the session itself has ended. Closing a stream connection is not a
+  request to cancel either.
+
+See the [eve streaming guide](https://eve.dev/docs/guides/client/streaming)
+for the full event catalog and SDK types. Skip rendering unhandled events
+without losing their stored-line boundary. For how Expo turns these events
+into what users see, see [Rendering stream events](/docs/api/rendering-stream-events).
+
+The [legacy quick-chat endpoint](/docs/api/reference/chat-legacy#op-post.api.chat.quick)
+also returns NDJSON, but uses its own `text-delta`, `done`, `error`, and
+`escalate` records, among others. It does not have the eve resume cursor.
+
+## Resume from a saved cursor
+
+Use the full saved session state with the SDK, including its cursor and any
+opaque session fields. A raw client sends `startIndex` for the next unread
+stored line. For catch-up only, `follow: false` reads to the tail captured
+when the read opened; it need not end with `stream.ended`.
 
 ```ts
-const session = client.sessions.attach(savedSessionId, {
-  streamIndex: savedStreamIndex,
-})
+const session = client.sessions.attach(savedSession.sessionId, savedSession)
 for await (const event of session.stream()) {
-  // Use event.meta.position when deduplicating replayed events.
+  // Use session ID and meta.position to deduplicate overlapping reads.
   console.log(event.type)
 }
 ```
 
-Reconnecting to a stream does not require sending the chat message again.
+If the send response was lost, verify what happened before resending.
+Reopening the read stream is safe; repeating the message POST may start
+another turn.
 
 ## Persist events and resolve conflicts
 
-Save event history and the session cursor together. Native clients can
-send an `append` batch and its expected writer and index to
-`POST /api/chats/{id}/sync`. Use `events` for a snapshot instead; don't send
-`append` and `events` together.
+Save event history and the session cursor together at a complete line
+boundary. Web and iOS can paint deltas ahead of that boundary and discard
+the unfinished line's preview on a stream error so a replay doesn't
+duplicate it. `streamIndex` is the eve line cursor; Pearl's
+`nextEventIndex` is the next position in the saved transcript, not the
+next eve line.
+
+Native clients can send an `append` batch with the expected writer and
+index to [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync).
+Use `events` for a snapshot instead; don't send both.
 
 If prepare or sync returns `409`, reload the current transcript and cursor.
 Decide whether the intended write is still relevant before retrying. Don't

@@ -1,0 +1,78 @@
+On the web, open **Settings → Plan and usage**. In the Expo app, use
+**Settings → Subscription** to manage your plan and **Settings → Usage**
+to inspect spend. Billing and usage APIs require a database-backed Pearl
+session: a web cookie or a [native bearer token](/docs/api/authentication).
+
+## Check the plan and available usage
+
+Read [`GET /api/billing/status`](/docs/api/reference/billing#op-get.api.billing.status)
+for the current entitlement. Use `tier` and `modelAccess` to present plan
+and model access, `allowed` and `reason` to explain a block, and
+`paymentProvider`, `hasPortal`, and `canManageCap` to choose management
+actions. An `enabled: false` response is smaller and has no billing totals.
+
+- Guests have a short message allowance before sign-up. Signed-in users
+  without an active plan use the free tier: cost-optimized Auto, no manual
+  model selection, and a configurable operator-cost allowance (currently
+  $5 by default per UTC month). `trial` is a compatibility flag for this
+  free tier, not a Stripe trial.
+- The hosted paid plan is $29.99/month with $10 in included usage. Stripe
+  overage is metered through Metronome and billed to the Stripe card, with
+  a default $100 usage cap. Apple-only plans stop at the included amount
+  plus any prepaid credits unless automatic usage billing is enabled.
+
+The cap isn't the included allowance or the subscription price.
+`remainingCents` accounts for recorded spend and in-flight reservations.
+After a cap change or credit purchase, refresh billing status before
+retrying a blocked turn.
+
+## Subscribe and confirm access
+
+- **Web and Android:** Start
+  [`POST /api/billing/checkout`](/docs/api/reference/billing#op-post.api.billing.checkout)
+  and open the returned Stripe `url`. Checkout accepts optional same-site
+  success and cancel paths. Stripe events update the Pearl billing account;
+  neither a checkout session ID nor returning to Pearl proves activation.
+  Refresh billing status and check for `tier: "paid"` and the expected
+  provider. `allowed` alone can also mean the free tier.
+- **iOS:** Purchase through StoreKit or select **Restore purchases** with
+  the Apple account used to purchase. Pearl applies Apple-signed
+  transactions through
+  [`POST /api/billing/apple/verify`](/docs/api/reference/billing#op-post.api.billing.apple.verify).
+  Apple server notifications update subscription state. TestFlight
+  transactions require sandbox access on the deployment and aren't live
+  entitlements. Don't use Stripe checkout as the iOS purchase flow.
+
+If a completed purchase doesn't show up, check that you're in the Pearl
+account you used to purchase and refresh before starting another checkout.
+Stripe and Apple callbacks are provider endpoints, not client APIs.
+
+## Manage payment, usage caps, and credits
+
+Use the [Stripe portal](/docs/api/reference/billing#op-post.api.billing.portal)
+when `hasPortal` is true. Open its returned `url` to manage the Stripe
+account; Stripe returns to `/settings/usage`. Manage or cancel an Apple
+base subscription through Apple, even if Pearl also shows a Stripe card.
+
+If `canManageCap` is true, use the cap control in Settings or call
+[`POST /api/billing/cap`](/docs/api/reference/billing#op-post.api.billing.cap)
+with `usageCapCents`. If you pay through Apple, buy usage credit packs in
+the iOS app, or, while your active plan still allows usage, use the
+[web setup flow](/docs/api/reference/billing#op-post.api.billing.extended-usage)
+to attach a Stripe card for automatic overage. This doesn't replace your
+Apple subscription. If you're already capped, use credits or wait for
+the next period before starting automatic billing. Sandbox Apple plans
+can't enable automatic charges.
+
+## Read usage by source
+
+[`GET /api/usage`](/docs/api/reference/billing#op-get.api.usage) defaults
+to the current cycle. Valid `from` (inclusive) or `to` (exclusive) bounds
+take precedence over `periodStart`, then `preset` (`cycle`, `7d`, `30d`,
+or `all`). `today` always starts at midnight UTC, independently of the filter.
+
+Use `ledger` for recorded spend and source breakdowns such as models,
+search, sandboxes, and images. Use `models` for tokens and costs from
+recorded chat events, grouped by model or day. Don't add these totals
+together or use them as an invoice. Use billing status for current access
+and Stripe or Apple for billing records.

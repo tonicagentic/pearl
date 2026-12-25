@@ -1,0 +1,148 @@
+Pearl's Expo chat does not render one bubble per stream event. eve folds events
+into messages and session state. Pearl projects that snapshot into an
+assistant-ui thread and uses a separate, temporary buffer to paint new text
+without waiting for the snapshot to catch up.
+
+This guide covers the in-thread renderer, with iOS as the reference. For NDJSON
+framing, event values, and reconnect cursors, see
+[Streaming and retries](/docs/api/streaming-and-retries). The
+[thread list](/docs/api/thread-list-and-notifications) has its own update path.
+
+## From events to a thread
+
+1. **Fold the stream.** `SessionStore` from `eve/client` decodes the wire
+   records. Its `onEvent` callback sees each decoded event, while the
+   store commits the snapshot at a complete line boundary (`meta.endOfLine`).
+   The snapshot exposes messages, a session view, and followed child sessions.
+2. **Project the snapshot.** `useThreadMessageProjection` calls
+   `toThreadMessages` to map eve messages to assistant-ui parts and statuses.
+   Pearl layers in optimistic user text and attachment chips, a display-only
+   pending assistant row, and older read-only transcript rows as needed.
+   The optimistic user row reconciles with the accepted send instead of
+   creating a second bubble. Internal task notifications do not become user
+   bubbles.
+3. **Render visible parts.** `ChatScreen` passes projected messages to
+   assistant-ui's `useExternalStoreRuntime`. The message list renders the
+   user and assistant rows; `AssistantMessage` splits assistant parts into
+   interleaved timeline and content sections. The active row can run,
+   require action, finish, or be incomplete. An old failure in a reopened
+   transcript does not by itself show a new connection error.
+
+The view is the source for active work and unanswered interactions. The
+projection is for display; optimistic rows and live text are not another
+transcript to persist.
+
+## Paint reply text without waiting for a commit
+
+`store-callbacks.ts` takes eligible `content.delta` events directly from
+`onEvent`. The live buffer in `lib/chat/live-reply-text.ts` is isolated by
+store, turn, and part. If a delta omits `kind`, it can be text; explicit
+non-text kinds and later deltas for a known non-text part stay out of this
+buffer. Reasoning and tool previews have their own presentation.
+
+The buffer grows immediately and notifies React about once per display
+frame. Structural events such as `content.completed`, tool calls, or an
+interaction opening flush pending text notifications. There are two ways
+the update reaches the screen:
+
+- **A first word or new part** goes through the thread overlay, so the
+  assistant row, timeline, and content agree on what's visible. The overlay
+  uses the longer live version of a matching part, not the live version
+  appended to the committed text.
+- **More text in the same part** can go straight to the mounted
+  `AssistantInlineText` via `useLivePartText`. On iOS, the screen's
+  snapshot selector can skip a redundant list update when a commit only
+  repeats the text that leaf already has. It does not suppress structural
+  changes, errors, or settlement.
+
+**A frame batches paints; it does not pace the answer.** All available text
+is handed to the renderer on the next publish. Small live additions can fade
+in at the tip, but there is no typewriter queue or caret-driven reveal.
+
+## What users see during a turn
+
+- **Before content:** the display-only assistant row can show Thinking
+  during preparation and the gap between delivery and the first projected
+  assistant message. As tool calls or reasoning parts appear, activity
+  moves into the collapsed timeline. Contiguous work parts are grouped;
+  prose or a card can separate two groups. Reasoning is not printed as
+  answer prose. Followed subagents can show their own task status rather
+  than appending their text to the parent reply.
+- **Tool activity:** `call.input` is provisional, `call.progress` is a
+  preview, and `call.settled` supplies the outcome. Ordinary calls become
+  timeline steps. Specialized results such as generated images, file
+  writes, or delegated tasks can get their own cards. Drive reads can show
+  both a timeline step and a file preview. Not every event gets a row.
+- **Waiting for a person:** `interaction.opened` can produce an approval,
+  choice prompt, or sign-in UI. Approvals and choice questions are handled
+  near the composer; text-only questions use the normal composer and send
+  an interaction answer, not a new chat message. Sign-in is projected as
+  an authorization part. The controls are keyed by `interactionId` and
+  tied to the session that produced them. Expo hides a submitted action
+  optimistically, restores it if submission fails and it is still open,
+  and reconciles with `interaction.settled`.
+- **First answer and finish:** during text streaming, the last working
+  timeline stays live until text *after that timeline* has a non-whitespace
+  run followed by whitespace, or visible non-text content appears there.
+  Earlier narration cannot hide the status of a later search. A partial
+  first word can be painted without taking over the status line. The
+  settled footer adds copy, quote, and branch controls where applicable;
+  Sources is derived from numbered citations in the reply.
+
+For example, a search can start as a collapsed “Searching…” step. When
+reply deltas accumulate from `The` to `The answer`, the renderer can show
+the whole buffer while the timeline stops showing live activity. The
+user gets selectable text when the part finishes, and the Sources footer
+appears after the message settles if the reply contains citations.
+
+## Markdown, cards, and the settled reply
+
+`AssistantInlineText` separates prose from inline `spec` fences used for
+json-render cards. An incomplete spec can show a placeholder instead of
+raw JSON. Card actions are gated while the turn is running or an
+interaction owns the composer.
+
+Both the live and settled prose paths use `react-native-marked`. While a
+text part is growing, `StreamingMarkdownText` keeps closed blocks stable
+and re-parses the open tail. Temporary closing markers for unfinished bold,
+inline code, or a code fence are used only for display. Tip fades decorate
+literal text leaves without replacing links or code nodes. They do not
+replay on the first paint of buffered text.
+
+When a part settles, it hands off to the selectable Markdown renderer
+without fading in the whole reply. On iOS, text blocks use read-only native
+`TextInput` for partial selection and quoting; structural blocks keep their
+own views.
+
+## Reopening and recovering a thread
+
+Opening a saved conversation projects its existing messages; it doesn't
+animate them as a fresh send. During reconnect, text arriving before an
+active turn is known can be held rather than animated as if new. Once
+catch-up finishes, held text for a still-running turn is merged and shown
+without fade. If the turn is already settled or waiting, the snapshot and
+any open interaction supply the UI.
+
+If a stream error interrupts a line, Expo rolls back the preview from that
+unfinished line. eve can replay it from the last committed cursor without
+duplicating the displayed text. The persisted state is the complete events
+and their cursor, not the painted buffer.
+
+## Where to debug
+
+- **Missing text, duplicate text, or a cross-thread flash:** start with
+  `mobile/src/chat/store-callbacks.ts`, `lib/chat/live-reply-text.ts`, and
+  `mobile/components/chat/use-live-reply-overlay.ts`.
+- **Wrong timeline, card, or composer state:** inspect
+  `mobile/src/message-projection.ts`, `mobile/src/assistant-blocks.ts`, and
+  `mobile/components/assistant-ui/elements/thread.aui.tsx`.
+- **Formatting or selection jumps:** inspect
+  `mobile/components/json-render/chat-json-render.tsx`,
+  `mobile/components/assistant-ui/elements/markdown-text.tsx`, and
+  `lib/markdown-tail.ts`.
+
+The dev-only Expo `/thread-inspector` has sample threads and v27 event replay.
+The mobile event catalog lives in `mobile/src/chat/stream-event-contract.ts`;
+`mobile/__tests__/stream-event-contract.test.ts` checks that the listed
+events have handling tiers and fixtures, and
+`tests/stream-event-projection.test.mjs` exercises the projection.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { after, before, mock, test } from "node:test";
 import { eveChannel } from "eve/channels/eve";
@@ -70,6 +71,76 @@ const storedLines = [
   },
   { progress: { type: "content.delta", data: { partId: "part_0", delta: "Hello" } } },
 ];
+
+function guideExample(file, fence) {
+  const guide = readFileSync(new URL(`../app/docs/api/content/${file}.mdx`, import.meta.url), "utf8");
+  const start = "```" + fence + "\n";
+  assert.ok(guide.includes(start), `${file} must include a ${fence} example`);
+  return guide.split(start)[1].split("```")[0];
+}
+
+test("the chat guide's text, photo and model example fits both eve send routes", () => {
+  const body = JSON.parse(guideExample("send-a-chat-turn", "json"));
+  for (const path of ["/eve/v1/session", "/eve/v1/session/{sessionId}"]) {
+    const schema = spec.paths[path]?.post?.requestBody?.content?.["application/json"]?.schema;
+    assert.ok(schema, `POST ${path} must document its JSON request`);
+    // Zod's converter does not support dependentRequired on session creation.
+    const { dependentRequired, ...shape } = schema;
+    assert.deepEqual(z.fromJSONSchema(shape).parse(body), body);
+    for (const [key, required] of Object.entries(dependentRequired ?? {})) {
+      if (!Object.hasOwn(body, key)) continue;
+      for (const field of required) assert.ok(Object.hasOwn(body, field), `${key} requires ${field}`);
+    }
+  }
+});
+
+test("the memory guide shows a pin operation with a revision precondition", () => {
+  const body = JSON.parse(guideExample("memory", "json"));
+  const { schema } = spec.paths["/api/memory"].post.requestBody.content["application/json"];
+  assert.deepEqual(z.fromJSONSchema(schema).parse(body), body);
+  assert.equal(body.op, "pin");
+  assert.ok(Number.isInteger(body.expectedRevision));
+});
+
+test("the cloud coding guide shows a valid prewarmed Code preparation", () => {
+  const body = JSON.parse(guideExample("cloud-coding", "json"));
+  const { schema } = spec.paths["/api/chats/prepare"].post.requestBody.content["application/json"];
+  const prepare = z.fromJSONSchema(schema);
+  assert.deepEqual(prepare.parse(body), body);
+  assert.equal(body.workMode, "coder");
+  assert.equal(body.session.streamIndex, 0);
+  assert.ok(body.projectId && body.codeWorkspace.roots.length);
+
+  const ref = "Release/Next";
+  const [root] = body.codeWorkspace.roots;
+  root.ref = ref;
+  assert.deepEqual(prepare.parse(body), body);
+
+  const { schema: patchSchema } = spec.paths["/api/projects/{id}/code"].patch
+    .requestBody.content["application/json"];
+  const patch = { root: { id: root.id, defaultRef: ref } };
+  assert.deepEqual(z.fromJSONSchema(patchSchema).parse(patch), patch);
+});
+
+test("the streaming guide shows valid stored lines and a transport frame", () => {
+  const example = guideExample("streaming-and-retries", "ndjson");
+  assert.ok(example.endsWith("\n"));
+  const records = example.slice(0, -1).split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(records, [...storedLines, { $eve: "heartbeat" }]);
+  const media = spec.paths[evePath].get.responses[200].content["application/x-ndjson"];
+  const schema = z.fromJSONSchema(media["x-pearl-ndjson-line-schema"]);
+  for (const record of records) schema.parse(record);
+});
+
+test("the thread-list guide shows a complete SSE snapshot with the chat-page shape", () => {
+  const example = guideExample("thread-list-and-notifications", "sse");
+  const frame = example.match(/^event: chats\ndata: (.+)\n\n$/);
+  assert.ok(frame, "The SSE frame must end with a blank line");
+  const { emittedAt, ...page } = JSON.parse(frame[1]);
+  z.iso.datetime().parse(emittedAt);
+  const { schema } = spec.paths["/api/chats"].get.responses[200].content["application/json"];
+  z.fromJSONSchema(schema).parse(page);
+});
 
 // Keep eve's real auth, cursor handling and wire encoder, with only storage in memory.
 const sessionRegistry = new Map([[sessionId, {

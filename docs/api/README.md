@@ -1,8 +1,23 @@
 # Pearl API documentation
 
 The internal Fumadocs portal starts at `/docs/api` with the MDX quickstart
-and guides. `/docs/api/reference` groups contracts by domain and audience,
-and `/docs/api/catalog` searches all operations with links to their contracts.
+and guides, including `/docs/api/architecture` for how the web, iOS, and
+macOS chat clients use Pearl and eve. `/docs/api/agent-configuration`
+explains model routing, tool access, memory, and compaction.
+`/docs/api/streaming-and-retries` covers eve events and reconnects,
+`/docs/api/rendering-stream-events` covers the Expo renderer, and
+`/docs/api/thread-list-and-notifications` covers live chat status, SSE,
+polling, and push. `/docs/api/reference` groups contracts by domain and
+audience, and `/docs/api/catalog` searches all operations with links to
+their contracts.
+
+The [workflow guide](../../app/docs/api/content/workflows.mdx) (`/docs/api/workflows`)
+organizes the docs by task: scheduled work and routines; businesses, goals
+and Wiki; files; finances; cloud coding; connections; billing and usage;
+and profile management. [Memory and recall](../../app/docs/api/content/memory.mdx)
+(`/docs/api/memory`) explains saved preferences, history lookup, and the
+settings and import flows.
+
 Better Auth's generated contracts are labeled separately. `/docs/api/openapi.json`
 serves the complete spec. Pearl hosts the UI, search, and spec, and the UI
 does not execute API requests.

@@ -1,0 +1,98 @@
+Use **Scheduled** when Pearl should run a prompt later, such as a weekly
+digest. Use **Routines** when a person should do recurring work and record
+completion, such as a weekly review with a checklist. A scheduled reply does
+not complete a Routine, and a due Routine does not start an agent turn.
+
+## Schedule a prompt
+
+1. [Create an automation](/docs/api/reference/automations#op-post.api.automations)
+   with `name`, `instructions`, `triggerKind`, and the appropriate
+   `triggerConfig`. For example, a Friday digest at 9 a.m. uses `weekly`,
+   `weekday: 5`, `hour: 9`, and `timezone: "America/Los_Angeles"`. For `once`,
+   send `triggerConfig.runAt` as a local `YYYY-MM-DDTHH:mm` in the selected
+   timezone. Push, email, and the enabled state default to `true`.
+2. Set an optional body `mutationId` on the first request if you might retry
+   it. Keep the returned `automation.id`. HTTP `200` means the provider
+   schedule and Pearl's record were saved, not that the prompt ran. If the
+   response is lost, retry with the same `mutationId`. A claimed create
+   returns the saved automation when available; on `409`, check Scheduled
+   and Jobs before submitting a different mutation ID.
+3. [List automations](/docs/api/reference/automations#op-get.api.automations)
+   to check the saved configuration. To pause or resume future runs,
+   [PATCH the automation](/docs/api/reference/automations#op-patch.api.automations._7b_id_7d_)
+   with just `enabled`. If changing configuration and `enabled` together,
+   include `name`, `instructions`, or `triggerKind`; otherwise the server
+   takes the toggle-only path and ignores the other fields. Reload after
+   a failed update: the provider and Pearl's record are updated in sequence.
+   [Deleting the automation](/docs/api/reference/automations#op-delete.api.automations._7b_id_7d_)
+   leaves its prior chats intact.
+
+The web and native Scheduled screens use these signed-in HTTP endpoints, not
+React Server Actions. In chat, Pearl calls its own `*_pearl_automation`
+tools: listing is read-only, and creating, editing, toggling, or deleting
+requires chat approval. The signed-in UI routes apply the user's direct
+action without a second chat prompt. Neither path grants approval for tools
+that a future run might try to use.
+
+## Check what happened on a run
+
+An eligible occurrence runs as the schedule's owner after their account is
+revalidated. It starts a fresh Pearl chat; the dispatch uses an
+occurrence-derived idempotency key and a one-time schedule is disabled
+after dispatch. That key is separate from the create request's `mutationId`
+and does not guarantee exactly-once side effects inside the turn.
+
+- **Reply or turn failure:** open `lastChatId`, when present, via
+  [chat detail](/docs/api/reference/chat#op-get.api.chats._7b_id_7d_) or Jobs.
+  The ID points to the latest run's chat once visible; it is not a success flag.
+  Pearl attempts to surface replies and failures in Feed and respects the
+  saved push and email preferences.
+- **Quiet success:** for a monitor, tell Pearl to call `no_reply` when
+  nothing material changed. A successful quiet check stays out of the chat
+  list and completion alerts; Scheduled reports `lastQuietCheckAt`.
+- **No visible run:** a run can still be in progress, or dispatch can fail
+  before a turn settles. The list is not a run ledger; missing `lastChatId`
+  is not proof of failure or success. Design unattended prompts for work
+  that can run with current permissions and without live input. An
+  interactive approval from the setup chat does not carry over.
+
+## Track and complete a Routine
+
+1. [Load Routines](/docs/api/reference/lists-and-reminders#op-get.api.routines)
+   to find a tracked area, or send `op: "create-area"` to
+   [POST `/api/routines`](/docs/api/reference/lists-and-reminders#op-post.api.routines).
+   Send `op: "save-routine"` with `areaId`, `name`, `cadence`, and optional
+   checklist `items`. Cadences are daily, weekly, monthly, quarterly, and
+   yearly. Use the calendar fields and `leadDays` to control when a task
+   appears; due dates currently use `America/Los_Angeles`.
+2. A due Routine produces one task with a copy of the checklist. Load it with
+   `GET /api/routines?checklist=<issueId>` and use `op: "check-item"` with
+   `issueId`, `itemId`, and `checked` to record individual steps.
+3. Send `op: "mark-done"` with the Routine `id` and an optional `note`. This
+   checks off and closes the open task, or records a completed occurrence if
+   there was no open task. It returns `issueId`. A repeat for the same
+   occurrence normally returns that task, and a nonempty note can update
+   its completion note. Reload the workspace to see `nextDue` and the
+   completion summary. If a completion response is lost, check that state
+   before retrying across a date boundary.
+
+Use `save-template` for a checklist with no cadence. `start-template`
+creates a new task each time; `apply-template` adds only items not already
+copied from that template to an existing task. The web and native clients
+use `/api/routines`; `/api/responsibilities` is a legacy alias. Chat uses
+tools such as `list_routines`, `upsert_routine`, and `mark_routine_done`.
+The chat write tools use eve's `once()` approval policy; a direct HTTP
+mutation acts as the signed-in user without a chat approval prompt.
+
+## Keep service and custom agent schedules separate
+
+The service-only [daily lists job](/docs/api/reference/scheduled-jobs#op-get.api.cron.lists-daily)
+spawns due list and Routine occurrences. It requires the scheduler bearer
+credential, not a Pearl user session, and is not a client completion or
+run-now endpoint. Routine spawning skips an already-open task and an
+occurrence that already exists for the due date. A job failure can follow
+partial progress; a retry skips those existing occurrences.
+
+[Custom agent routines](/docs/api/reference/custom-agents#op-post.api.custom-agents._7b_id_7d_.routines)
+configure a cron prompt on a custom agent. They are separate from both
+Scheduled's `/api/automations` and the Routines workspace.

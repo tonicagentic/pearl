@@ -1,0 +1,104 @@
+Use **Settings → Connections** on the web or in the Expo app to authorize
+tools, check which provider account Pearl can use, or remove access. A tool
+connection is separate from the Google or Apple account you use to
+[sign in to Pearl](/docs/api/profile-management#manage-sign-in-methods).
+
+## Connect a provider
+
+1. Sign in to Pearl and open the provider in Connections. OAuth grant
+   management requires a personal account in email or Vercel auth mode.
+   The web uses a [Pearl session cookie](/docs/api/authentication); native
+   sends a Pearl bearer token. For OAuth start, refresh, and revoke, an
+   `Origin` header, if present, must match Pearl's request origin.
+2. Select **Connect**, or start from a Connect card in chat. For most OAuth
+   providers, [`POST /api/connections/authorize`](/docs/api/reference/integrations#op-post.api.connections.authorize)
+   returns an HTTPS `url` to open, not a redirect or a provider token.
+   Web returns to Settings; native can request an app return and a device
+   code. Show `userCode` if the provider supplies one.
+3. Finish consent with the intended provider account, then refresh in
+   Pearl. Returning from the browser is not proof that the grant is usable.
+
+## Check access and recover
+
+Use the [status list](/docs/api/reference/integrations#op-get.api.connections.status)
+for an overview and [refresh a provider](/docs/api/reference/integrations#op-post.api.connections.status)
+with `{ "id": "github" }` (or the relevant connection ID). The
+[grants view](/docs/api/reference/integrations#op-get.api.connections.grants)
+can show account labels, requested or missing scopes, and repository or
+team details. These APIs never return provider credentials.
+
+- `connected` means Pearl found a grant. If a capability is still missing,
+  check the provider account, scopes, and repository or team access. Use
+  **Update** to reopen consent without disconnecting first.
+- `not-connected` means there's no usable grant. Connect again. `unknown`
+  means Pearl couldn't verify access; refresh before replacing the grant.
+- `unavailable` means the connector isn't usable on this deployment.
+  Ask the operator to check its configuration and environment attachment.
+  `available` means the app can use the connector, not that a user granted
+  consent. Shared-password or local setups can report app availability but
+  can't verify an individual OAuth grant.
+
+On `401`, restore the Pearl session. On `403`, check the account mode and
+origin; on `409`, check connector setup or whether a Google account must
+be selected. Respect `Retry-After` on `429`.
+
+## Manage Google Workspace accounts
+
+Connect each Google account once for Gmail, Calendar, Drive, Docs, Sheets,
+Slides, and Contacts. Google Cloud is separate. Use the
+[Google accounts list](/docs/api/reference/connected-accounts#op-get.api.google-accounts)
+to pick the account. In Expo, Gmail and Calendar also have account-management
+screens. A `legacy` row still has access through older product-specific
+grants; reauthorize it for Workspace access.
+
+Use [Google account authorization](/docs/api/reference/connected-accounts#op-post.api.google-accounts.authorize)
+without `accountId` to add an account, or with `accountId` to update it.
+[Set a nickname](/docs/api/reference/connected-accounts#op-patch.api.google-accounts)
+to help the user distinguish connected accounts. The
+[Gmail mailboxes list](/docs/api/reference/connected-accounts#op-get.api.mailboxes)
+is a product-specific view of the same connections.
+[Disconnect by account ID](/docs/api/reference/connected-accounts#op-post.api.google-accounts.revoke)
+to remove that account across Workspace, not just from the product whose
+settings you opened. Generic authorize and revoke require an explicit
+account choice through these Google routes when more than one exists.
+
+## Browse GitHub, Vercel, and Expo resources
+
+These are read catalogs for the signed-in user's current grants. Filling a
+picker does not attach a resource to a workspace or change the provider.
+
+- **GitHub:** [List repositories](/docs/api/reference/project-code#op-get.api.repos)
+  after authorization. Check per-repo push access, then
+  [attach the repository in a Project Code workflow](/docs/api/cloud-coding#connect-github-and-attach-a-repository).
+- **Vercel:** [List projects](/docs/api/reference/integrations#op-get.api.connections.vercel.projects)
+  and [list domains, integrations, and stores](/docs/api/reference/integrations#op-get.api.connections.vercel.resources).
+  Check `skippedTeams` as well as truncation; missing results do not prove
+  the resource doesn't exist.
+- **Expo:** [List Expo accounts and projects](/docs/api/reference/integrations#op-get.api.connections.expo.projects).
+  Treat `truncated` as a partial list. In either Expo or Vercel, check
+  `connected` even on HTTP `200` and use the response guidance when it is false.
+
+## Disconnect or replace credentials
+
+For other OAuth providers, select **Disconnect** or call
+[`POST /api/connections/revoke`](/docs/api/reference/integrations#op-post.api.connections.revoke)
+with the connection ID, then check the refreshed status. This removes
+Pearl's access; it doesn't delete the provider account.
+
+Credential-based connections use a provider-specific form.
+[List their statuses](/docs/api/reference/integrations#op-get.api.connections.credentials)
+or [save a replacement](/docs/api/reference/integrations#op-post.api.connections.credentials)
+with the provider's expected fields. Pearl verifies credentials where
+applicable, stores them encrypted, and never returns those fields.
+[Deleting a stored credential](/docs/api/reference/integrations#op-delete.api.connections.credentials)
+doesn't invalidate it at the provider; revoke a lost or exposed key there.
+
+For [iCloud Calendar](/docs/api/reference/connected-accounts#op-post.api.calendar-accounts),
+use an Apple ID and an app-specific password, then confirm the account
+appears in the list. [Disconnect by calendar account ID](/docs/api/reference/connected-accounts#op-post.api.calendar-accounts.revoke)
+to remove its stored credentials. Apple Reminders and Apple Contacts
+sync use iOS device permissions instead.
+
+Bank links live in [Finances](/docs/api/finances), and
+[connected eve agents](/docs/api/cloud-coding#keep-external-agents-separate)
+have their own lifecycle. For how Drive files are opened, see [Files](/docs/api/files).

@@ -2,11 +2,13 @@
 
 From a signed-in Pearl page, create a request ID for one logical send.
 Omit `chatId` for a new conversation; pass the existing ID for a follow-up.
+Use [the matching authentication](/docs/api/authentication): the browser
+session cookie on a signed-in page, or a Pearl bearer token for a native client.
 
 ```js
 const input = {
   requestId: crypto.randomUUID(),
-  message: 'Summarize my priorities for today.',
+  message: 'Summarize the whiteboard in this photo.',
   // chatId: existingChatId,
 }
 
@@ -30,25 +32,143 @@ const chatId = result.chat.id
 
 Keep the original `input` if the response is lost. During the replay window,
 retry the same payload and request ID so the server can recognize your send.
+This request ID deduplicates preparation, not the eve delivery.
+This step prepares the chat and can record pending text. The `message` field here
+is a **string**, not an array of eve message parts. Do not send attachment bytes
+or model options to `/api/chats/prepare`. On an attachment-only turn, omit this
+field or use a short pending label; send the actual parts to eve.
 
 ## Send through eve
 
-Preparation does not start a model call. Use Pearl's configured eve session
-for this chat to send the message once. If you already have that session
-handle, the eve client API looks like this:
+Preparation does not start a model call. Send the actual turn to eve once.
+Use [`POST /eve/v1/session`](/docs/api/reference/eve-sessions#op-post.eve.v1.session)
+to create a session with its first message, or
+[`POST /eve/v1/session/{sessionId}`](/docs/api/reference/eve-sessions#op-post.eve.v1.session._7b_sessionId_7d_)
+to send to an existing or prewarmed session. The response is a delivery
+receipt, not the finished reply.
 
-```ts
-const delivery = await session.send(input.message)
-for await (const event of delivery.stream()) {
-  // Apply events to the transcript and keep track of the stream cursor.
-  console.log(event.type)
+Here is the JSON body for a turn with text, a photo, and a model choice.
+Replace the example IDs and URL with values from the actual chat and attachment:
+
+```json
+{
+  "message": [
+    { "type": "text", "text": "Summarize the whiteboard in this photo." },
+    {
+      "type": "file",
+      "mediaType": "image/jpeg",
+      "filename": "whiteboard.jpg",
+      "data": "https://example.com/whiteboard.jpg"
+    }
+  ],
+  "clientContext": {
+    "eveChatId": "3d74c7f1-0e91-4c64-89b1-29c2df02e17f",
+    "eveAgentMode": "agent",
+    "eveModelSelection": "gpt-6.2-sol"
+  }
 }
 ```
 
-`chatId` identifies Pearl's persisted chat. It is not the eve session ID.
-Pass the saved eve session state to your session client when resuming an
-existing chat. Native clients use `POST /api/chats/{id}/sync` to keep the
-event history and cursor available on both mobile and web.
+For plain text, `message` can just be a string. In `eve/client`, given a
+configured `client`, `message` and `clientContext` from the body above,
+and any saved session state for this chat:
 
-See [Streaming and retries](/docs/api/streaming-and-retries) for disconnects,
-cursor conflicts, and when it is safe to retry.
+```ts
+if (savedSession) {
+  const session = client.sessions.attach(savedSession.sessionId, savedSession)
+  const delivery = await session.send(message, { clientContext })
+  // Follow this delivery.
+} else {
+  const { session, delivery } = await client.sessions.create({ message, clientContext })
+  // Save session.state and follow this delivery.
+}
+```
+
+`eveChatId` links the turn to Pearl's chat record; it is not the eve
+`sessionId` that the SDK attaches to. Keep the full eve session state and
+its events. Native clients use
+[`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync)
+to bind and checkpoint the session in Pearl so it can be reopened on another
+device.
+
+## Send attachments
+
+The eve `message` accepts up to **64 parts total**, including both text and
+files. A file part uses `mediaType`, optional `filename`, and `data`: inline
+base64 or a `data:` URL, or an HTTPS URL eve can fetch. The TypeScript SDK also
+accepts byte arrays and serializes them for JSON. Pearl's eve channel allows
+inline `image/*`, `text/*`, and `application/pdf` up to **10 MiB per file**.
+Request-body limits, client caps, and model support can be stricter. Accepting
+a PDF at the channel does not guarantee that the selected model accepts PDF
+input.
+
+Here's what the first-party composers send:
+
+- **Images.** Expo normally resizes and uploads the photo first to
+  [`POST /api/attachments`](/docs/api/reference/files#op-post.api.attachments)
+  as `multipart/form-data` with a `file` field. If the response includes
+  a signed image URL in `blobUrl`, use it as `message[].data`. The upload
+  does not send a chat message. Expo can fall back to a small inline
+  `data:` URL on some upload failures; web normally sends inline images.
+  The signed image URL expires; don't treat it as a permanent file ID.
+- **PDFs.** The composers upload PDFs to Pearl and send an ordinary text part
+  with the attachment ID and a first-page excerpt when available, not the
+  raw PDF as a model part. For a linked chat the agent can use
+  `read_attachment` to fetch more extracted pages when that tool is enabled.
+  Image-only scans have no extracted text on this path. Check
+  `extractedText` and `extractionNote`,
+  not just whether the upload returned `200`.
+- **Other text documents.** Expo can put small text documents directly into
+  a text part; larger ones can be uploaded and represented by a text notice
+  with a file reference when available. A composer chip is a preview, not
+  the data sent to eve.
+
+Wait until attachments are ready before submitting. `delivery.consumed.data.parts`
+includes the text and file metadata for the consumed message so a client can
+reconcile its pending bubble without reading raw file bytes from the stream.
+
+## Pass model and turn preferences
+
+`clientContext` is input for this turn. eve makes it available to model calls
+in the turn but does not save it as session history. Send the applicable
+preferences again on each turn. The context is not a credential and does not
+grant access to chats, projects, or agents.
+
+- `eveModelSelection` is a Pearl picker key, such as `gpt-6.2-sol` or `auto`,
+  not a Gateway model ID. Omit it for server routing. The server allowlists
+  keys and can override the preference based on account and routing policy.
+  Read `model.started` to see which model actually ran.
+- `eveThinkingLevel` is an optional `low`, `medium`, or `high` hint that
+  Expo sends when selected. The router uses it on supported routes; it
+  does not override every model selection. `eveImageModelSelection` and
+  `eveVectorModelSelection` are separate tool preferences, not chat models.
+- `eveAgentMode` is `agent` or `plan`. `eveChatId`, `eveProjectId`,
+  `eveCustomAgentId`, and `eveRemoteAgentId` carry the selected Pearl
+  context when applicable. When using `eveWorkMode`, the saved setting
+  on an existing chat takes precedence. Expo sends `eveEphemeral: "true"`
+  in the temporary-chat flow, which skips Pearl chat persistence. The
+  flag does not convert an existing saved chat into a temporary one.
+- `turnPolicy` is a top-level send option, not `clientContext`. Expo uses
+  `"queue"` when sending another message to an already open turn. Use
+  `outputSchema`, also at the top level, if a caller needs structured
+  output in `delivery.result().data`.
+
+See [Agent configuration](/docs/api/agent-configuration#how-pearl-picks-a-model)
+for routing precedence.
+
+## Read the delivery or answer an interaction
+
+Use `delivery.stream()` to paint and persist events for the turn.
+Use `delivery.result()` when you only need the outcome, reply, and any
+open interactions. The result is not an event log.
+
+When the agent asks for input, call `session.respond([{ interactionId, optionId }])`
+with an option from the request, or `session.respond([{ interactionId, text }])`
+for a free-text answer. Over HTTP this is an `answers` array in place of `message`,
+to the same eve session. Do not send both. `response.submitted` records the
+answer and `interaction.settled` records its outcome.
+
+See [Streaming and retries](/docs/api/streaming-and-retries) for disconnects
+and safe retries, [Render stream events](/docs/api/rendering-stream-events)
+for how Expo shows the reply, and
+[eve's Messages guide](https://eve.dev/docs/guides/client/messages) for the SDK API.

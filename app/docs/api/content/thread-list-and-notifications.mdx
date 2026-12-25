@@ -1,0 +1,97 @@
+The thread list answers **which conversation needs attention?** It does not
+replay every token or tool event. Pearl keeps a saved status for each thread
+and sends updates even when that thread isn't open.
+
+## What the row state means
+
+[`GET /api/chats`](/docs/api/reference/chat#op-get.api.chats) returns a page
+of rows with fields such as `id`, `title`, `updatedAt`, `lastMessagePreview`,
+`presence`, and `waitingForInput`. `nextCursor` loads older pages.
+
+Pearl derives `presence` from saved turn and interaction events and the chat's
+`lastReadAt`, in this priority order:
+
+1. **`waiting`** — an interaction still needs a response, such as a tool
+   approval, question, budget decision, or sign-in. `waitingForInput` is true.
+2. **`working`** — a turn is still active and hasn't aged out of the list's
+   working indicator.
+3. **`unread`** — the most recent turn boundary is newer than the read marker.
+4. **`idle`** — none of the above.
+
+For example, a turn can move from `working` to `waiting` when a tool asks
+for approval, back to `working` when work resumes, and then to `unread`
+if it finishes while you're away. Marking a chat read updates the read
+marker; it does not answer an open interaction.
+
+An agent-side hook mirrors presence-relevant eve events into Postgres for
+linked chats. That keeps list state moving even if nobody is reading the
+live eve stream. The mirrored events are enough to track row status; they
+are not a replacement for the full thread transcript.
+
+## How the list stays live
+
+- **Web** opens an `EventSource` on
+  [`GET /api/chats/stream`](/docs/api/reference/chat#op-get.api.chats.stream).
+  The server polls the first page roughly every four seconds and sends a
+  `chats` frame when that page changes. The sidebar merges rows by chat ID
+  and keeps older pages already loaded. On disconnect it reconnects and
+  falls back to polling `GET /api/chats` while the stream is unavailable.
+- **iOS (Expo)** refreshes Recents when it comes to the foreground and
+  polls while the app is active. The current backstop is about 1.5 seconds
+  while any loaded row is `working`, `waiting`, or `unread`, and 30 seconds
+  when the list is idle. Local session updates and Expo pushes can update
+  rows before the next poll.
+- **macOS** refreshes from the list API instead of subscribing to the web
+  SSE feed. The menu bar refreshes chats and jobs on a 12-second loop when
+  its poller is running. An open conversation still follows its own eve
+  stream.
+
+Each SSE `chats` frame is a snapshot, not an ordered change log. For an
+empty first page, the frame looks like this:
+
+```sse
+event: chats
+data: {"chats":[],"nextCursor":null,"emittedAt":"2026-07-27T18:04:11.912Z"}
+
+```
+
+`emittedAt` records when Pearl emitted the snapshot; it isn't a reconnect
+cursor. Neither is `nextCursor`, which is only for list pagination. On
+reconnect, use the new first-page snapshot. `: keep-alive` comments keep the
+connection open and don't change row state.
+
+## How Expo push fits in
+
+A signed-in mobile app with notification permission registers its Expo
+device token through [`POST /api/push-tokens`](/docs/api/reference/mobile#op-post.api.push-tokens)
+and tries to remove it on sign-out. Pearl sends two kinds of updates:
+
+- **Silent presence hints.** A database trigger queues a chat's latest
+  presence change in a Postgres outbox. A worker sends the current state via
+  Expo; a scheduled drain catches up when no client is connected. The
+  payload's `data` contains `type: "presence"`, the Pearl `chatId`, the
+  new `presence`, and `badge` as a string, for example `"2"`. The
+  top-level Expo `badge` field carries the same count as a number. This
+  is an absolute count of chats waiting for input, not an unread count
+  or an increment.
+- **Visible banners.** A separate eve hook can send “Pearl needs you” for
+  an actionable interaction, “Pearl replied” for a completed reply, or
+  an alert for a failed turn. Sign-in prompts can make a thread `waiting`
+  but don't trigger that needs-you banner. Cancelled or intentionally silent
+  turns don't send completion banners. Pearl deduplicates by session,
+  turn, and alert kind and suppresses a reply banner if that turn already
+  claimed a needs-you alert. For automation completions, the automation's
+  notification settings apply.
+
+Web and mobile report whether they're active through
+[`POST /api/attention`](/docs/api/reference/feed#op-post.api.attention).
+A fresh web viewer watching the same chat or session suppresses visible
+banners for the account. An active phone suppresses its own banner, not
+alerts to another phone. These rules don't suppress silent presence updates.
+
+When a push arrives in the foreground, iOS can patch a loaded row, apply
+the badge count, and use the chat ID to fetch or resume the corresponding
+thread. Tapping a banner opens the chat by ID, including on cold start.
+The push itself isn't a transcript or a replay cursor: if it's delayed or
+missed, refresh the list or reload the chat, then
+[resume the eve stream](/docs/api/streaming-and-retries#resume-from-a-saved-cursor).

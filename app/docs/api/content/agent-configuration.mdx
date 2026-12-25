@@ -1,0 +1,149 @@
+Pearl's clients send turns to the same server-side eve agent. The clients can
+send preferences, such as a model picker choice or Plan mode, but the server
+decides which model runs, which tools are available, and what those tools are
+allowed to do. This guide describes the checked-in defaults; a deployment can
+override some of them.
+
+## Where configuration lives
+
+- `agent/agent.ts` defines the parent agent: dynamic model selection, session
+  usage limits, compaction, and workflow checkpoint batching.
+- `agent/instructions.md` is the base prompt. Modules in `agent/instructions/`
+  add context for the current turn, such as the active project, work mode, or
+  a relevant playbook. Skills in `agent/skills/` are procedures the model can
+  load when it needs them.
+- `agent/tools/` contains Pearl's executable capabilities. `agent/connections/`
+  connects external services, including MCP servers. `agent/hooks/` reacts to
+  runtime events for things like usage accounting, tool retry limits, chat
+  presence, and push notifications.
+- `agent/memory/profile.ts`, `agent/sandbox.ts`, and `agent/subagents/` define
+  personal recall, the chat workspace, and agents that run in child sessions.
+
+eve discovers these files by convention; the tool list isn't imported into
+`agent/agent.ts`. See [eve's agent file layout](https://eve.dev/docs/reference/agent-files).
+
+## How Pearl picks a model
+
+eve resolves the model before each ordinary model call. Pearl's
+`agent/model-router.ts` applies the account's routing policy first. Eligible
+free accounts use Vercel Token Pass models without falling back to metered
+Gateway credits. For other accounts, `AGENT_MODEL_OVERRIDE` can pin a model
+for an experiment; otherwise a recognized composer choice pins a model from
+the allowlist in `agent/model-selection.ts`.
+
+Without a pin, Pearl uses heuristics for routine requests, harder reasoning,
+long-document work, and nuanced writing. An ambiguous route normally falls
+back to GPT‑6.2 Sol with medium effort unless the caller asked for another
+thinking level. Explicit **Auto** can use eve's decision model for ambiguous
+requests. Code mode can use a separate router if `PEARL_ENABLE_CODER_ROUTER=1`
+and the selection is eligible. `PEARL_ROUTER_MODE=sol` disables
+balanced routing; `PEARL_ENABLE_AUTO_ROUTER=0` disables the decision model.
+
+For debugging, read `model.started` in the session stream: it reports the
+model selected for that call. The picker label alone doesn't tell you what
+ran, especially for Auto or a free account.
+
+## How tools, skills, and connections are exposed
+
+Pearl does not put every tool in every model prompt. Dynamic definitions can
+show a tool directly, defer it to the catalog, or leave it out. A simple
+greeting can use a small tool surface; a project request, attachment, or
+follow-up to a tool result may need more. Built-in modes such as Code,
+Research, Design, Mail, Updates, and List Builder change instructions and
+tool availability **inside the same session**. The editor and reviewer
+are separate child sessions used for fresh-context editorial feedback.
+
+- Use a **direct tool** when its schema is already in the model's tool list.
+  Use `eve__search` to discover deferred tools, agents, connection tools, or
+  skills. `eve__tool` invokes a catalog tool; `eve__skill` loads guidance.
+  A skill is instructions, not a permission grant.
+- **Discovery is not authorization.** A tool can be discoverable without a
+  usable account grant. Dynamic connections and first-party tools may check
+  the signed-in principal, configured connector, or integration allowlist.
+  At execution, the tool still needs the applicable account access and
+  approval. For example, `create_calendar_event` asks for confirmation and
+  also checks Plan mode and the caller's Calendar access. Plan mode can
+  allow research and plan edits while blocking operational writes.
+- **Workspace access is separate.** Ordinary chat uses an in-process file
+  sandbox for drafts and attachments. Inline Code can open an isolated
+  repository VM when needed. A tool call doesn't imply that a VM was
+  provisioned.
+
+Start with `agent/lib/resolve-work-profile.ts` and `agent/lib/gate-integration.ts`
+when a tool is absent. If the tool is visible but cannot run, inspect its
+definition, connection, and approval policy. On the client, an approval or
+sign-in is a [structured interaction](/docs/api/streaming-and-retries#how-pearl-uses-the-events),
+not text to parse from the assistant's reply.
+
+## How compaction works
+
+**Compaction changes what the model sees, not what the user can scroll back
+to.** As a session approaches its model's context limit, eve summarizes
+older turns into a checkpoint and keeps recent context alongside it. The
+threshold is based on tokens and includes the estimated compaction prompt,
+not the number of messages. Pearl doesn't set a separate summarizer model,
+so eve uses the active turn model.
+
+Pearl's `PEARL_COMPACTION_THRESHOLD` defaults to `0.75`, or **75%** of the
+context window. Blank or invalid values use the same default; finite values
+are clamped to `0.50`–`0.95`. Set the variable for the agent build when
+comparing thresholds. An unset value does **not** restore eve's own 90%
+default; set `0.90` explicitly to compare against that threshold.
+
+Look for `context.started` and `context.settled` with `kind: "compaction"`
+in the stream. Summarization is another model call and can affect latency,
+cost, and recall. It doesn't truncate Pearl's saved transcript or write
+to personal memory.
+
+These are three different stores of context:
+
+- **Model context** is what eve sends on the next model call. It may contain
+  a compact summary instead of verbatim older turns.
+- **Chat transcript** is what Pearl persists and renders when the user
+  reopens the thread. See [Chat architecture](/docs/api/architecture).
+- **Personal memory** is scoped to the caller. Saved facts are encrypted
+  in Postgres (`memory_scope` and `memory_fact`). In eligible conversations,
+  Pearl can recall relevant facts and matching past exchanges when a turn
+  starts. Temporary chats don't use this recall, and history recall has
+  its own setting and excluded chats. See [Memory and recall](/docs/api/memory)
+  for retrieval, pinning, forgetting, and imports.
+
+## Limits, checkpoints, and retries
+
+Pearl has two different kinds of runtime limit:
+
+- **Per-turn limits** count model and tool requests. The soft limits steer
+  the model toward answering from evidence it already has; the hard limits
+  cancel the turn. The thresholds vary with the type of work and live in
+  `agent/lib/turn-budget.ts`. `agent/hooks/tool-retry-guard.ts` separately
+  limits repeated calls with the same input according to the retry policy.
+- **Session usage limits** apply to the window since the last approved
+  continuation. The defaults are 600,000 uncached input tokens
+  (`PEARL_SESSION_LIMIT_INPUT_TOKENS`), 20,000 output tokens
+  (`PEARL_SESSION_LIMIT_OUTPUT_TOKENS`), or $3 in reported model cost
+  (`PEARL_SESSION_LIMIT_COST_USD`). Crossing any limit can pause an
+  interactive turn before another model call. **Continue** starts a fresh
+  usage window and resumes the turn; the lifetime total stays intact. This
+  is separate from both the context window and the account's billing limits.
+
+Pearl batches up to four model calls per Workflow step. A batch can end
+earlier, for example when it needs human input. A workflow interruption can
+rerun work since the last checkpoint, so a tool with external side effects
+needs replay protection. Reconnecting to an existing stream is different:
+it resumes reading and does not ask eve to repeat the workflow or resend
+the message.
+
+## What to verify when changing the agent
+
+- **Routing and visibility:** check `tests/pearl-model-router.test.ts` and
+  `tests/work-profile.test.ts`. Exercise an ordinary turn and a follow-up
+  that needs a tool from the preceding turn.
+- **Tool policies:** test valid and invalid input, missing grants, Plan mode,
+  approval and denial where applicable, and replay for side effects.
+- **Compaction:** check `tests/agent-session-usage.test.ts` for threshold
+  parsing. For a live comparison, use the long-thread benchmark in
+  `docs/one-chat-rollout.md`. Confirm a compaction actually occurred and
+  check post-compaction recall, reopened scrollback, latency, and cost.
+
+For runtime details, see [eve agent configuration](https://eve.dev/docs/agent-config)
+and [eve's compaction behavior](https://eve.dev/docs/concepts/default-harness#compaction).

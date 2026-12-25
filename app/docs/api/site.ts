@@ -3,12 +3,26 @@ import type { AdvancedIndex } from "fumadocs-core/search/server";
 import generatedSpec from "@/lib/api-docs/openapi.generated.json";
 import { buildApiNavigation, referenceSearchIndex, scopeApiDocument, type ApiDocument } from "@/lib/api-docs/portal";
 import Quickstart, { structuredData as quickstartData } from "./content/quickstart.mdx";
+import Architecture, { structuredData as architectureData } from "./content/architecture.mdx";
+import AgentConfiguration, { structuredData as agentConfigurationData } from "./content/agent-configuration.mdx";
 import Authentication, { structuredData as authData } from "./content/authentication.mdx";
 import SendChat, { structuredData as sendData } from "./content/send-a-chat-turn.mdx";
 import Streaming, { structuredData as streamingData } from "./content/streaming-and-retries.mdx";
+import Rendering, { structuredData as renderingData } from "./content/rendering-stream-events.mdx";
+import ThreadList, { structuredData as threadListData } from "./content/thread-list-and-notifications.mdx";
+import Workflows, { structuredData as workflowsData } from "./content/workflows.mdx";
+import Memory, { structuredData as memoryData } from "./content/memory.mdx";
+import ScheduledRoutines, { structuredData as scheduledRoutinesData } from "./content/scheduled-routines.mdx";
+import BusinessesGoalsWiki, { structuredData as businessesGoalsWikiData } from "./content/businesses-goals-wiki.mdx";
+import Files, { structuredData as filesData } from "./content/files.mdx";
+import Finances, { structuredData as financesData } from "./content/finances.mdx";
+import CloudCoding, { structuredData as cloudCodingData } from "./content/cloud-coding.mdx";
+import Connections, { structuredData as connectionsData } from "./content/connections.mdx";
+import BillingAndUsage, { structuredData as billingAndUsageData } from "./content/billing-and-usage.mdx";
+import ProfileManagement, { structuredData as profileManagementData } from "./content/profile-management.mdx";
 
 export const docsPath = "/docs/api";
-export const guides = [
+const startHere = [
   {
     slug: "",
     title: "Quickstart",
@@ -24,6 +38,37 @@ export const guides = [
     structuredData: authData,
   },
   {
+    slug: "workflows",
+    title: "Workflow guide",
+    description: "Find the right guide for workspace features, connections, account settings, and cloud coding.",
+    Content: Workflows,
+    structuredData: workflowsData,
+  },
+];
+
+const chatAndAgent = [
+  {
+    slug: "architecture",
+    title: "Chat architecture",
+    description: "How web, iOS, and macOS use eve for agent turns and Pearl for saved conversations.",
+    Content: Architecture,
+    structuredData: architectureData,
+  },
+  {
+    slug: "agent-configuration",
+    title: "Agent configuration",
+    description: "How Pearl chooses models, exposes tools, and compacts long sessions.",
+    Content: AgentConfiguration,
+    structuredData: agentConfigurationData,
+  },
+  {
+    slug: "memory",
+    title: "Memory and recall",
+    description: "How Pearl saves preferences, recalls past conversations, and handles pinning, forgetting, and imports.",
+    Content: Memory,
+    structuredData: memoryData,
+  },
+  {
     slug: "send-a-chat-turn",
     title: "Send a chat turn",
     description: "Prepare a conversation, send a message through eve, and save it to Pearl.",
@@ -33,11 +78,95 @@ export const guides = [
   {
     slug: "streaming-and-retries",
     title: "Streaming and retries",
-    description: "Follow reply events, resume from a cursor, and handle conflicts.",
+    description: "Read eve wire records, handle reply and tool events, and resume from a cursor.",
     Content: Streaming,
     structuredData: streamingData,
   },
+  {
+    slug: "rendering-stream-events",
+    title: "Rendering stream events",
+    description: "How the Expo chat renders live Markdown, tool timelines, and interactions.",
+    Content: Rendering,
+    structuredData: renderingData,
+  },
+  {
+    slug: "thread-list-and-notifications",
+    title: "Thread list and notifications",
+    description: "How presence, live list updates, and Expo push keep threads up to date.",
+    Content: ThreadList,
+    structuredData: threadListData,
+  },
 ];
+
+const workspace = [
+  {
+    slug: "scheduled-routines",
+    title: "Scheduled work and Routines",
+    description: "Set up recurring work and tell scheduled agent runs apart from routine check-ins.",
+    Content: ScheduledRoutines,
+    structuredData: scheduledRoutinesData,
+  },
+  {
+    slug: "businesses-goals-wiki",
+    title: "Businesses, Goals, and Wiki",
+    description: "Work with business records, track outcomes, and save reusable workspace knowledge.",
+    Content: BusinessesGoalsWiki,
+    structuredData: businessesGoalsWikiData,
+  },
+  {
+    slug: "files",
+    title: "Files and artifacts",
+    description: "Upload attachments, manage project files, and open generated outputs or Drive files.",
+    Content: Files,
+    structuredData: filesData,
+  },
+  {
+    slug: "finances",
+    title: "Finances",
+    description: "Connect bank accounts, classify transactions, review books, and plan spending.",
+    Content: Finances,
+    structuredData: financesData,
+  },
+  {
+    slug: "cloud-coding",
+    title: "Cloud coding",
+    description: "Connect GitHub, attach a repository to a project, and work through a Project Code chat.",
+    Content: CloudCoding,
+    structuredData: cloudCodingData,
+  },
+];
+
+const accountAndConnections = [
+  {
+    slug: "connections",
+    title: "Connections",
+    description: "Connect providers and manage authorization, selected accounts, and disconnection.",
+    Content: Connections,
+    structuredData: connectionsData,
+  },
+  {
+    slug: "billing-and-usage",
+    title: "Billing and usage",
+    description: "Read Pearl plan and usage state, open Stripe checkout or the portal, and handle limits.",
+    Content: BillingAndUsage,
+    structuredData: billingAndUsageData,
+  },
+  {
+    slug: "profile-management",
+    title: "Profile management",
+    description: "Manage account identity, agent-facing Profile data, and account lifecycle.",
+    Content: ProfileManagement,
+    structuredData: profileManagementData,
+  },
+];
+
+const guideSections = [
+  { title: "Start here", pages: startHere },
+  { title: "Chat and agent", pages: chatAndAgent },
+  { title: "Workspace workflows", pages: workspace },
+  { title: "Account and connections", pages: accountAndConnections },
+];
+export const guides = guideSections.flatMap(({ pages }) => pages);
 
 export const reference = {
   slug: "reference",
@@ -74,8 +203,10 @@ export function getReferencePayload(group: NonNullable<ReturnType<typeof getRefe
 export const docsTree: PageTree.Root = {
   name: "Pearl developer docs",
   children: [
-    { type: "separator", name: "Start here" },
-    ...guides.map(({ slug, title }) => ({ type: "page" as const, name: title, url: urlFor(slug) })),
+    ...guideSections.flatMap(({ title, pages }) => [
+      { type: "separator" as const, name: title },
+      ...pages.map(({ slug, title }) => ({ type: "page" as const, name: title, url: urlFor(slug) })),
+    ]),
     { type: "separator", name: "Reference" },
     ...[reference, catalog].map(({ slug, title }) => ({ type: "page" as const, name: title, url: urlFor(slug) })),
     ...referenceSections.map(({ title, groups }) => ({
