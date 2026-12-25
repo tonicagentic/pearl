@@ -224,39 +224,3 @@ function DemoSection({ children }: { readonly children: ReactNode }) {
     </section>
   );
 }
-
-export function DemoViewingBanner() {
-  const [viewing, setViewing] = useState<DemoViewingState | null>(null);
-  const [returning, setReturning] = useState(false);
-
-  useEffect(() => setViewing(readViewingState()), []);
-  if (!viewing) return null;
-
-  return (
-    <div className="fixed inset-x-0 top-0 z-[100] flex h-9 items-center justify-center gap-3 border-b bg-amber-50 px-3 text-xs text-amber-950 shadow-sm dark:bg-amber-950 dark:text-amber-50">
-      <span className="truncate">
-        Viewing <strong>{viewing.profile.displayName}</strong>
-      </span>
-      <button
-        className="shrink-0 underline underline-offset-2 disabled:opacity-50"
-        disabled={returning}
-        onClick={() => {
-          setReturning(true);
-          void fetch("/api/auth/demo-profiles/return", {
-            method: "POST",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ returnToken: viewing.returnToken }),
-          }).then((response) => {
-            if (!response.ok) throw new Error("Return failed");
-            window.localStorage.removeItem(STORAGE_KEY);
-            window.location.assign("/");
-          }).catch(() => setReturning(false));
-        }}
-        type="button"
-      >
-        {returning ? "Returning…" : "Return to my account"}
-      </button>
-    </div>
-  );
-}

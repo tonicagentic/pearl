@@ -60,8 +60,8 @@ export function DemoProfilesScreen() {
         <View className="gap-1 px-1">
           <Text variant="title">Demo profiles</Text>
           <Text variant="secondary" tone="muted">
-            Switch into one of Pearl’s seeded accounts. You can return from the
-            banner at any time.
+            Switch into one of Pearl’s seeded accounts. Return to your account
+            from Settings.
           </Text>
         </View>
         <TextInput
