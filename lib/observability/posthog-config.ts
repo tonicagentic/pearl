@@ -29,6 +29,12 @@ export function posthogTracesEndpoint(): string {
   return `${host}/i/v1/traces`;
 }
 
+/** PostHog AI Observability OTLP ingest. Do not append `/v1/traces`. */
+export function posthogAiTracesEndpoint(): string {
+  const host = posthogHost().replace(/\/$/, "");
+  return `${host}/i/v0/ai/otel`;
+}
+
 /** Client-only: fail loudly in development when the public token is missing. */
 export function assertPostHogClientConfigured(): boolean {
   if (posthogProjectToken()) return true;

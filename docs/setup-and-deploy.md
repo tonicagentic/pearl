@@ -362,7 +362,7 @@ POSTHOG_HOST=<api-host> # e.g. https://app.posthog.com
 DIAGNOSTICS_HASH_SALT=<long-random-string>
 ```
 
-Product analytics, error tracking, masked session replay, and request traces use the same Pearl Diagnostics project:
+Product analytics, error tracking, masked session replay, request traces, and AI Observability traces use the same Pearl Diagnostics project:
 
 ```bash
 NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=<project-api-token>
@@ -370,6 +370,8 @@ NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 EXPO_PUBLIC_POSTHOG_PROJECT_TOKEN=<project-api-token>
 EXPO_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 ```
+
+eve exports agent spans to two PostHog ingest paths on that host. Distributed Tracing (APM) receives `${NEXT_PUBLIC_POSTHOG_HOST}/i/v1/traces`. AI Observability receives `${NEXT_PUBLIC_POSTHOG_HOST}/i/v0/ai/otel`, which converts `gen_ai.*` spans into AI traces and drops non-AI spans. Prompt and completion content stay redacted on both destinations. Missing PostHog env skips export and leaves the app bootable.
 
 The browser SDK sends through the `/p7k` reverse proxy. `/api/health` is the uptime check. Missing PostHog env leaves the app bootable.
 
