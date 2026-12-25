@@ -43,7 +43,7 @@ Docs: https://docs.expo.dev/eas/index.md
 
 **OTA updates:** follow `$eas-update`. Runtime must match the installed binary (`appVersion` policy); wrong `expo.version` means the phone silently ignores the update.
 
-**Beta App Review** signs in as `test@tonicagentic.com` / `pearl-test`. That account stays on `PEARL_TRIAL_ALLOWLIST`. Never put a tester's email in the App Store Connect demo login. Standard: `docs/testflight-review.md`.
+**Beta App Review** signs in as `test@tonicagentic.com` / `pearl-test`. Never put a tester's email in the App Store Connect demo login. IAP testing against production also needs that account’s Pearl user id in `APPLE_IAP_SANDBOX_USER_IDS` as a Vercel **Config** variable, then a production **rebuild**. Standard: `docs/testflight-review.md`.
 
 ## Rules
 

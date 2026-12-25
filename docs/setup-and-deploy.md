@@ -94,7 +94,7 @@ Point the Stripe webhook at `https://<your-production-host>/api/billing/webhook`
 
 Point App Store Server Notifications V2 at `https://<your-production-host>/api/billing/apple/notifications`.
 
-TestFlight uses sandbox transactions even when pointed at production. To test on `pearl.diy`, set `APPLE_IAP_SANDBOX_USER_IDS` to a comma-separated list of Pearl user IDs (not emails or Apple IDs) in Vercel production and redeploy. Use accounts with no existing billing plan. All transactions still require Apple's signature. Test credits cannot transfer to a live plan, and sandbox usage never goes to Metronome. Remove the ID and redeploy to stop granting sandbox access. `APPLE_IAP_ALLOW_SANDBOX=1` is for isolated test deployments only; Vercel production ignores it.
+TestFlight uses sandbox transactions even when pointed at production. To test on `pearl.diy`, set `APPLE_IAP_SANDBOX_USER_IDS` to a comma-separated list of Pearl user IDs (not emails or Apple IDs) in Vercel production and **rebuild** (a 0ms artifact clone is not enough). Store that variable as **Config**, not Secret: Next inlines `process.env.APPLE_IAP_SANDBOX_USER_IDS` at `next build`, and Secret values are omitted from the build environment, which makes every sandbox verify return “TestFlight purchases are not enabled for this Pearl account.” Use accounts with no existing live billing plan. All transactions still require Apple's signature. Test credits cannot transfer to a live plan, and sandbox usage never goes to Metronome. Remove the ID and rebuild to stop granting sandbox access. `APPLE_IAP_ALLOW_SANDBOX=1` is for isolated test deployments only; Vercel production ignores it.
 
 Migration `0082` retires the original billing exemptions. Existing and new accounts follow the same rules. Usage already recorded this UTC month counts toward the trial cap but is not retroactively invoiced.
 
@@ -106,7 +106,7 @@ PEARL_BILLING=off
 
 Starter mode, the shared password, and local development never bill.
 
-Keep friend-beta and Apple review emails on `PEARL_TRIAL_ALLOWLIST` (production and preview). They get the same capped trial as other signed-in users. The TestFlight reviewer always uses the shared account in [TestFlight review account](testflight-review.md), never a tester's personal email. Redeploy production after editing the allowlist.
+Keep friend-beta and Apple review emails documented in [TestFlight review account](testflight-review.md). Signed-in users without a subscription get the same capped free plan. The TestFlight reviewer always uses that shared account, never a tester's personal email. `PEARL_TRIAL_ALLOWLIST` does not grant paid access and does not authorize sandbox IAP; App Review purchases against `pearl.diy` require the reviewer’s Pearl user id in `APPLE_IAP_SANDBOX_USER_IDS` (see above) and a production redeploy.
 
 ## Local Project Link
 

@@ -7,7 +7,7 @@ tags:
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-settings.yaml
 - scrollUntilVisible:
-    element: "Billing"
-- tapOn: "Billing"
+    element: "Subscription"
+- tapOn: "Subscription"
 - assertVisible: 'Pearl Monthly · $29.99|Upgrade|Subscribe|Restore purchases|Plan'
 - assertVisible: 'Restore purchases|Subscribe|Upgrade|Status'

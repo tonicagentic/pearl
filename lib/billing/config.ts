@@ -173,6 +173,8 @@ export function isAppleIapConfigured(): boolean {
 }
 
 function sandboxTesters(): string[] {
+  // Static `process.env.NAME` is required so Next includes the var in the
+  // server bundle. Keep it a Config (not Secret) so production builds see it.
   return (process.env.APPLE_IAP_SANDBOX_USER_IDS ?? "")
     .split(",")
     .map((id: string) => id.trim())

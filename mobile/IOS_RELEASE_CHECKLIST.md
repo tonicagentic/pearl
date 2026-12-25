@@ -2,7 +2,14 @@
 
 Run this on a physical iPhone using a release/TestFlight build, not only Expo Go or a simulator. Do not ship if any item fails. Record device, iOS version, build number, network conditions, and the result of each run.
 
-Beta App Review signs in as `test@tonicagentic.com`. Credentials, the trial allowlist, and the App Store Connect notes are the standard in [docs/testflight-review.md](../docs/testflight-review.md). Do not substitute a tester's email.
+Beta App Review signs in as `test@tonicagentic.com`. Credentials, sandbox IAP allowlisting, and the App Store Connect notes are the standard in [docs/testflight-review.md](../docs/testflight-review.md). Do not substitute a tester's email.
+
+Before submitting a build that includes In-App Purchases, confirm production `APPLE_IAP_SANDBOX_USER_IDS` contains that account’s Pearl user id **as a Config variable** (not Secret), **rebuild** `pearl.diy` (not an instant clone of an older artifact), then on a release/TestFlight build (not the local StoreKit config or the `Pearl App Store` simulator’s Expo dev client):
+
+- Sign in as `test@tonicagentic.com`.
+- Open the menu → profile avatar (**Settings**) → **Subscription**.
+- Purchase **Pearl Monthly**. Confirm the plan reads **Subscribed (Apple)** / **Subscription active.**, full model selection is unlocked, and the state survives relaunch plus **Restore purchases**.
+- On the same screen, buy **$10 usage credits**. Prepaid credits increase by $10 once; a retry must not double-credit.
 
 ## Automated checks
 

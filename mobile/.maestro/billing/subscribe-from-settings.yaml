@@ -6,8 +6,8 @@ tags:
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-settings.yaml
 - scrollUntilVisible:
-    element: "Billing"
-- tapOn: "Billing"
+    element: "Subscription"
+- tapOn: "Subscription"
 - scrollUntilVisible:
     element: "Restore purchases"
     direction: DOWN
