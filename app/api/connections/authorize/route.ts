@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     deviceCode?: unknown;
     returnToApp?: unknown;
     returnPath?: unknown;
+    desktopScheme?: unknown;
   } | null;
   if (!isConnectionId(body?.id)) {
     return NextResponse.json(
@@ -110,6 +111,7 @@ export async function POST(request: Request) {
       ? `${origin}/connections/mobile-return?${new URLSearchParams({
         id: body.id,
         ...(returnPath ? { returnPath } : {}),
+        ...(body.desktopScheme === "pearl-dev" ? { scheme: "pearl-dev" } : {}),
       }).toString()}`
       : `${origin}/settings/connections/return?${new URLSearchParams({
         connected: body.id,

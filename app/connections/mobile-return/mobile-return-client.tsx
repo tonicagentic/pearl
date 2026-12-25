@@ -19,14 +19,15 @@ function safeReturnPath(rawPath: string | null): string | null {
   }
 }
 
-function resolveMobileReturnUrl(rawId: string | null, rawPath: string | null): string {
+function resolveMobileReturnUrl(rawId: string | null, rawPath: string | null, rawScheme: string | null): string {
+  const scheme = rawScheme === "pearl-dev" ? "pearl-dev" : "pearl";
   const returnPath = safeReturnPath(rawPath);
-  if (returnPath) return `pearl://${returnPath}`;
+  if (returnPath) return `${scheme}://${returnPath}`;
   const id = rawId?.trim() ?? "";
   if (id && SAFE_CONNECTION_ID.test(id)) {
-    return `pearl:///settings/plugins/${encodeURIComponent(id)}`;
+    return `${scheme}:///settings/plugins/${encodeURIComponent(id)}`;
   }
-  return "pearl:///settings/plugins";
+  return `${scheme}:///settings/plugins`;
 }
 
 export function MobileReturnClient() {
@@ -34,6 +35,7 @@ export function MobileReturnClient() {
   const deepLink = resolveMobileReturnUrl(
     searchParams.get("id"),
     searchParams.get("returnPath"),
+    searchParams.get("scheme"),
   );
 
   useEffect(() => {
