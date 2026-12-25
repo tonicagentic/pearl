@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
 
+import { isConnectionAuthorizationRequiredError } from "eve/connections";
 import { pearlLaneState } from "../agent/lib/lane-state.ts";
+import { heuristicLaneForMessages } from "../agent/lib/lane-tools.ts";
+import { emptyTurnBudget, turnBudgetState } from "../agent/lib/turn-budget.ts";
 import { turnClientIntent } from "../agent/lib/turn-context.ts";
 import {
   connectionPromptsForParts,
@@ -37,6 +40,9 @@ const hooks = registerHooks({
     if (name === "@/lib/memory/chat-recall" || name === "./user-profile.ts") return { shortCircuit: true, url: fixture };
     if (mocked.has(name)) return { shortCircuit: true, url: fixture };
     if (name === "./user-connection.js") return next("./user-connection.ts", context);
+    if (context.parentURL?.endsWith("/agent/connections/posthog.ts") && name.startsWith("../lib/") && name.endsWith(".js")) {
+      return next(name.replace(/\.js$/, ".ts"), context);
+    }
     return next(name, context);
   },
 });
@@ -44,6 +50,7 @@ after(() => hooks.deregister());
 const { state } = await import(fixture);
 const { readConnectedAccount } = await import("../agent/lib/connected-tools.ts");
 const dynamic = Symbol.for("eve.dynamic");
+const posthog = (await import("../agent/connections/posthog.ts")).default[dynamic];
 const github = (await import("../agent/tools/github_reads.ts")).default[dynamic];
 const vercel = (await import("../agent/tools/vercel_reads.ts")).default[dynamic];
 const gmail = (await import("../agent/tools/gmail_lists.ts")).default[dynamic];
@@ -110,6 +117,83 @@ test("github and vercel connection mounts require explicit cues outside the tool
   lane = null;
   assert.ok(await github(neutral));
   assert.ok(await vercel(neutral));
+});
+
+test("PostHog mounts for lookups, analysis and follow-ups without bypassing its gates", async (t) => {
+  const saved = process.env.POSTHOG_CONNECTOR;
+  t.after(() => {
+    if (saved === undefined) delete process.env.POSTHOG_CONNECTOR;
+    else process.env.POSTHOG_CONNECTOR = saved;
+  });
+  process.env.POSTHOG_CONNECTOR = "posthog/fixture";
+  const user = (content: string) => ({ role: "user", content });
+  const lookup = user("what do you see in posthog");
+  const analysis = user("Analyze last week's events in PostHog");
+  let lane: ReturnType<typeof heuristicLaneForMessages>;
+  t.mock.method(pearlLaneState, "get", () => lane);
+  const check = (messages: readonly ReturnType<typeof user>[], overrides: Partial<typeof ctx> = {}) => {
+    lane = heuristicLaneForMessages(messages);
+    return posthog({ ...ctx, messages: async () => messages, ...overrides });
+  };
+
+  assert.ok(await check([lookup]));
+  assert.ok(await check([analysis]));
+  assert.ok(await check([lookup, { role: "assistant", content: "I found a project called Pearl." }, user("And its dashboards?")]));
+  assert.equal(await check([user("Analyze this contract")], { memo: assert.fail }), null);
+  assert.equal(await check([{ role: "assistant", content: "PostHog" }, user("Hi")], { memo: assert.fail }), null);
+  assert.equal(await check([analysis], { memo: async () => false }), null);
+  assert.equal(await check([lookup], {
+    session: { ...ctx.session, auth: { current: { ...principal, issuer: "other" } } },
+    memo: assert.fail,
+  }), null);
+
+  t.mock.method(turnBudgetState, "get", () => ({ ...emptyTurnBudget(), modelCalls: 5 }));
+  assert.equal(await check([lookup], { memo: assert.fail }), null);
+  assert.equal(await check([analysis], { memo: assert.fail }), null);
+});
+
+test("the mounted PostHog connection uses the caller's grant and signals when consent is needed", async (t) => {
+  const saved = { POSTHOG_CONNECTOR: process.env.POSTHOG_CONNECTOR, VERCEL_OIDC_TOKEN: process.env.VERCEL_OIDC_TOKEN };
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.POSTHOG_CONNECTOR = "posthog/fixture";
+  t.mock.method(pearlLaneState, "get", () => "tools");
+  const grant = { token: "fixture-posthog-token", expiresAt: Date.now() + 600_000 };
+  // The SDK expects a fresh JWT-shaped credential even though all HTTP is mocked.
+  const claims = Buffer.from(JSON.stringify({ exp: Math.floor(grant.expiresAt / 1000) })).toString("base64url");
+  process.env.VERCEL_OIDC_TOKEN = `e30.${claims}.fixture`;
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).pathname, "/v1/connect/token/posthog%2Ffixture");
+    const { subject } = JSON.parse(String(init.body));
+    assert.equal(subject.type, "user");
+    assert.equal(subject.issuer, "better-auth");
+    if (subject.id === "unconnected-user") {
+      return Response.json({ error: { code: "user_authorization_required" } }, { status: 401 });
+    }
+    assert.equal(subject.id, principal.principalId);
+    return Response.json(grant);
+  });
+
+  const connection = await posthog({
+    ...ctx,
+    messages: async () => [{ role: "user", content: "List my PostHog projects" }],
+  });
+  assert.ok(connection);
+  const authContext = {
+    principal: { type: "user", id: principal.principalId, issuer: principal.issuer },
+    connection: { name: "posthog", url: connection.url },
+  };
+  assert.deepEqual(await connection.auth.getToken(authContext), grant);
+  assert.equal(typeof connection.auth.startAuthorization, "function");
+  await assert.rejects(connection.auth.getToken({
+    ...authContext,
+    principal: { ...authContext.principal, id: "unconnected-user" },
+  }), isConnectionAuthorizationRequiredError);
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test("chat cards use one local prompt per provider, only from settled tool results", () => {

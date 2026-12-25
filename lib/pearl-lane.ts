@@ -19,6 +19,10 @@ export const PEARL_LANE_LABELS: Record<PearlLane, string> = {
 const LIVE_INFO_CUES =
   /\b(right\s+now|latest|currently|today'?s\s+(?:news|weather|price|scores?|market)|who\s+won|what(?:'s|\s+is)\s+the\s+(?:best|latest|current|newest|top))\b/i;
 
+export function hasPostHogCue(text: string): boolean {
+  return /\bposthog\b/i.test(text);
+}
+
 const TOOL_CUES =
   /\b(calendar|gmail|inbox|my\s+e-?mails?|mailboxes?|send\s+(?:an?\s+)?e-?mail|weather|look\s*up|search|check\s+my|add\s+to|send\s+|schedule|remind(?:er|ers)?|contacts?|phone\s+number|notification|browser|open\s+the\s+page|fetch|goals?|working\s+toward|working\s+on|projects?|open\s+loops?|issues?|tasks?|automations?|capabilities?|project\s+files?|find\s+(?:the\s+)?file|mark\s+(?:it|this|that)?\s*done|google\s+drive|\bdrive\b|wiki|github|vercel|deployments?|pull\s+requests?|my\s+profile|my\s+memor(?:y|ies)|your\s+memor(?:y|ies)|what\s+(?:do\s+)?you\s+remember|remember\s+(?:that|this|about\s+me)|forget\s+(?:that|about)|what(?:'s|\s+is)\s+(?:at\s+risk|needing\s+my\s+attention)|what\s+needs\s+my\s+attention|who\s+needs\s+my\s+attention|hasn['’]?t\s+paid|still\s+unpaid|still\s+pending|spend(?:ing)?|spent|charges?|transactions?|bank\s+accounts?|balances?|bills?|subscriptions?|cash\s+flow|finances?|flights?|airfare|nonstop|hotels?|prices?|where\s+to\s+buy|open\s+now|opening\s+hours|hours\s+for|generate\s+(?:an?\s+)?image|draw\s+(?:an?\s+)?(?:image|picture))\b/i;
 
@@ -46,7 +50,7 @@ export function classifyPearlHeuristic(text: string): PearlLane | null {
   if (!trimmed) return "voice";
 
   const longPaste = trimmed.length >= LONG_PASTE_CHARS;
-  const hasTool = TOOL_CUES.test(trimmed) || LIVE_INFO_CUES.test(trimmed);
+  const hasTool = hasPostHogCue(trimmed) || TOOL_CUES.test(trimmed) || LIVE_INFO_CUES.test(trimmed);
   const hasAnalysis = ANALYSIS_CUES.test(trimmed) || longPaste;
   const hasProse = PROSE_CUES.test(trimmed);
   const strongAnalysis = STRONG_ANALYSIS_CUES.test(trimmed);

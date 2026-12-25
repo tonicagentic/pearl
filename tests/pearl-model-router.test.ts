@@ -34,6 +34,7 @@ import {
 } from "../agent/model-router.ts";
 import { compactionConfig } from "../agent/agent.ts";
 import {
+  heuristicLaneForMessages,
   shouldExposeAnalysisSurface,
   shouldExposeImageSurface,
   shouldExposeToolSurface,
@@ -161,6 +162,22 @@ describe("classifyPearlHeuristic", () => {
       classifyPearlHeuristic("What am I working on?"),
       "tools",
     );
+  });
+
+  it("routes PostHog lookups to tools without stealing the analysis lane", () => {
+    assert.equal(classifyPearlHeuristic("what do you see in posthog"), "tools");
+    assert.equal(classifyPearlHeuristic("Analyze last week's events in PostHog"), "analysis");
+    assert.equal(classifyPearlHeuristic("What is posthogging?"), "voice");
+  });
+
+  it("keeps the tool surface open for a follow-up to a PostHog request", () => {
+    const messages = [
+      { role: "user", content: "what do you see in posthog" },
+      { role: "assistant", content: "I found a project called Pearl." },
+      { role: "user", content: "And its dashboards?" },
+    ];
+    assert.equal(heuristicLaneForMessages(messages), null);
+    assert.equal(shouldExposeToolSurface(messages), true);
   });
 
   it("routes document and analysis cues to analysis", () => {
