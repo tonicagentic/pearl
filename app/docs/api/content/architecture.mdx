@@ -1,28 +1,68 @@
-Pearl and eve do different jobs. **Pearl owns the chat you see in the
-sidebar. eve owns the session that runs the agent.** The web, iOS, and
-macOS apps use both APIs for durable agent chat.
+Pearl has three clients: the Next.js web app, the Expo mobile app, and
+the native SwiftUI macOS app. They share a hosted backend, so the same
+account can reopen its saved work on another device. **Pearl's API
+manages the workspace, eve runs the agent, and Neon Postgres stores
+Pearl's application data.** The Mac app also has a separate local path
+for development work.
+
+```mermaid
+flowchart TD
+    accTitle: Pearl clients and runtimes
+    accDescr: Web, Expo, and macOS share a hosted Pearl URL. The app API stores data in Neon Postgres; the eve API runs on Vercel Workflow. Pearl Dev can also run eve locally on the Mac.
+    Clients["Web · Expo · macOS"] -->|HTTPS| Host["Pearl server URL"]
+    Host --> App["Next.js app API"]
+    Host --> Agent["eve agent API"]
+    App --> DB[("Neon Postgres")]
+    Agent --> Work["Vercel Workflow"]
+    Work -->|Agent tools| DB
+    Mac["Pearl Dev: This Mac"] --> Local["Local eve + approved folders"]
+```
+
+The diagram shows who owns each kind of state. Agent tools can also
+read or update Pearl records through server-side code, subject to the
+same ownership and permission checks. See
+[External services](/docs/api/external-services) for what crosses the
+hosting boundary: inference, provider callbacks, email, and connected accounts.
 
 ## One origin, two APIs
 
-- [`/api/chats/*`](/docs/api/reference/chat) manages Pearl chat records,
-  titles, projects, saved transcript events, and the checkpoint used to reopen
-  a chat on another device.
+- **Pearl's application API** handles account and workspace data: chats,
+  projects, files, goals, settings, connections, and finances.
+  [`/api/chats/*`](/docs/api/reference/chat) is the chat side of that API.
 - [`/eve/v1/*`](/docs/api/reference/eve-sessions) handles agent sessions,
   message delivery, tool calls and approvals, and the live event stream.
 
-Both use the Pearl server URL. Next.js handles Pearl's application API;
-`withEve` routes the agent requests to the eve service. The eve channel
-validates the same Pearl sign-in as the app: a Better Auth cookie on web,
-or a bearer token in the native apps. The sign-in session proves **who you
-are**; the eve session identifies **which agent conversation to continue**.
+Next.js serves the web UI and most Pearl application routes. `withEve`
+builds the eve agent as a separate service within the same Vercel
+project and routes `/eve/v1/*` there. The build also routes
+[`/api/automations`](/docs/api/reference/automations) to that service,
+so the URL prefix alone doesn't identify the process handling a request.
+The eve channel validates the same Pearl sign-in as the app: a Better
+Auth cookie on web, or a bearer token in the native apps. The sign-in
+session proves **who you are**; the eve session identifies **which agent
+conversation to continue**.
 
 Pearl's `chatId` stays stable as you move between devices. The chat
 record can hold an eve `sessionId` and its saved `streamIndex`. The two
 IDs aren't interchangeable, and an eve session created directly through
 the SDK doesn't automatically become a chat in Pearl.
 
-For the server-side model, tools, memory, and compaction settings, see
-[Agent configuration](/docs/api/agent-configuration).
+## Why agent work survives a disconnect
+
+On Vercel, eve runs each agent session as a workflow backed by **Vercel
+Workflow**. It accepts a message, runs model and tool steps, records events,
+and checkpoints progress. If a tool needs approval or an answer, the turn
+can park and resume when the response arrives. That execution doesn't depend
+on the phone or browser holding the original HTTP connection open.
+
+There are two different kinds of checkpoint: an **eve workflow checkpoint**
+lets the agent continue executing; Pearl's **saved transcript and stream
+cursor** let a client reopen a chat and catch up. The Postgres event mirror
+isn't the workflow engine. Likewise, ending a live read doesn't cancel the
+turn. Read [Agent configuration](/docs/api/agent-configuration) for batching,
+compaction, and retry behavior and the
+[eve durability guide](https://eve.dev/docs/concepts/execution-model-and-durability)
+for the workflow lifecycle.
 
 ## What happens when you send a message
 
@@ -60,19 +100,64 @@ and retry behavior.
 
 - **Web** uses `useEveAgentRuntime` from `@assistant-ui/eve`. The runtime
   handles streaming inside the chat UI; Pearl hooks into it to prepare
-  sends, persist events, and restore the active chat.
-- **iOS (Expo)** uses `SessionStore` from `eve/client` for chat and `Client`
-  for operations such as ending a session. It reads the current bearer
-  credential for each request and restores the saved eve session and
-  events when opening a chat. See [Rendering stream events](/docs/api/rendering-stream-events)
-  for how Expo turns that state into a live thread.
+  sends, persist events, and restore the active chat. It's the UI for the
+  same hosted app that serves the application API, not a second agent.
+- **Mobile (Expo)** calls the Pearl API for workspace data and uses
+  `SessionStore` from `eve/client` to follow agent work. It authenticates
+  with a bearer token, restores saved chats, and uses local cache and a
+  queue for supported offline edits. The agent still runs on the server.
+  [Stream rendering](/docs/api/rendering-stream-events) covers the open
+  conversation; [Thread list and notifications](/docs/api/thread-list-and-notifications)
+  covers list updates and Expo push.
 - **macOS (SwiftUI)** implements the same protocol with Swift's `URLSession`
   in `EveSessionClient`. It sends the Pearl bearer credential, decodes
   NDJSON, and resumes with `startIndex`. Eligible short questions can
   instead use [`POST /api/chat/quick`](/docs/api/reference/chat-legacy#op-post.api.chat.quick);
   that path does not start a new eve session for the quick reply.
+- **Local Code on macOS** is available in **Pearl Dev**. **This Mac**
+  starts a local eve process over Agent Client Protocol (ACP). The app
+  brokers access to approved folders and runs supported tests on the Mac.
+  This is separate from the hosted eve stream and cloud workspace:
+  bookmarks, local transcripts, and working-tree changes stay on the
+  device. Local execution does not imply on-device inference; the local
+  agent uses its configured model provider. See
+  [Local Code on macOS](/docs/api/desktop-local-code) for setup and limits.
 
-The [eve Client SDK guide](https://eve.dev/docs/guides/client) is a good
-starting point for a script that only needs the agent. To build a client
-whose chats also appear in Pearl, follow [Send a chat turn](/docs/api/send-a-chat-turn)
-and use the Pearl persistence API as well.
+## What Postgres stores
+
+Pearl uses Drizzle with Neon Postgres in the hosted app. A different
+device can recover the same saved chats, project records, and preferences
+because they're stored centrally. The clients don't connect to Postgres
+directly. They call authenticated APIs; server code checks the signed-in
+user and scopes access to that user's records.
+
+- **Accounts and settings:** `user`, `session`, and `account` support
+  Better Auth. Profile, provider connections, billing accounts, and usage
+  records are separate application tables.
+- **Chats and events:** an owned `chat` row stores its title, optional
+  project, pending text, and saved eve session state. Its `chat_event`
+  rows hold the transcript events. Pearl's event index orders those saved
+  rows; the eve stream index counts stored NDJSON lines, which can contain
+  several events. The indexes are not interchangeable. Selected agent
+  lifecycle facts can be mirrored by the server while all clients are away
+  so the chat list and notifications can still update.
+- **Workspace and knowledge:** `project` links chats, goals, notes, and
+  artifacts. Tasks live in `issue`; Wiki pages have revisions. Encrypted
+  personal facts live in `memory_scope` and `memory_fact`, separate from
+  transcript history and structured Profile data.
+- **Domain boundaries:** most core tables live in `public`. `body` has
+  transaction-scoped row-level security for health and fitness data.
+  `finance` stores accounts, transactions, and business records behind
+  a separate database connection and a restricted role. Finance
+  transactions scope row-level security to the signed-in user.
+
+Start with `lib/db/schema.ts`, `lib/db/body-schema.ts`, and
+`lib/finance/db/schema/` for the table definitions. Postgres isn't the
+only store: private Blob storage holds file bytes and some sandbox
+checkpoints, and Vercel Sandbox and Drive hold cloud working files.
+See [Files and artifacts](/docs/api/files) and
+[Sandbox lifecycle and upgrades](/docs/api/code-sandboxes) for those lifecycles.
+
+For your first request, start with the [Quickstart](/docs/api/quickstart).
+For a client whose conversations also appear in Pearl, follow
+[Send a chat turn](/docs/api/send-a-chat-turn) and use both APIs.

@@ -67,7 +67,9 @@ are separate child sessions used for fresh-context editorial feedback.
 - **Workspace access is separate.** Ordinary chat uses an in-process file
   sandbox for drafts and attachments. Inline Code can open an isolated
   repository VM when needed. A tool call doesn't imply that a VM was
-  provisioned.
+  provisioned. See [Code mode in eve](/docs/api/code-mode) and
+  [Sandbox lifecycle and upgrades](/docs/api/code-sandboxes) for when
+  the workspace changes and what stays in the same session.
 
 Start with `agent/lib/resolve-work-profile.ts` and `agent/lib/gate-integration.ts`
 when a tool is absent. If the tool is visible but cannot run, inspect its
@@ -100,7 +102,7 @@ These are three different stores of context:
 - **Model context** is what eve sends on the next model call. It may contain
   a compact summary instead of verbatim older turns.
 - **Chat transcript** is what Pearl persists and renders when the user
-  reopens the thread. See [Chat architecture](/docs/api/architecture).
+  reopens the thread. See [System architecture](/docs/api/architecture).
 - **Personal memory** is scoped to the caller. Saved facts are encrypted
   in Postgres (`memory_scope` and `memory_fact`). In eligible conversations,
   Pearl can recall relevant facts and matching past exchanges when a turn

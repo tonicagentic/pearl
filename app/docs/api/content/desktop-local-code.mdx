@@ -1,0 +1,108 @@
+**This Mac** in Project Code lets Pearl Dev edit folders in place on your Mac.
+The agent runs locally, but model inference uses the provider configured in
+the agent checkout. This is separate from hosted [Code mode](/docs/api/code-mode)
+and [Cloud coding](/docs/api/cloud-coding).
+
+## Pick folders for a local session
+
+On macOS 26, open **Projects → Code → This Mac** in the **Pearl Dev** build.
+The production Pearl app only offers **Cloud**. Project Code requires a
+signed-in Pearl account and must load the project's Code settings and
+repository links from the configured Pearl server before it shows the local
+workspace.
+
+1. Use **Link Checkout…** beside a linked repository to pick an existing
+   checkout, or **Add Local Folder…** to pick a folder without a repository
+   link. Both use the macOS folder picker. A repository link associates the
+   folder with the project entry; Pearl doesn't inspect the folder's Git
+   remote to verify the match.
+2. Under **Roots for a new session**, select 1–16 distinct folders. You can't
+   grant the same folder twice or grant both a folder and its subfolder.
+3. Click **New Session**. The session gets only those roots, and the selection
+   is fixed. Start another session to work with a different set of folders.
+
+Pearl stores security-scoped bookmarks and checks that they still resolve to
+the original directories. Project bindings and transcripts are stored under
+`~/Library/Application Support/Pearl Dev/Local Workspace/Projects/`, scoped
+to the configured Pearl server, signed-in user, and project. The separate
+**File → Open Local Workspace…** entry works without signing in or running
+the Pearl server. It opens one folder and keeps its history separate from
+Project Code, even if you pick the same folder.
+
+## Run the agent from a separate checkout
+
+In the **Local Agent** menu, choose a trusted Pearl agent checkout, a Node
+24 or newer executable, and the built Pearl Dev adapter. Project Code needs
+the adapter with project-root support, the matching published eve
+`1.0.0-rc.16`, and the `pearl_local_workspace` tool in the agent checkout.
+See `scripts/local-workspace/README.md` in the macOS source checkout for
+setup. Use development credentials in that checkout. Its folder, the
+adapter, and the selected Node executable must stay separate from the
+project roots.
+
+**Connect Local Agent** or the first message starts eve as a subprocess over
+Agent Client Protocol (ACP). Both the subprocess working directory and the
+ACP session's `cwd` are the trusted agent checkout, not a project folder.
+The app sends the adapter only the selected root IDs and aliases as grant
+metadata, not bookmark data or absolute root paths. Project tools address
+each file by its root ID and a path relative to that root; there is no
+implicit default root. These grants restrict the workspace broker, not the
+trusted agent process itself.
+
+The local eve development runtime runs the agent loop. It uses the checkout's
+model configuration and credentials, not the signed-in Pearl account's
+hosted eve session. When the adapter offers a model picker, the selection
+applies to subsequent turns on that connection and is still subject to the
+checkout's routing and provider settings. Prompts, file contents read by the
+agent, and approved test output may reach the configured provider. Project
+sessions don't accept arbitrary file attachments. Standalone Local Workspace
+can use unmodified eve for text-only agent chat without workspace tools;
+**This Mac** does not fall back to that mode or to **Cloud** when its adapter,
+agent, or provider fails.
+
+## Review edits and run tests
+
+Browse the selected roots and open a text file in Pearl's editor, or ask the
+agent to list a directory and inspect a source file. Listing and reading
+within a granted root don't prompt for individual approval. The file broker
+accepts root-relative paths and regular UTF-8 files up to 1 MiB; it refuses
+paths that leave the root, symlinks, and hard-linked files.
+
+Ask for a small change, such as adding coverage for a parser. The agent must
+read the current version of an existing file before proposing a whole-file
+replacement. It can also propose a new text file in an existing directory.
+Review the diff, then choose **Apply Edit** or **Reject** for that proposal.
+Pearl rechecks the file before writing; an on-disk change or an unsaved Pearl
+editor buffer can block the write. Reload the file and reconcile the edits
+before trying again. Prompts for other supported tool permissions use
+**Allow Once** or **Deny**.
+
+The local runner offers only `node --test` (in-process) and
+`node --check` for a file in a selected root. Each run needs **Run Once** and
+uses that root as its working directory. It has read-only workspace access,
+private scratch space, no network or child processes, and bounded time and
+output. If the macOS isolation probe fails, the runner is unavailable.
+Check the result to see what ran and whether it passed. Run builds and
+tests that need a shell, network, or workspace writes separately.
+
+## Keep working on the same checkout
+
+Edits land in your existing working tree on its current branch. Local Code
+doesn't clone, fetch, switch branches, create a worktree, commit, or push.
+Multiple sessions pointed at the same folder see the same saved files, not
+isolated copies. Use your regular Git client to inspect changes and publish
+them; use **Cloud** explicitly if you want a separate hosted workspace.
+
+Leaving the local Project Code view disconnects the agent. **Sessions**
+reopens the saved transcript, not the old eve runtime context. A new
+connection starts fresh and doesn't replay older messages to the model.
+If Pearl can no longer verify a selected root, it can open the transcript
+without granting access to the session's folders. This can happen when a
+bookmark goes stale, a binding is replaced or unlinked, or the project
+removes the repository link. Relink the folder if needed and start a new
+session. Save editor changes before switching sessions; unsaved buffers
+aren't durable.
+
+Project metadata can come from the server, but Pearl doesn't sync local
+bookmarks, working-tree changes, or transcripts to Cloud Code, web, iOS, or
+another Mac.

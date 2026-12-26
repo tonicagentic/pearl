@@ -8,6 +8,9 @@ usage at each VM's expiry, even if billing is reconciled after a long pause.
 next turn. Changing it does not switch the eve session, model, project, Agent/Plan
 setting or a pending approval. A temporary chat has no persisted preference.
 
+For the client contract, see [Code mode in eve](../app/docs/api/content/code-mode.mdx)
+and [Sandbox lifecycle and upgrades](../app/docs/api/content/code-sandboxes.mdx).
+
 ## Rollout
 
 Code, Research, Design, Mail, Updates, and List Builder run in the current
@@ -28,7 +31,9 @@ with a disposable signed-in account and test repository:
    part of this check.
 3. Switch to Auto during an approval. Verify that the next send uses Auto,
    the pending action is unchanged, Plan mode blocks mutations and ending
-   the session removes the VM, snapshots and open billing meter.
+   the session cleans up its ordinary Code VM, snapshots, and open billing
+   meter. For Project Code, ending the eve session stops the VM; deleting
+   the chat is what removes the saved workspace.
 
 ## Checks
 

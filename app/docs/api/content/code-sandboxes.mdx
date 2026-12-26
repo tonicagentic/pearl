@@ -1,0 +1,117 @@
+Sandbox settings apply when Pearl **creates** a Code VM. Saving new
+settings, reopening a thread, or deploying an app does not resize or
+replace its existing checkout. To use new compute settings, save them
+first and start a new coding thread. Save any work you want to take with you.
+
+## Know which workspace you are changing
+
+- **Chat workspace.** Pearl explicitly uses an in-process `just-bash`
+  filesystem for drafts, notes, and attachments. It runs no native
+  processes and is not a VM isolation boundary. Selecting
+  [Code mode](/docs/api/code-mode) in the same conversation doesn't
+  convert this filesystem to a cloud VM or copy its files there.
+- **Ordinary Code.** Without a Project Code selection, the first tool that
+  needs a repository checkout opens a named Vercel Linux VM scoped to the
+  account, eve session, project if any, and repository. It can mount the
+  project's general Drive when the chat belongs to a project. Switching
+  repositories can retire the previous checkout; don't use it as a backup.
+- **Project Code.** Preparing the chat saves its selected roots and starting
+  branches but doesn't open a VM. The first workspace tool or Code file
+  request opens one Vercel VM for that Pearl chat. The selected repositories
+  share the VM; branchless folder roots mount their own persistent Drives,
+  separate from the project's general Drive. Replacing the eve writer does
+  not give the chat a different VM. See [Cloud coding](/docs/api/cloud-coding).
+- **Local Code on macOS.** [The desktop local workspace](/docs/api/desktop-local-code)
+  runs on your Mac. It isn't a cloud VM, a way to restore a cloud checkout, or
+  a fallback when cloud access fails. Pearl's remote Desktop viewer is a
+  separate Computer Use sandbox, not a Code workspace.
+
+## Choose settings for the next Code VM
+
+Use [`GET /api/sandbox-settings`](/docs/api/reference/agent-settings#op-get.api.sandbox-settings)
+to read account defaults and [`POST /api/sandbox-settings`](/docs/api/reference/agent-settings#op-post.api.sandbox-settings)
+to update them. Set `coderVcpus` to `2`, `4`, or `8`
+and `coderTimeoutMinutes` to `30`, `45`, or `90`. The defaults are `4`
+vCPUs and `45` minutes. Increase vCPUs for CPU-bound builds or tests;
+increase the timeout when the work needs more time. The deployment caps
+the timeout (`PEARL_CODER_TIMEOUT_MAX_MINUTES`, `45` minutes by default),
+so the saved preference can be longer than the VM's actual lifetime.
+
+For Project Code, use
+[`PATCH /api/projects/{id}/code`](/docs/api/reference/project-code#op-patch.api.projects._7b_id_7d_.code).
+`cloudVcpus` and `cloudTimeoutMinutes` override account defaults; set
+either to `null` to inherit it again. `defaultEnvironment: "local"` is a
+saved preference, not an instruction to the cloud API to open a local
+checkout. Pick roots and starting branches when you create the new
+thread. Changing a project's default branch does not change a saved
+thread's root selection or checkout.
+
+## Change the runtime image or provider
+
+This is a build-time operation for an **eve-managed sandbox**, not a
+Pearl Code setting. When an agent uses eve's
+[`DefaultSandbox`](https://eve.dev/docs/sandbox/default), eve records
+the provider at preparation: Vercel Sandbox on Vercel, otherwise Docker if
+available, otherwise `just-bash` in development or evals. Production does
+not fall back to `just-bash`. If a later build selects a different provider,
+the session can continue with a fresh sandbox. eve does not move the old
+files or delete the old sandbox during the switch. This is not a live
+promotion from in-process execution to a remote VM. Pearl's chat
+workspace selects its own provider and does not use this automatic choice.
+
+For eve-managed images, the installed eve release pins a default image
+tag, separate from the eve package version. An operator can select a
+different published tag with `EVE_SANDBOX_IMAGE_TAG` in both the build and
+runtime environments. This changes eve's default image reference in its
+[Docker and Vercel registries](https://eve.dev/docs/sandbox/docker#eves-default-image).
+Prepared templates can be reused when the build inputs haven't changed.
+Changes to the image or sandbox preparation apply to newly created
+sandboxes, not existing ones. Production won't rebuild a missing template
+on demand; if an image or prepared snapshot is unavailable, rebuild and
+redeploy with matching build and runtime configuration, then retry.
+
+Ordinary Code and Project Code provision directly through Vercel Sandbox;
+they don't start from the eve-managed template. Pearl exposes no Code
+setting to select an image version, swap registries, downgrade a
+workspace, or restore a chosen snapshot. Updating a dependency in the
+checkout changes its files or installed packages in place, not the VM's
+image or resources. Deploying or rolling back your application is
+separate from changing the sandbox that edits it.
+
+## Resume, retry, or start fresh
+
+A successful resume can keep uncommitted changes. It doesn't fetch a new
+branch tip or reset a valid checkout. Pearl asks Vercel to keep the latest
+snapshot for each persistent Code VM. A resume restores that workspace
+when the snapshot is still available; it isn't a version history.
+
+- **Ordinary Code:** If the named VM is gone or its snapshot is missing,
+  Pearl can create a new VM and clone the repository again. Unpushed
+  checkout changes aren't recovered. A project Drive, if mounted, is
+  independent of that VM.
+- **Project Code:** Before the first successful setup, retrying can finish
+  provisioning without recloning roots that are already valid. Once the
+  workspace is provisioned, Pearl won't silently recreate it. The Code
+  files API returns `410` if the VM or snapshot is unavailable; start a new
+  Code thread. On `409`, reload the chat or file before retrying. If the
+  checkout is missing, start a new thread. Retry a transient `503` after
+  the underlying service recovers. A revoked root may require a new
+  selection, not another retry on the old thread.
+- **Chat workspace:** Pearl can restore its own private Blob checkpoint
+  when the local filesystem is gone and Blob storage is configured. This
+  restores chat files to the chat provider, not to Code. If neither copy
+  remains, a fresh sandbox does not recover the lost files.
+
+## Retire a workspace deliberately
+
+There is no in-place Code renewal for applying new settings. Keep the
+old thread while moving work: push an approved feature branch or save a
+patch and any untracked files you need. A commit that exists only in the
+old VM doesn't follow you. A new Project Code thread can reuse files on
+the same accessible folder Drive, but its repo checkouts are separate.
+
+Ending an eve session (`POST /eve/v1/session/{sessionId}/end`) is a cleanup
+action. Pearl tries to delete its ordinary Code VMs. For a linked Project
+Code chat, it stops the VM so the same chat can reopen the checkout later.
+Deleting the Project Code chat also attempts to delete its VM and
+orphaned snapshots. A new thread doesn't require deleting the old one.

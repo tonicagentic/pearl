@@ -4,8 +4,8 @@ This document explains the eve chat template end to end. It is written for
 future maintainers who need to understand why the app is shaped this way, where
 state lives, how messages stream, and how to safely change the chat experience.
 
-For the overview across web, iOS, and macOS, see the
-[Chat architecture guide](../app/docs/api/content/architecture.mdx)
+For the overview across web, mobile, and macOS, see the
+[System architecture guide](../app/docs/api/content/architecture.mdx)
 (`/docs/api/architecture` in the developer portal). The
 [Agent configuration guide](../app/docs/api/content/agent-configuration.mdx)
 covers server-side model routing, tool policies, and compaction. This file

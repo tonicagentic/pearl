@@ -26,8 +26,8 @@ export default async function ApiDocsPage({ params }: Props) {
   await requireApiDocsAccess();
   const slug = (await params).slug?.join("/") ?? "";
 
-  // The original Swagger-era guide now begins at the quickstart.
-  if (slug === "guides") redirect(docsPath);
+  // Keep the original API guide URL pointing to the technical quickstart.
+  if (slug === "guides") redirect(`${docsPath}/quickstart`);
 
   if (slug === reference.slug) {
     return (

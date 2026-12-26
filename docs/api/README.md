@@ -1,8 +1,15 @@
 # Pearl API documentation
 
-The internal Fumadocs portal starts at `/docs/api` with the MDX quickstart
-and guides, including `/docs/api/architecture` for how the web, iOS, and
-macOS chat clients use Pearl and eve. `/docs/api/agent-configuration`
+The internal Fumadocs portal starts at `/docs/api` with an overview of
+Pearl's goals for self-employed people. Use `/docs/api/quickstart` to make
+your first request. [System architecture](../../app/docs/api/content/architecture.mdx)
+(`/docs/api/architecture`) explains how the web, mobile, and macOS apps
+connect to Pearl's API, durable eve workflows, and Postgres.
+[External services](../../app/docs/api/content/external-services.mdx)
+(`/docs/api/external-services`) maps model providers, webhooks, mail, and
+other service integrations. Use a fenced `mermaid` block with an `accTitle`
+and `accDescr` in a guide to render an accessible diagram.
+`/docs/api/agent-configuration`
 explains model routing, tool access, memory, and compaction.
 `/docs/api/streaming-and-retries` covers eve events and reconnects,
 `/docs/api/rendering-stream-events` covers the Expo renderer, and
@@ -17,6 +24,11 @@ and Wiki; files; finances; cloud coding; connections; billing and usage;
 and profile management. [Memory and recall](../../app/docs/api/content/memory.mdx)
 (`/docs/api/memory`) explains saved preferences, history lookup, and the
 settings and import flows.
+
+The Code section covers [Code mode in eve](../../app/docs/api/content/code-mode.mdx),
+[cloud Project Code](../../app/docs/api/content/cloud-coding.mdx),
+[sandbox lifecycle and upgrades](../../app/docs/api/content/code-sandboxes.mdx),
+and [local Code on macOS](../../app/docs/api/content/desktop-local-code.mdx).
 
 Better Auth's generated contracts are labeled separately. `/docs/api/openapi.json`
 serves the complete spec. Pearl hosts the UI, search, and spec, and the UI

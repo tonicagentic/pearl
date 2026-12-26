@@ -2,8 +2,10 @@ import type * as PageTree from "fumadocs-core/page-tree";
 import type { AdvancedIndex } from "fumadocs-core/search/server";
 import generatedSpec from "@/lib/api-docs/openapi.generated.json";
 import { buildApiNavigation, referenceSearchIndex, scopeApiDocument, type ApiDocument } from "@/lib/api-docs/portal";
+import Overview, { structuredData as overviewData } from "./content/overview.mdx";
 import Quickstart, { structuredData as quickstartData } from "./content/quickstart.mdx";
 import Architecture, { structuredData as architectureData } from "./content/architecture.mdx";
+import ExternalServices, { structuredData as externalServicesData } from "./content/external-services.mdx";
 import AgentConfiguration, { structuredData as agentConfigurationData } from "./content/agent-configuration.mdx";
 import Authentication, { structuredData as authData } from "./content/authentication.mdx";
 import SendChat, { structuredData as sendData } from "./content/send-a-chat-turn.mdx";
@@ -16,7 +18,10 @@ import ScheduledRoutines, { structuredData as scheduledRoutinesData } from "./co
 import BusinessesGoalsWiki, { structuredData as businessesGoalsWikiData } from "./content/businesses-goals-wiki.mdx";
 import Files, { structuredData as filesData } from "./content/files.mdx";
 import Finances, { structuredData as financesData } from "./content/finances.mdx";
+import CodeMode, { structuredData as codeModeData } from "./content/code-mode.mdx";
 import CloudCoding, { structuredData as cloudCodingData } from "./content/cloud-coding.mdx";
+import CodeSandboxes, { structuredData as codeSandboxesData } from "./content/code-sandboxes.mdx";
+import DesktopLocalCode, { structuredData as desktopLocalCodeData } from "./content/desktop-local-code.mdx";
 import Connections, { structuredData as connectionsData } from "./content/connections.mdx";
 import BillingAndUsage, { structuredData as billingAndUsageData } from "./content/billing-and-usage.mdx";
 import ProfileManagement, { structuredData as profileManagementData } from "./content/profile-management.mdx";
@@ -25,6 +30,27 @@ export const docsPath = "/docs/api";
 const startHere = [
   {
     slug: "",
+    title: "What is Pearl?",
+    description: "Pearl is an AI assistant and agentic workspace for self-employed people.",
+    Content: Overview,
+    structuredData: overviewData,
+  },
+  {
+    slug: "architecture",
+    title: "System architecture",
+    description: "How the mobile, macOS, and web apps connect to Pearl's API, durable eve workflows, and Postgres.",
+    Content: Architecture,
+    structuredData: architectureData,
+  },
+  {
+    slug: "external-services",
+    title: "External services",
+    description: "How model inference, provider webhooks, email, push, and connected tools cross Pearl's hosting boundary.",
+    Content: ExternalServices,
+    structuredData: externalServicesData,
+  },
+  {
+    slug: "quickstart",
     title: "Quickstart",
     description: "Make your first request and follow a complete Pearl chat turn.",
     Content: Quickstart,
@@ -47,13 +73,6 @@ const startHere = [
 ];
 
 const chatAndAgent = [
-  {
-    slug: "architecture",
-    title: "Chat architecture",
-    description: "How web, iOS, and macOS use eve for agent turns and Pearl for saved conversations.",
-    Content: Architecture,
-    structuredData: architectureData,
-  },
   {
     slug: "agent-configuration",
     title: "Agent configuration",
@@ -127,12 +146,36 @@ const workspace = [
     Content: Finances,
     structuredData: financesData,
   },
+];
+
+const code = [
+  {
+    slug: "code-mode",
+    title: "Code mode in eve",
+    description: "How a Code turn changes model routing, instructions, tools, and workspace access.",
+    Content: CodeMode,
+    structuredData: codeModeData,
+  },
   {
     slug: "cloud-coding",
     title: "Cloud coding",
     description: "Connect GitHub, attach a repository to a project, and work through a Project Code chat.",
     Content: CloudCoding,
     structuredData: cloudCodingData,
+  },
+  {
+    slug: "code-sandboxes",
+    title: "Sandbox lifecycle and upgrades",
+    description: "Understand when Pearl opens cloud compute, reuses a workspace, or applies new sandbox settings.",
+    Content: CodeSandboxes,
+    structuredData: codeSandboxesData,
+  },
+  {
+    slug: "desktop-local-code",
+    title: "Local Code on macOS",
+    description: "How development builds of Pearl open a local checkout, run coding tools, and store local sessions on your Mac.",
+    Content: DesktopLocalCode,
+    structuredData: desktopLocalCodeData,
   },
 ];
 
@@ -163,6 +206,7 @@ const accountAndConnections = [
 const guideSections = [
   { title: "Start here", pages: startHere },
   { title: "Chat and agent", pages: chatAndAgent },
+  { title: "Code", pages: code },
   { title: "Workspace workflows", pages: workspace },
   { title: "Account and connections", pages: accountAndConnections },
 ];

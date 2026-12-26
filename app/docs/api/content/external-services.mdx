@@ -1,0 +1,127 @@
+Pearl calls external services for inference, email, payments, bank sync,
+and connected tools. Some providers also call Pearl back. The
+[system architecture](/docs/api/architecture) shows where this fits in the
+hosted app; this page follows the traffic across that boundary.
+
+## Model inference and connected tools
+
+```mermaid
+flowchart TD
+    accTitle: Hosted inference and tool calls
+    accDescr: eve chooses a model and calls it through Vercel AI Gateway. When the model requests a tool, Pearl executes it and uses a separate connection to any external service it needs. eve streams events back to the client.
+    Client["Pearl client"] -->|Turn and preferences| Eve["Hosted eve runtime"]
+    Eve -->|Model call| Gateway["Vercel AI Gateway"]
+    Gateway -->|Inference| Model["Selected model provider"]
+    Eve -->|Authorized tool call| Tools["Pearl tools and connections"]
+    Tools --> APIs["Google, GitHub, and other APIs"]
+    Eve -->|Stream events| Client
+```
+
+In hosted chat, the client can send a model preference, but Pearl's router
+picks a model for each call. The eve runtime sends the prompt, selected
+context, and tool definitions to [Vercel AI Gateway](https://vercel.com/docs/ai-gateway),
+which routes inference to an eligible provider. Hosted calls use Vercel
+workload identity (OIDC), not the user's Pearl session or a provider key
+from the mobile app. Eligible free accounts route to Vercel Token Pass
+without falling back to metered Gateway credits.
+
+When a model requests a tool, Pearl runs it and applies the applicable
+permission and approval checks. For example, a Gmail tool uses the
+connected Google account's grant; choosing a model does not give that
+model direct mailbox access. See [Agent configuration](/docs/api/agent-configuration)
+for model selection and tools, and [Connections](/docs/api/connections)
+for consent, account selection, and revocation. In
+[local Mac Code mode](/docs/api/desktop-local-code), the local agent's
+configuration decides where inference runs.
+
+## Inbound webhooks and callbacks
+
+```mermaid
+flowchart TD
+    accTitle: Inbound provider events
+    accDescr: Stripe, Apple, Plaid, Resend, and Parallel deliver events to Pearl's Next.js routes. Verified events reach billing, finance, or email handlers. Slack events forwarded by Vercel Connect go to the eve service.
+    Providers["Stripe · Apple · Plaid · Resend · Parallel"] --> Routes["Next.js webhook routes"]
+    Routes --> Verify["Verify provider delivery"]
+    Verify -->|Accepted event| Handler["Billing, finance, or email handler"]
+    Slack["Slack"] --> Connect["Vercel Connect"]
+    Connect -->|Verified delivery| Eve["eve Slack channel"]
+```
+
+These are server-to-server routes. They don't use a Pearl browser cookie
+or native bearer token. Each handler verifies its own provider's delivery
+before applying changes.
+
+- **Stripe** → `POST /api/billing/webhook`. Stripe signs the request body.
+  Pearl processes billing events to reconcile subscriptions, invoices, and
+  usage-pack purchases.
+- **App Store** → `POST /api/billing/apple/notifications`. Pearl verifies
+  Apple's signed App Store Server Notifications V2 payload and updates
+  the billing account linked to the original transaction.
+- **Plaid** → `POST /api/v1/plaid/webhook`. Pearl verifies the request,
+  maps the Plaid item to the owning user, and syncs transactions or updates
+  the bank connection's status. A reconnect requirement can trigger email.
+- **Resend** → `POST /api/webhooks/resend`. Pearl verifies Resend's
+  signature and acknowledges eligible support mail once per inbound message.
+- **Parallel** → `POST /api/webhooks/parallel`. On configured deployments,
+  a signed Web Monitor event can generate an email alert when a monitored
+  page changes. This is separate from the agent's on-demand web search.
+- **Slack via Vercel Connect** → `POST /eve/v1/slack`. The eve channel
+  verifies the forwarded delivery's Vercel OIDC credential. This is
+  separate from a user's Slack tool grant.
+
+See the [provider callback contracts](/docs/api/reference/provider-callbacks),
+[Plaid callback](/docs/api/reference/plaid-callbacks), and
+[eve callbacks](/docs/api/reference/eve-callbacks) for exact requests and
+responses. OAuth returns complete a pending authorization attempt;
+eve workflow callbacks resume a waiting hook using an issued callback
+URL. Neither is a general-purpose provider webhook. Vercel Cron is
+another separate caller: it invokes
+[maintenance endpoints](/docs/api/reference/scheduled-jobs) with a
+deployment credential, on schedules in `vercel.json`. User-created
+[scheduled work](/docs/api/scheduled-routines) runs through eve.
+
+## System email and push
+
+```mermaid
+flowchart TD
+    accTitle: Pearl system email
+    accDescr: Pearl sends transactional mail and lifecycle events through Resend. Resend forwards inbound support mail to Pearl in a signed webhook, and Pearl can reply with an acknowledgement.
+    Pearl["Pearl app"] -->|Mail and lifecycle events| Resend["Resend"]
+    Resend -->|Deliver email| Mailbox["Recipient mailbox"]
+    Mailbox -->|Write to support| Resend
+    Resend -->|Signed inbound webhook| Pearl
+```
+
+- **Transactional email:** Better Auth starts verification and password
+  reset flows; Resend delivers Pearl's messages. Billing, bank reconnects,
+  and monitor changes can also send account alerts. Delivery claims in
+  Postgres prevent duplicate sends in flows such as support acknowledgements
+  and account alerts.
+- **Lifecycle email:** Pearl emits `user.created` and
+  `onboarding.completed` to Resend, where contact topics and configured
+  Automations control lifecycle mail. A separate GitHub Actions workflow
+  creates product-update drafts for review; it doesn't send them.
+- **Connected mailboxes:** Gmail is a user-authorized workspace tool,
+  not the transport for Pearl's own email. The optional Resend tool
+  connector is also separate from Pearl's system mail configuration.
+- **Push:** Expo delivers mobile notifications, not the transcript
+  itself. The app reloads current state from Pearl when opened. See
+  [Thread list and notifications](/docs/api/thread-list-and-notifications).
+
+## Storage, search, and observability
+
+- **Neon Postgres** stores Pearl records; **Vercel Blob** stores private file
+  bytes and **Vercel Sandbox** hosts isolated cloud coding workspaces.
+  Connected Google Drive can hold working files or checkpoints; see
+  [Files](/docs/api/files) and [Sandbox lifecycle](/docs/api/code-sandboxes).
+- **GitHub** provides repositories for Project Code. **Vercel** and **Expo**
+  project connections can expose deployment and build workflows with their
+  own grants. Those grants are separate from Pearl's own hosting and push
+  configuration. See [Cloud coding](/docs/api/cloud-coding).
+- **Parallel** provides search and monitoring capabilities where configured.
+  **Upstash Redis** can back shared request rate limits. Neither is the
+  system of record for conversations.
+- **PostHog** receives configured product analytics and agent traces;
+  **Braintrust** can receive additional trace exports; **Better Stack**
+  can receive scheduled-job heartbeats. These integrations observe Pearl;
+  they don't resume an eve turn or deliver chat history.

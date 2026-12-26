@@ -145,7 +145,8 @@ grant access to chats, projects, or agents.
 - `eveAgentMode` is `agent` or `plan`. `eveChatId`, `eveProjectId`,
   `eveCustomAgentId`, and `eveRemoteAgentId` carry the selected Pearl
   context when applicable. When using `eveWorkMode`, the saved setting
-  on an existing chat takes precedence. Expo sends `eveEphemeral: "true"`
+  on an existing chat takes precedence. See [Code mode in eve](/docs/api/code-mode)
+  for how the `coder` work mode affects the turn. Expo sends `eveEphemeral: "true"`
   in the temporary-chat flow, which skips Pearl chat persistence. The
   flag does not convert an existing saved chat into a temporary one.
 - `turnPolicy` is a top-level send option, not `clientContext`. Expo uses

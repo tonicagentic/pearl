@@ -1,0 +1,90 @@
+Use Code to edit software and run its tests without leaving the conversation.
+For example: “Add a regression test for the empty settings form, run the
+relevant tests, and show me the diff. Don't commit.” If you only need an
+explanation or a snippet, Pearl can answer in chat without opening a checkout.
+
+## Use Code with Agent or Plan
+
+**Code** is a work mode (`coder`), not a new eve session or a delegated
+coding agent. Switching between Auto and Code keeps the same transcript,
+project, and model preference. Auto can route a coding request into Code
+for one turn without changing the saved selection. It uses the latest
+user request and can carry the previous mode into a follow-up such as
+“Now run the tests.”
+
+**Agent and Plan** are a separate choice. Send `eveAgentMode: "agent"` to
+allow eligible Code tools to run. With `"plan"`, Pearl can research and
+write or update a plan in the active project, but it does not expose the
+Code execution tools, even if Code is selected. Switch back to Agent in
+the same chat when you're ready to carry out the plan.
+
+## Save the selection, then send the turn
+
+1. If a new chat will use cloud checkout tools on its first turn, prewarm
+   an empty session with
+   [`POST /eve/v1/session`](/docs/api/reference/eve-sessions#op-post.eve.v1.session).
+   Include its state in the prepare request so the chat is linked before
+   the first tool call. For a follow-up, reuse the chat's current session.
+2. For a new saved chat, send `workMode: "coder"` to
+   [`POST /api/chats/prepare`](/docs/api/reference/chat#op-post.api.chats.prepare).
+   For an existing chat, save `{"workMode":"coder"}` with
+   [`PATCH /api/chats/{id}`](/docs/api/reference/chat#op-patch.api.chats._7b_id_7d_).
+   Set `"auto"` to let Pearl choose again. A follow-up prepare does not
+   overwrite the saved mode, and a mode change does not change the
+   specialist filing key or an in-flight turn or approval.
+3. Send the message to
+   [`POST /eve/v1/session/{sessionId}`](/docs/api/reference/eve-sessions#op-post.eve.v1.session._7b_sessionId_7d_).
+   Use the Pearl chat ID as `clientContext.eveChatId` and the eve session ID
+   in the send URL. See [Send a chat turn](/docs/api/send-a-chat-turn) for
+   preparation retries and session checkpoints.
+
+`clientContext` applies to the turn and is not saved in eve history.
+An owned chat's saved `workMode` wins over `eveWorkMode` in that context.
+Temporary chats can use the hint without saving a selection; the hint
+doesn't grant access to cloud Code tools. Custom and connected agents
+are separate selections, not ways to enable Pearl Code.
+
+## Check what Pearl can use
+
+Ordinary chat can use an in-process file sandbox for drafts and
+attachments. Code adds repository tools such as `repo_inspect`,
+`repo_read`, `repo_edit`, and `repo_shell` for inspecting, editing, and
+testing a checkout. Pearl adds Code instructions and applicable saved
+Coder preferences. It can load relevant skills on demand with
+`eve__skill`, such as `pearl-vercel-stack` for a new app or non-trivial
+feature. A skill supplies guidance, not tools or permissions.
+
+Cloud checkout tools require a private, signed-in, owned chat linked to
+the active eve session and eligible cloud access. Repository access also
+requires the applicable GitHub grant. Pearl checks the Code integration
+allowlist, which you can edit through
+[`PATCH /api/builtin-specialists/{slug}/prefs`](/docs/api/reference/agent-directory#op-patch.api.builtin-specialists._7b_slug_7d_.prefs)
+with `slug=coder`. Neither `eveChatId` nor `eveProjectId` grants access.
+Check the diff and test result in the [eve stream](/docs/api/rendering-stream-events);
+an edit is not a commit or a push.
+
+Code does not imply a particular model. Account routing takes precedence.
+The optional Code router (`PEARL_ENABLE_CODER_ROUTER=1`) can use the account's
+`modelMode` from [Coder settings](/docs/api/reference/agent-settings#op-get.api.coder-settings)
+when the picker (`eveModelSelection`) is unset, Auto, or the default Sol
+choice and there is no deployment model override. A different supported
+picker choice skips the Code router. Read `model.started` to see which
+model actually ran.
+
+## Pick where the files live
+
+- **Ordinary cloud Code:** name a GitHub repository or use your Coder
+  default. Pearl opens a per-repository Vercel Sandbox when needed.
+  Selecting Code, even in a project chat, does not create a Project Code
+  workspace. See [sandbox lifecycle and upgrades](/docs/api/code-sandboxes).
+- **Project Code in the cloud:** prepare a dedicated private chat with a
+  `projectId` and selected `codeWorkspace.roots`. The saved repository
+  branches and folder roots share a cloud sandbox and limit the workspace
+  to that selection. Start a new thread to choose different roots or
+  starting branches. See
+  [Cloud coding](/docs/api/cloud-coding) for the setup and file APIs.
+- **Local Code on macOS:** in Pearl Dev, **This Mac** works against folders
+  you grant to a local agent. It has separate, device-local history and
+  uses the local agent's configured inference provider. A cloud chat
+  cannot switch its checkout to your Mac through `clientContext` or the
+  project environment preference. See [Local Code on macOS](/docs/api/desktop-local-code).
