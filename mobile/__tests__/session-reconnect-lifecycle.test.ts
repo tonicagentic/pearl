@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { AppState, type AppStateStatus } from "react-native";
 import type { SessionStore } from "eve/client";
 import { ChatsProvider, useChats } from "../src/chat-context";
-import { appendChatEvents, getChat, getChatHistory, markChatRead, prepareChatSend, type ActiveChat } from "../src/chats-client";
+import { appendChatEvents, getChat, getChatArchivePage, getChatHistory, markChatRead, prepareChatSend, type ActiveChat } from "../src/chats-client";
 import { protectPrewarm } from "../src/chat/intent-prewarm";
 import { asStreamEvent, minimalByType } from "../src/chat/stream-event-fixtures";
 
@@ -39,6 +39,7 @@ jest.mock("../src/auth", () => ({ useAuth: () => ({ signedIn: mockSignedIn }) })
 jest.mock("../src/network-status", () => ({ useNetworkStatus: () => ({ offline: mockOffline }) }));
 jest.mock("../src/chats-client", () => ({
   getChat: jest.fn(),
+  getChatArchivePage: jest.fn(),
   getChatHistory: jest.fn(),
   prepareChatSend: jest.fn(),
   appendChatEvents: jest.fn(async () => ({ ok: true })),
@@ -304,5 +305,56 @@ test("history retries the same cursor, skips empty pages and ignores a late page
   expect(history().messages.map(row => row.id)).toEqual(["event:99", "event:202"]);
   expect(history().loading).toBe(false);
   expect(result.current.store.snapshot.events).toEqual([]);
+  await unmount();
+});
+
+test("archive scrollback is lazy, uses its own cursor and falls back without writing replay events", async () => {
+  const { result, unmount } = await renderHook(() => useChats(), { wrapper: ChatsProvider });
+  load.mockResolvedValueOnce({
+    ...chat("saved"), nextEventIndex: 300, hydratedFromIndex: 200, hasOlder: true,
+    archiveBefore: 60, transcript: [], archive: [{ id: "event:222", role: "user", text: "latest" }],
+  });
+  const archive = jest.mocked(getChatArchivePage);
+  const legacy = jest.mocked(getChatHistory);
+  await act(async () => { await result.current.selectChat("saved"); });
+  const store = result.current.store;
+  const history = () => result.current.readOlderTranscript!(store);
+  const more = () => result.current.loadOlderMessages!(store);
+  expect(archive).not.toHaveBeenCalled();
+  expect(legacy).not.toHaveBeenCalled();
+
+  archive.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => { await more(); });
+  expect(history()).toMatchObject({ hasOlder: true, loading: false });
+  expect(legacy).not.toHaveBeenCalled();
+
+  archive.mockResolvedValueOnce({
+    entries: [{
+      id: "eve:saved:19:0", sequence: 75, legacyIndex: 100, sessionId: "saved",
+      line: 19, slot: 0, occurredAt: "2026-01-01T00:00:00Z", turnId: "t",
+      fact: { kind: "message", role: "user", text: "earlier", references: [] },
+    }],
+    nextBefore: 75,
+  });
+  await act(async () => { await more(); });
+  expect(archive.mock.calls).toEqual([["saved", 60], ["saved", 60]]);
+  expect(history().messages.map(row => row.id)).toEqual(["event:100", "event:222"]);
+
+  archive.mockResolvedValueOnce(null);
+  legacy.mockResolvedValueOnce({
+    events: [], nextBeforeIndex: 0, hasOlder: false,
+    turns: [
+      { id: "event:5", role: "user", text: "oldest" },
+      { id: "event:100", role: "user", text: "earlier" },
+      { id: "event:170", role: "user", text: "between" },
+    ],
+  });
+  await act(async () => { await more(); });
+  expect(archive).toHaveBeenLastCalledWith("saved", 75);
+  expect(legacy).toHaveBeenCalledWith("saved", 200);
+  expect(history().messages.map(row => row.id)).toEqual(["event:5", "event:100", "event:170", "event:222"]);
+  expect(history().hasOlder).toBe(false);
+  expect(store.snapshot.events).toEqual([]);
+  expect(appendChatEvents).not.toHaveBeenCalled();
   await unmount();
 });

@@ -6,6 +6,9 @@
   snapshots as server-sent events (SSE). Expo push also carries status hints
   and notifications. Neither is a stream of assistant text. See
   [Thread list and notifications](/docs/api/thread-list-and-notifications).
+- **Older messages:** Read saved history from Pearl. The archive, where
+  enabled, contains display entries, not NDJSON playback or active
+  interactions. Its paging cursor can't be used to resume an eve stream.
 
 Reconnecting to an eve stream does not require sending the chat message again.
 
@@ -82,10 +85,11 @@ also returns NDJSON, but uses its own `text-delta`, `done`, `error`, and
 
 ## Resume from a saved cursor
 
-Use the full saved session state with the SDK, including its cursor and any
+Use Pearl's saved session state with the SDK, including its cursor and any
 opaque session fields. A raw client sends `startIndex` for the next unread
-stored line. For catch-up only, `follow: false` reads to the tail captured
-when the read opened; it need not end with `stream.ended`.
+stored line in that same session. For catch-up only, `follow: false` reads to
+the tail captured when the read opened; it need not end with `stream.ended`.
+If all you have is archived history, load the session state separately.
 
 ```ts
 const session = client.sessions.attach(savedSession.sessionId, savedSession)
@@ -95,27 +99,52 @@ for await (const event of session.stream()) {
 }
 ```
 
-If the send response was lost, verify what happened before resending.
-Reopening the read stream is safe; repeating the message POST may start
-another turn.
+## When the session can no longer resume
+
+An ended session may still support a bounded read while eve retains its
+stream. After expiry (`410 session_expired`), reconnecting won't recover
+that replay. History already saved in Pearl can still be read; missing
+segments may be unrecoverable. An empty stream read doesn't establish
+complete archive coverage. See
+[Saved history, live replay, and replacement context](/docs/api/architecture#saved-history-live-replay-and-replacement-context).
+
+If Pearl binds a replacement session, it can give eve a bounded suffix of
+authorized user and assistant text as context for the next turn. Some saved
+voice or quick-chat text can contribute to that context. The new session
+has its own ID and cursor. It doesn't resume the old turn, re-attach files,
+re-run tools, or carry over pending approvals.
 
 ## Persist events and resolve conflicts
 
-Save event history and the session cursor together at a complete line
-boundary. Web and iOS can paint deltas ahead of that boundary and discard
-the unfinished line's preview on a stream error so a replay doesn't
-duplicate it. `streamIndex` is the eve line cursor; Pearl's
-`nextEventIndex` is the next position in the saved transcript, not the
-next eve line.
+Advance the resume cursor only at a complete line boundary. Web and iOS can
+paint deltas sooner and discard an unfinished line's preview if the read
+fails, so replay doesn't duplicate it. `streamIndex` is the eve line cursor;
+Pearl's `nextEventIndex` counts legacy transcript events. Neither is the
+archive paging cursor.
 
-Native clients can send an `append` batch with the expected writer and
-index to [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync).
-Use `events` for a snapshot instead; don't send both.
+For legacy checkpointing, save events and the session cursor together.
+Native clients can still send an `append` batch with the expected writer
+and index to [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync).
+Use `events` for a snapshot instead; don't send both. Server archive capture
+doesn't depend on those uploads, and archive reads don't replace that legacy
+contract.
 
 If prepare or sync returns `409`, reload the current transcript and cursor.
 Decide whether the intended write is still relevant before retrying. Don't
 overwrite the writer that won the race.
 
+## Retry preparation and delivery separately
+
 - **Prepare response lost:** Retry the same payload and `requestId`.
 - **Prepare returns `allowed: false`:** Wait for the returned `retryAfter`
   in seconds. The HTTP status can still be `200`.
+- **Stream read dropped:** Reconnect the read, not the send. If you have the
+  delivery receipt, you can also read that delivery again.
+- **Bound delivery receipt lost:** If the original send used
+  [eve's delivery idempotency key](https://eve.dev/docs/channels/eve#request-validation),
+  retry the same input with the same key on the same session while the key
+  is retained. The key doesn't deduplicate across session replacements.
+- **Legacy or unkeyed delivery receipt lost:** Look for the original
+  delivery on the known session or reload the chat to reconcile what
+  happened. Don't automatically repeat an ambiguous POST or send it to a
+  replacement session; the first request may already have started work.

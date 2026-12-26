@@ -281,6 +281,54 @@ export const chatEvent = pgTable(
 export type Chat = typeof chat.$inferSelect;
 export type ChatEvent = typeof chatEvent.$inferSelect;
 
+// Durable, sanitized transcript facts; neither an eve replay log nor a trace store.
+export const chatArchiveFact = pgTable("chat_archive_fact", {
+  sequence: bigint("sequence", { mode: "number" }).generatedAlwaysAsIdentity().unique(),
+  chatId: text("chat_id").notNull().references(() => chat.id, { onDelete: "cascade" }),
+  sourceKey: text("source_key").notNull(),
+  sessionId: text("session_id"),
+  line: integer("line"),
+  slot: integer("slot"),
+  legacyIndex: integer("legacy_index"),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  turnId: text("turn_id"),
+  version: integer("version").notNull().default(1),
+  fact: jsonb("fact").$type<import("@/lib/chat/archive").ArchiveFact>().notNull(),
+}, table => [
+  primaryKey({ columns: [table.chatId, table.sourceKey] }),
+  index("chat_archive_fact_order").on(table.chatId, table.occurredAt, table.sequence),
+  index("chat_archive_fact_legacy").on(table.chatId, table.legacyIndex).where(sql`${table.legacyIndex} is not null`),
+  index("chat_archive_fact_turn").on(table.chatId, table.sessionId, table.turnId)
+    .where(sql`${table.fact}->>'kind' = 'turn'`),
+  index("chat_archive_fact_outcomes").on(table.chatId, table.sessionId,
+    sql`(coalesce(${table.fact}->>'callId', ${table.fact}->>'interactionId'))`, table.sequence.desc())
+    .where(sql`${table.fact}->>'kind' in ('tool-outcome', 'approval-outcome')`),
+]);
+
+export const chatArchiveSession = pgTable("chat_archive_session", {
+  sessionId: text("session_id").primaryKey(),
+  chatId: text("chat_id").notNull().references(() => chat.id, { onDelete: "cascade" }),
+  nextLine: integer("next_line").notNull().default(0),
+  targetLine: integer("target_line").notNull().default(0),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull().defaultNow(),
+  attempts: integer("attempts").notNull().default(0),
+  status: text("status", { enum: ["pending", "complete", "unavailable"] }).notNull().default("pending"),
+  ended: boolean("ended").notNull().default(false),
+}, table => [
+  check("chat_archive_session_status_check", sql`${table.status} in ('pending', 'complete', 'unavailable')`),
+  index("chat_archive_session_due").on(table.dueAt).where(sql`${table.status} = 'pending'`),
+  index("chat_archive_session_chat").on(table.chatId),
+]);
+
+export const chatArchiveBackfill = pgTable("chat_archive_backfill", {
+  chatId: text("chat_id").primaryKey().references(() => chat.id, { onDelete: "cascade" }),
+  nextIndex: integer("next_index").notNull().default(0),
+  segment: text("segment").notNull().default("legacy"),
+  priorRowsMissing: boolean("prior_rows_missing").notNull().default(false),
+  stagingDigest: text("staging_digest"),
+  processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Only visible chat text is indexed, never decrypted memory or Profile data.
 // Migration 0090 owns the filtering views and maintenance triggers.
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
@@ -308,6 +356,13 @@ export const chatPreparation = pgTable("chat_preparation", {
   index("idx_chat_preparation_created").on(table.createdAt),
   index("idx_chat_preparation_chat").on(table.chatId),
 ]);
+
+// Durable owner-scoped fence for server-bound first prepares, even after
+// the chat and its short-lived receipt have been removed.
+export const chatCreateKey = pgTable("chat_create_key", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  requestDigest: text("request_digest").notNull(),
+}, table => [primaryKey({ columns: [table.userId, table.requestDigest] })]);
 
 // One pending silent presence update per chat; the version protects a newer
 // update from an older delivery's acknowledgement.

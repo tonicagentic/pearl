@@ -2,37 +2,18 @@ import { sql } from "drizzle-orm";
 
 import { db } from "@/lib/db/client";
 
-/** Keep at least this many newest events per chat (matches hydrate window). */
-const CHAT_EVENT_KEEP = 2_000;
 /** Keep this many newest revisions per (chat, path). */
 const FILE_REVISION_KEEP = 20;
 
 /**
- * Trim append-only growth: drop old `chat_event` rows beyond the hydrate
- * window and old `agent_file_revision` rows beyond a short history.
- * Idempotent; safe to run from cron.
+ * The hydrate window is a read optimization, not a retention policy.
+ * Leave chat events intact until archive coverage and compatibility have
+ * been verified. File revision retention is independent.
  */
 export async function pruneAppendOnlyChatData(): Promise<{
   readonly eventsDeleted: number;
   readonly revisionsDeleted: number;
 }> {
-  const eventsResult = await db.execute(sql`
-    delete from chat_event e
-    using (
-      select
-        chat_id,
-        event_index,
-        row_number() over (
-          partition by chat_id
-          order by event_index desc
-        ) as rn
-      from chat_event
-    ) ranked
-    where e.chat_id = ranked.chat_id
-      and e.event_index = ranked.event_index
-      and ranked.rn > ${CHAT_EVENT_KEEP}
-  `);
-
   const revisionsResult = await db.execute(sql`
     delete from agent_file_revision r
     using (
@@ -53,7 +34,7 @@ export async function pruneAppendOnlyChatData(): Promise<{
   `);
 
   return {
-    eventsDeleted: rowCount(eventsResult),
+    eventsDeleted: 0,
     revisionsDeleted: rowCount(revisionsResult),
   };
 }

@@ -59,7 +59,7 @@ registry.registerPath({
   method: "post",
   path: "/api/chats/prepare",
   summary: "Prepare a chat for an eve send",
-  description: "Creates or updates a chat without calling the model. Reuse the same request ID and payload when retrying after a lost response. Rate limiting is reported inside HTTP 200. To bind a Project Code workspace, supply a project, `workMode: \"coder\"`, and distinct selected roots, and use `kind: \"chat\"`.",
+  description: "Creates or updates a chat without calling the model. Reuse the same request ID and payload when retrying after a lost response. Opt-in `sessionBinding: \"server\"` prewarms or reuses a saved eve session and returns `chat.session`. For an existing chat, supply `expectedSessionId` and `expectedNextIndex`; `replaceSession: true` requests a new session. Preparation is not a delivery receipt. Rate limiting is reported inside HTTP 200. To bind a Project Code workspace, supply a project, `workMode: \"coder\"`, and distinct selected roots, and use `kind: \"chat\"`.",
   security: signedIn,
   request: { body: body(prepareChatInput.safeExtend({
     builtinSpecialistKey: specialist.nullish(),
@@ -71,7 +71,10 @@ registry.registerPath({
     200: response("Prepared chat or rate-limit decision", z.union([
       z.object({
         allowed: z.literal(true),
-        chat: z.object({ id: z.string(), title: z.string(), projectId: z.string().nullable(), workMode }),
+        chat: z.object({
+          id: z.string(), title: z.string(), projectId: z.string().nullable(), workMode,
+          session: chatSessionInput.optional(),
+        }),
       }),
       z.object({ allowed: z.literal(false), message: z.string(), retryAfter: z.number().describe("Seconds") }),
     ])),
@@ -81,7 +84,9 @@ registry.registerPath({
     403: error("GitHub repository access is unavailable"),
     404: error("Project not found"),
     409: error("The chat, writer or retry receipt no longer matches"),
-    503: error("Database-backed chat is unavailable"),
+    503: response("Database, server binding, or eve prewarm unavailable", z.object({
+      error: z.string(), code: z.enum(["chat_binding_disabled", "eve_bootstrap_unavailable"]).optional(),
+    })),
   },
 });
 

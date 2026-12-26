@@ -99,9 +99,23 @@ const activeChat = z.object({
   replayIds: z.record(str, str), replayThrough: z.int().optional(),
   session: sessionCursor.optional(), spokenTurns: z.array(spokenTurn), quickTurns: z.array(quickTurn),
   nextEventIndex: index, hydratedFromIndex: index, hasOlder: bool,
+  archiveBefore: z.int().positive().nullable().optional(),
 });
 const eventHistory = z.object({
   events: z.array(event), turns: z.array(spokenTurn), nextBeforeIndex: index.nullable(), hasOlder: bool,
+});
+const archivedEntry = z.object({
+  sequence: z.int().positive(), id: str, occurredAt: date, sessionId: nullableId,
+  line: index.nullable(), slot: index.nullable(), legacyIndex: index.nullable(), turnId: nullableId,
+  fact: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("message"), role: z.enum(["user", "assistant"]), text: str,
+      references: z.array(z.object({ name: str, mediaType: str.optional(), attachmentId: str.optional() })),
+    }),
+    z.object({ kind: z.literal("tool"), callId: str, label: str }),
+    z.object({ kind: z.literal("approval"), interactionId: str }),
+  ]),
+  outcome: str.optional(),
 });
 const destinations = {
   projectId: nullableId.optional(), businessEntityId: nullableId.optional(), goalId: nullableId.optional(),
@@ -111,7 +125,7 @@ const trimmedMessage = str.max(MAX_CHAT_MESSAGE_CHARS)
 const offlineId = str.min(1).max(128);
 const offlineIds = z.array(offlineId).min(1).max(HISTORY_PAGE_SIZE);
 const offlineCursor = z.object({
-  id: offlineId, source: z.int().min(0).max(2), position: index,
+  id: offlineId, source: z.int().min(0).max(3), position: index,
 });
 const historyInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("list"), cursor: offlineId.nullable(), ids: offlineIds.optional() }),
@@ -181,14 +195,19 @@ function registerChat(add) {
     },
   });
   add("get", "/api/chats/{id}", "Read a chat or page older turns", {
-    description: "Without `beforeIndex`, hydrate the recent turn-aligned window; omitted `session` means there is no session cursor. `nextEventIndex` is an absolute append index, not the length of the returned event array or an eve wire line cursor. For display-only older history, start with `hydratedFromIndex`, then reuse `nextBeforeIndex` while `hasOlder` is true.",
-    request: { params: idParams, query: z.object({ beforeIndex: index.optional() }) },
+    description: "The default hydrates the recent turn-aligned window; omitted `session` means there is no session cursor. For legacy scrollback, start with `hydratedFromIndex` and page using `beforeIndex`/`nextBeforeIndex`. With archive reads enabled, `history=archive` returns saved messages and display-only summaries, and `archiveBefore` takes the archive cursor. Neither history cursor is an eve stream position.",
+    request: { params: idParams, query: z.object({
+      beforeIndex: index.optional(), history: z.literal("archive").optional(), archiveBefore: z.int().positive().optional(),
+    }) },
     responses: {
       200: json("Hydrated chat or older history page", z.union([
         z.object({ chat: activeChat }), z.object({ history: eventHistory }),
+        z.object({ archive: z.object({ entries: z.array(archivedEntry), nextBefore: z.int().positive().nullable() }) }),
       ])),
-      400: error("Invalid beforeIndex"), 401: json("No authenticated viewer", chatAbsent),
-      404: json("Chat not found", z.union([chatAbsent, z.object({ history: z.null() })])),
+      400: error("Invalid history cursor"), 401: json("No authenticated viewer", chatAbsent),
+      404: json("Chat or archive not found", z.union([
+        chatAbsent, z.object({ history: z.null() }), z.object({ archive: z.null() }), z.object({ error: str }),
+      ])),
       503: json("Database-backed chat is unavailable", chatAbsent),
     },
   });

@@ -43,6 +43,7 @@ import {
   createChat,
   deleteChat as deleteChatRequest,
   getChat,
+  getChatArchivePage,
   getChatHistory,
   listChats,
   markChatRead,
@@ -59,6 +60,10 @@ import { releaseObservation } from "./observe-lifecycle";
 import { cancelConnectingLateWatch } from "../../../lib/chat/connecting-late";
 import { createReconnectController } from "../../../lib/chat/session-reconnect";
 import { displayArchive, mergeTranscript } from "../../../lib/chat/transcript";
+import {
+  archiveHistoryTurns, isHistoryCursor, mergeLegacyScrollback, newScrollbackTurns, nextArchiveCursor,
+  type ScrollbackTurn,
+} from "../../../lib/chat/archive-scrollback";
 import { chatListNeedsPresencePoll } from "../../../lib/chat/presence-poll";
 import { useAuth } from "../auth";
 import {
@@ -468,6 +473,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           setStore(next);
         } else {
           refreshMode(fresh.workMode);
+          if (binding.archiveBefore === undefined && isHistoryCursor(fresh.archiveBefore)) {
+            binding.archiveBefore = fresh.archiveBefore;
+            binding.olderMessages = mergeTranscript(binding.olderMessages, fresh.archive ?? []);
+            if (selected) setTranscriptRevision(revision => revision + 1);
+          }
           binding.spokenTurns = fresh.spokenTurns;
           binding.quickTurns = fresh.quickTurns;
           binding.customAgent = fresh.customAgent;
@@ -949,7 +959,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         messages: binding?.olderMessages ?? [],
         interrupted: binding?.interrupted,
         replayIds: binding?.replayIds,
-        hasOlder: binding?.hasOlder ?? false,
+        hasOlder: isHistoryCursor(binding?.archiveBefore) ||
+          Boolean(binding?.hasOlder && isHistoryCursor(binding.historyBeforeIndex)),
         loading: binding?.olderLoading ?? false,
       };
     },
@@ -959,38 +970,41 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const loadOlderMessages = useCallback(async (source: SessionStore) => {
     if (source !== activeStoreRef.current) return;
     const binding = bindings.get(source);
-    if (!source || !binding?.id || !binding.hasOlder || binding.olderLoading) return;
-    if (binding.historyBeforeIndex <= 0) {
-      binding.hasOlder = false;
-      setTranscriptRevision((revision) => revision + 1);
-      return;
-    }
+    if (!binding?.id || binding.olderLoading) return;
+    const chatId = binding.id;
+    const current = () => source === activeStoreRef.current && bindings.get(source) === binding;
     binding.olderLoading = true;
     setTranscriptRevision((revision) => revision + 1);
     try {
       for (let skips = 0; skips < 4; skips += 1) {
-        const before = binding.historyBeforeIndex;
-        const page = await getChatHistory(binding.id, before);
-        if (source !== activeStoreRef.current || bindings.get(source) !== binding) return;
-        if (!page) {
-          binding.hasOlder = false;
-          return;
-        }
-        const folded = page.turns ?? displayArchive(page.events.map((event, i) => ({
-          event, eventIndex: (page.nextBeforeIndex ?? before - page.events.length) + i,
-        })));
-        const cursor = page.nextBeforeIndex;
-        if (cursor != null && cursor < binding.historyBeforeIndex) {
-          binding.historyBeforeIndex = cursor;
-          binding.hasOlder = page.hasOlder;
+        const archiveBefore = binding.archiveBefore;
+        const historyBefore = binding.historyBeforeIndex;
+        let rows: readonly ScrollbackTurn[];
+        const fromArchive = isHistoryCursor(archiveBefore);
+        if (fromArchive) {
+          const page = await getChatArchivePage(chatId, archiveBefore);
+          if (!current()) return;
+          binding.archiveBefore = page ? nextArchiveCursor(page, archiveBefore) : null;
+          rows = page ? archiveHistoryTurns(page) : [];
+        } else if (binding.hasOlder && isHistoryCursor(historyBefore)) {
+          const page = await getChatHistory(chatId, historyBefore);
+          if (!current()) return;
+          const cursor = page?.nextBeforeIndex;
+          binding.hasOlder = Boolean(page?.hasOlder && isHistoryCursor(cursor) && cursor < historyBefore);
+          if (binding.hasOlder && cursor != null) binding.historyBeforeIndex = cursor;
+          rows = page?.turns ?? (page ? displayArchive(page.events.map((event, i) => ({
+            event, eventIndex: (cursor ?? historyBefore - page.events.length) + i,
+          }))) : []);
         } else {
-          binding.hasOlder = false;
-        }
-        if (folded.length > 0) {
-          binding.olderMessages = mergeTranscript(folded, binding.olderMessages);
           break;
         }
-        if (!binding.hasOlder) break;
+        const fresh = newScrollbackTurns(rows, binding.olderMessages);
+        if (fresh.length) {
+          binding.olderMessages = fromArchive
+            ? [...fresh, ...binding.olderMessages]
+            : mergeLegacyScrollback(fresh, binding.olderMessages);
+          break;
+        }
       }
     } catch {
       // A later scroll retries. The live tail stays put.

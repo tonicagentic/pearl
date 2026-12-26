@@ -1,4 +1,5 @@
 import type { ClientSessionState, SessionStreamEvent } from "eve/client";
+import type { ScrollbackTurn } from "../../../lib/chat/archive-scrollback";
 import type { TranscriptSeed } from "../../../lib/chat/transcript";
 import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
 import { planTurnPersist } from "../../../lib/chat/persist-turn";
@@ -36,8 +37,10 @@ export type ChatBinding = {
   hasOlder: boolean;
   /** Next `beforeIndex` for a history page. Moves backward as pages load. */
   historyBeforeIndex: number;
+  /** Separate cursor for the server-owned archive. */
+  archiveBefore?: number | null;
   /** Read-only pages above the live tail. Never written into SessionStore. */
-  olderMessages: readonly SpokenTurn[];
+  olderMessages: readonly ScrollbackTurn[];
   olderLoading: boolean;
   transcript: SpokenTurn[];
   replayIds: TranscriptSeed["replayIds"];
@@ -121,6 +124,7 @@ export function createChatBinding(input: {
   readonly nextEventIndex: number;
   readonly hydratedFromIndex: number;
   readonly hasOlder?: boolean;
+  readonly archiveBefore?: number | null;
   readonly initialSession?: ClientSessionState;
   readonly seed?: TranscriptSeed;
   readonly savedEventCount: number;
@@ -147,6 +151,7 @@ export function createChatBinding(input: {
     confirmedNextIndex: nextEventIndex,
     hydratedFromIndex,
     hasOlder: input.hasOlder ?? false,
+    archiveBefore: input.archiveBefore,
     historyBeforeIndex: hydratedFromIndex,
     olderMessages: input.seed?.archive ?? [],
     olderLoading: false,

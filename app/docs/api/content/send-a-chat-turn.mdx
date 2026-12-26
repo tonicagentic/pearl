@@ -5,6 +5,13 @@ Omit `chatId` for a new conversation; pass the existing ID for a follow-up.
 Use [the matching authentication](/docs/api/authentication): the browser
 session cookie on a signed-in page, or a Pearl bearer token for a native client.
 
+This example uses the prepare/send flow supported by installed clients.
+In the gated server-bound flow, Pearl creates or selects an eve session
+and binds it to the owned chat before delivery. Use the session state Pearl
+provides in that flow; don't create another eve session for the same send.
+A `clientContext` chat ID or a client-supplied session ID isn't proof of
+ownership. See [Chat archive rollout](/docs/api/architecture#chat-archive-rollout).
+
 ```js
 const input = {
   requestId: crypto.randomUUID(),
@@ -32,20 +39,32 @@ const chatId = result.chat.id
 
 Keep the original `input` if the response is lost. During the replay window,
 retry the same payload and request ID so the server can recognize your send.
-This request ID deduplicates preparation, not the eve delivery.
+The prepare receipt only confirms preparation; it doesn't confirm eve
+accepted the message. Delivery has its own receipt and retry rules.
 This step prepares the chat and can record pending text. The `message` field here
 is a **string**, not an array of eve message parts. Do not send attachment bytes
 or model options to `/api/chats/prepare`. On an attachment-only turn, omit this
 field or use a short pending label; send the actual parts to eve.
 
+For the rollout's **server-bound** path, add `sessionBinding: "server"` to
+that request and omit `session`. When continuing an existing chat, pass its
+current `expectedSessionId` (or `null`) and `expectedNextIndex`. For a known
+inactive session, add `replaceSession: true` with the old session ID and
+current append index. Use `result.chat.session.sessionId` for the send below.
+Keep a separate, stable `idempotencyKey` for that delivery. A server-bound
+first-create request ID stays consumed if the chat is deleted or its short-lived
+receipt expires. A retry in either case returns `409` without creating a chat.
+
 ## Send through eve
 
 Preparation does not start a model call. Send the actual turn to eve once.
-Use [`POST /eve/v1/session`](/docs/api/reference/eve-sessions#op-post.eve.v1.session)
-to create a session with its first message, or
-[`POST /eve/v1/session/{sessionId}`](/docs/api/reference/eve-sessions#op-post.eve.v1.session._7b_sessionId_7d_)
-to send to an existing or prewarmed session. The response is a delivery
-receipt, not the finished reply.
+Use [`POST /eve/v1/session/{sessionId}`](/docs/api/reference/eve-sessions#op-post.eve.v1.session._7b_sessionId_7d_)
+for a bound or existing session. The legacy flow also supports
+[`POST /eve/v1/session`](/docs/api/reference/eve-sessions#op-post.eve.v1.session)
+to create a session with its first message. The response is a delivery receipt,
+not the finished reply. If it is lost, follow
+[the retry rules](/docs/api/streaming-and-retries#retry-preparation-and-delivery-separately)
+before sending again.
 
 Here is the JSON body for a turn with text, a photo, and a model choice.
 Replace the example IDs and URL with values from the actual chat and attachment:
@@ -69,9 +88,9 @@ Replace the example IDs and URL with values from the actual chat and attachment:
 }
 ```
 
-For plain text, `message` can just be a string. In `eve/client`, given a
-configured `client`, `message` and `clientContext` from the body above,
-and any saved session state for this chat:
+For plain text, `message` can just be a string. For the legacy flow in
+`eve/client`, given a configured `client`, `message` and `clientContext` from the
+body above, and any saved session state for this chat:
 
 ```ts
 if (savedSession) {
@@ -84,12 +103,14 @@ if (savedSession) {
 }
 ```
 
-`eveChatId` links the turn to Pearl's chat record; it is not the eve
-`sessionId` that the SDK attaches to. Keep the full eve session state and
-its events. Native clients use
+In the legacy flow, `eveChatId` identifies the Pearl chat for the turn; it
+isn't the eve `sessionId` that the SDK attaches to. Keep the full eve session
+state and its events for legacy checkpointing. Native clients can still use
 [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync)
-to bind and checkpoint the session in Pearl so it can be reopened on another
-device.
+to bind and checkpoint the session. In the server-bound flow with capture
+enabled, Pearl can save supported history even if the client disconnects
+after eve accepts the message. That doesn't make the archive a resume cursor
+or remove `/sync` support for installed clients.
 
 ## Send attachments
 
@@ -147,8 +168,9 @@ grant access to chats, projects, or agents.
   context when applicable. When using `eveWorkMode`, the saved setting
   on an existing chat takes precedence. See [Code mode in eve](/docs/api/code-mode)
   for how the `coder` work mode affects the turn. Expo sends `eveEphemeral: "true"`
-  in the temporary-chat flow, which skips Pearl chat persistence. The
-  flag does not convert an existing saved chat into a temporary one.
+  in the temporary-chat flow, which skips Pearl chat persistence and stays
+  out of the server archive. The flag does not convert an existing saved
+  chat into a temporary one.
 - `turnPolicy` is a top-level send option, not `clientContext`. Expo uses
   `"queue"` when sending another message to an already open turn. Use
   `outputSchema`, also at the top level, if a caller needs structured
@@ -159,7 +181,8 @@ for routing precedence.
 
 ## Read the delivery or answer an interaction
 
-Use `delivery.stream()` to paint and persist events for the turn.
+Use `delivery.stream()` to render live progress and for legacy checkpointing
+if your client uses it. Reading the delivery isn't required for server capture.
 Use `delivery.result()` when you only need the outcome, reply, and any
 open interactions. The result is not an event log.
 
@@ -167,7 +190,8 @@ When the agent asks for input, call `session.respond([{ interactionId, optionId 
 with an option from the request, or `session.respond([{ interactionId, text }])`
 for a free-text answer. Over HTTP this is an `answers` array in place of `message`,
 to the same eve session. Do not send both. `response.submitted` records the
-answer and `interaction.settled` records its outcome.
+answer and `interaction.settled` records its outcome. An approval from saved
+history is display-only, not an interaction you can answer.
 
 See [Streaming and retries](/docs/api/streaming-and-retries) for disconnects
 and safe retries, [Render stream events](/docs/api/rendering-stream-events)

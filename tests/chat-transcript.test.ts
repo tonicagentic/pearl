@@ -31,7 +31,8 @@ test("atomic transcript writes with independent PostgreSQL connections", {
       id text primary key, user_id text, title text, eve_session jsonb, project_id text,
       updated_at timestamp default now(), builtin_specialist_key text,
       pending_user_message text, pending_user_message_created_at timestamp,
-      automation_hidden boolean default false, spoken_turns jsonb default '[]', quick_turns jsonb default '[]'
+      automation_hidden boolean default false, spoken_turns jsonb default '[]', quick_turns jsonb default '[]',
+      code_manifest jsonb
     );
     create table chat_event(
       id text primary key, chat_id text references chat(id), event_index integer, event jsonb,

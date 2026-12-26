@@ -81,7 +81,8 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
       automation_hidden boolean default false, quiet_checked_at timestamp,
       last_read_at timestamp default now(), updated_at timestamp default now(),
       project_id text, goal_id text, custom_agent_id text, remote_agent_id text,
-      builtin_specialist_key text, quick_turns jsonb default '[]', spoken_turns jsonb default '[]'
+      builtin_specialist_key text, code_manifest jsonb, business_entity_id text,
+      quick_turns jsonb default '[]', spoken_turns jsonb default '[]'
     );
     CREATE TABLE custom_agent (id text, name text, accent text, instructions text,
       mark_shape text, mark_talk text, mark_brows text, mark_gaze text);
@@ -118,9 +119,11 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   const legacy = await createChat("u", { pendingUserMessage: "Delegated" });
   await createChat("u", { automationTitle: "Hidden" });
   const jobs = await listChatsPageByUser("u", null, { mode: "durable" });
-  assert.deepEqual(new Set(jobs.items.map(item => item.id)), new Set(["old", "linked", job.id, legacy.id]));
   const chats = await listChatsPageByUser("u", null, { mode: "quick" });
-  assert.deepEqual(new Set(chats.items.map(item => item.id)), new Set(["c", normal.id]));
+  // Both mode filters are legacy aliases for the same unified chat list.
+  const visible = new Set(["old", "linked", job.id, legacy.id, "c", normal.id]);
+  assert.deepEqual(new Set(jobs.items.map(item => item.id)), visible);
+  assert.deepEqual(new Set(chats.items.map(item => item.id)), visible);
   assert.equal((await searchChatsForUser("u", "Quick line"))[0]?.mode, "quick");
   assert.deepEqual(await searchChatsForUser("u", "not searchable"), []);
   assert.equal(await saveSpokenTurnsForUser({ ...scope, turns: [voice] }), true);
@@ -197,4 +200,38 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   await markChatPendingMessage({ ...oldScope, message: "next" });
   assert.equal(await saveQuickTurnsForUser({ ...oldScope, turns: [quick] }), false);
   assert.equal((await getChatForUser(oldQuick.id, "u"))?.pendingUserMessage, "next");
+
+  // Dark capture can be enabled before switching readers. When enabled,
+  // mapped rows keep event:N identity; server-only rows need no client sync.
+  await client.query(await readFile("lib/db/migrations/0107_chat_archive.sql", "utf8"));
+  await client.query(`insert into chat_archive_fact(chat_id,source_key,legacy_index,occurred_at,fact)
+    values ('c','eve:third:1:0',4,now(),'{"kind":"message","role":"user","text":"cold","references":[]}'),
+      ('c','eve:third:3:0',null,now(),'{"kind":"message","role":"assistant","text":"Saved without a client","references":[]}')`);
+  await client.query(`update chat set pending_user_message = 'cold',
+    pending_user_message_created_at = now() - interval '1 second' where id = 'c';
+    update chat_archive_fact set session_id = 'third', turn_id = 'no-observer' where source_key = 'eve:third:1:0';
+    insert into chat_archive_fact(chat_id,source_key,session_id,turn_id,occurred_at,fact)
+    values ('c','eve:third:4:0','third','no-observer',now(),'{"kind":"turn","outcome":"completed","reply":[]}')`);
+  const { PEARL_CHAT_ARCHIVE_SERVER, PEARL_CHAT_ARCHIVE_READS } = process.env;
+  assert.ok(!(await getChatForUser("c", "u"))?.transcript?.some(t => t.id === "eve:third:3:0"));
+  process.env.PEARL_CHAT_ARCHIVE_SERVER = process.env.PEARL_CHAT_ARCHIVE_READS = "1";
+  try {
+    const archived = await getChatForUser("c", "u");
+    assert.equal(archived?.pendingUserMessage, null);
+    assert.equal(archived?.transcript?.filter(t => t.id === "event:4").length, 1);
+    assert.equal(archived?.transcript?.find(t => t.id === "eve:third:3:0")?.text, "Saved without a client");
+    assert.equal((await searchChatsForUser("u", "Saved without"))[0]?.id, "c");
+    assert.equal((await searchChatsForUser("other", "Saved without")).length, 0);
+    const exported = await transcriptPage("u", ["c"], null);
+    const exportedTurns = exported.chunks.flatMap(chunk => chunk.turns);
+    assert.equal(exportedTurns.filter(t => t.id === "event:4").length, 1);
+    assert.equal(exportedTurns.filter(t => t.id === "eve:third:3:0").length, 1);
+    assert.match((await historyPage("u", null, ["c"])).chats[0].revision, /:archive:/);
+    assert.deepEqual((await transcriptPage("other", ["c"], null)).chunks, []);
+  } finally {
+    if (PEARL_CHAT_ARCHIVE_SERVER === undefined) delete process.env.PEARL_CHAT_ARCHIVE_SERVER;
+    else process.env.PEARL_CHAT_ARCHIVE_SERVER = PEARL_CHAT_ARCHIVE_SERVER;
+    if (PEARL_CHAT_ARCHIVE_READS === undefined) delete process.env.PEARL_CHAT_ARCHIVE_READS;
+    else process.env.PEARL_CHAT_ARCHIVE_READS = PEARL_CHAT_ARCHIVE_READS;
+  }
 });

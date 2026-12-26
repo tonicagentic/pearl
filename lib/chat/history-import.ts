@@ -44,10 +44,11 @@ export function buildHistoryImport(input: {
   quick: readonly SpokenTurn[];
   importedIds: readonly string[];
   archive?: readonly { eventIndex: number; event: unknown }[];
+  restoredText?: readonly SpokenTurn[];
 }): SpokenTurn[] {
   const acked = new Set(input.importedIds);
   const recordings = new Map<string, Set<string>>();
-  const archived = input.archive?.flatMap(({ eventIndex, event }) =>
+  const archived = input.restoredText ?? input.archive?.flatMap(({ eventIndex, event }) =>
     historyEventTurns(event, eventIndex)
       .flatMap((turn, n) => {
         if (turn.id.startsWith("excerpt:")) return [];
@@ -74,7 +75,7 @@ export function buildHistoryImport(input: {
   ]);
   // Apply the budget before filtering receipts so omitted older context
   // doesn't get injected backwards on later sends.
-  if (!input.archive) return boundedSuffix(staging).filter(turn => !hasReceipt(turn));
+  if (!input.archive && !input.restoredText) return boundedSuffix(staging).filter(turn => !hasReceipt(turn));
   // A previous restore can include copies of the same quick, voice and
   // event:N rows. Prefer the first occurrence, not a global text match:
   // repeated real messages ("yes", "why?") are intentional.

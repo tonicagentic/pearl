@@ -15,8 +15,10 @@ import { claimScheduleCreate } from "@/lib/automations/store";
 import { createChat, saveChatSessionState } from "@/lib/db/queries";
 import { ensureUserForPrincipal } from "@/lib/db/issues";
 import { betterAuthEveAuth, passwordEveAuth } from "@/lib/eve-auth";
+import { isChatArchiveEnabled } from "@/lib/chat/archive";
 
 import { withTrustedAutomationUiAuth } from "../lib/automation-channel-token.ts";
+import { sendBoundScheduledTurn } from "../lib/bound-scheduled-delivery.ts";
 
 type AutomationTarget = {
   readonly userId: string;
@@ -306,7 +308,8 @@ export default defineChannel({
       [CHAT_ID_MARKER]: chat.id,
     });
 
-    const delivery = await from(`chat:${chat.id}`).send(message, {
+    const source = from(`chat:${chat.id}`);
+    const options = {
       ...send,
       title: automationName,
       context: [
@@ -315,9 +318,13 @@ export default defineChannel({
         `This turn was started by a Pearl automation named "${automationName}".`,
         "If this automation's instructions ask to stay silent or only notify when something changed and nothing material changed, call the no_reply tool instead of writing a message.",
       ],
-    });
+    };
+    const archive = isChatArchiveEnabled();
+    const delivery = archive
+      ? await sendBoundScheduledTurn(source, chat.id, userId, message, options)
+      : await source.send(message, options);
 
-    if (delivery.sessionId) {
+    if (!archive && delivery.sessionId) {
       await saveChatSessionState({
         chatId: chat.id,
         userId,

@@ -756,6 +756,7 @@ function AssistantChatSurfaceInner({
             replayIds: freshSession ? undefined : activeChat?.replayIds,
             replayThrough: freshSession ? 0 : activeChat?.replayThrough,
             hasOlder: activeChat?.hasOlder,
+            archiveBefore: activeChat?.archiveBefore,
             nextEventIndex: confirmed,
             hydratedFromIndex: hydratedFromIndexRef.current,
             // Keep the source readable until each ID appears in eve's projection.
@@ -776,6 +777,7 @@ function AssistantChatSurfaceInner({
       transcript,
       archive,
       activeChat?.hasOlder,
+      activeChat?.archiveBefore,
       activeChat?.replayIds,
       activeChat?.replayThrough,
       freshSession,
@@ -1244,6 +1246,7 @@ function AssistantChatSurfaceInner({
             history={activeChat ? {
               chatId: activeChat.id,
               before: storageMode === "database" && activeChat.hasOlder ? activeChat.hydratedFromIndex : 0,
+              archiveBefore: storageMode === "database" ? activeChat.archiveBefore : undefined,
               replayIds: freshSession ? undefined : activeChat.replayIds,
             } : undefined}
             legacyTurns={legacyTurns}

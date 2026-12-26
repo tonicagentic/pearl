@@ -5,6 +5,7 @@
 import type { ClientSessionState, SessionStreamEvent } from 'eve/client';
 
 import type { LiveSpokenDraft, SpokenTurn } from '../../lib/chat/spoken-turns';
+import { archiveHistoryPath, readArchivePage } from "../../lib/chat/archive-scrollback";
 import { displayTurns } from '../../lib/chat/offline-history';
 import { reconcileBatch } from '../../lib/chat/transcript';
 import type { WorkMode } from "../../lib/work-mode";
@@ -213,6 +214,14 @@ export async function getChatHistory(
 
   const data = (await response.json()) as { history?: ChatHistoryPage | null };
   return data.history ?? null;
+}
+
+/** A missing archive is expected during rollout. Transient errors remain retryable. */
+export async function getChatArchivePage(id: string, before: number) {
+  const response = await authedFetch(archiveHistoryPath(id, before));
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Failed to load older messages (${response.status}).`);
+  return readArchivePage(await response.json());
 }
 
 /** Durable session cursor, files, and browser-active flag for the Computer tab. */

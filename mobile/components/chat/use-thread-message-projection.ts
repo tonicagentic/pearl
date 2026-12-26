@@ -2,7 +2,8 @@ import { useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
 import type { SessionStoreSnapshot } from "eve/client";
 import { inactiveWriter } from "@/src/chat/session-recovery";
-import { remainingArchive, type TranscriptSeed } from "@/lib/chat/transcript";
+import { remainingScrollback, type ScrollbackTurn } from "@/lib/chat/archive-scrollback";
+import type { TranscriptSeed } from "@/lib/chat/transcript";
 import { activeTurn } from "eve/events";
 
 import { withPendingAssistant } from "@/src/stream-presentation";
@@ -36,7 +37,7 @@ export type UseThreadMessageProjectionInput = {
   readonly quickTurns: ActiveChatContextValue["quickTurns"];
   readonly replayIds?: TranscriptSeed["replayIds"];
   /** Read-only pages above the live tail. Never part of the eve store. */
-  readonly olderMessages?: TranscriptSeed["archive"];
+  readonly olderMessages?: readonly ScrollbackTurn[];
 };
 
 export type UseThreadMessageProjectionResult = {
@@ -106,8 +107,8 @@ export function useThreadMessageProjection({
     return [...spokenTurns, ...quickTurns].filter(turn => !archived.has(turn.id));
   }, [spokenTurns, quickTurns, olderMessages]);
   const olderThread = useMemo(
-    () => overlayHistory([], remainingArchive(olderMessages ?? [], events, replayIds), 0),
-    [olderMessages, events, replayIds],
+    () => overlayHistory([], remainingScrollback(olderMessages ?? [], events, snapshot.session?.sessionId, replayIds), 0),
+    [olderMessages, events, snapshot.session?.sessionId, replayIds],
   );
 
   // Snapshot projection — do not depend on liveReplyVersion (avoids full

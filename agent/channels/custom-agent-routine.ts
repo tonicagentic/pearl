@@ -1,4 +1,6 @@
 import { defineChannel, POST } from "eve/channels";
+import { isChatArchiveEnabled } from "@/lib/chat/archive";
+import { sendBoundScheduledTurn } from "../lib/bound-scheduled-delivery.ts";
 
 import {
   CHAT_ID_MARKER,
@@ -40,15 +42,20 @@ export default defineChannel({
       [CUSTOM_AGENT_ID_MARKER]: agentId,
     });
 
-    const delivery = await from(`chat:${chatId}`).send(message, {
+    const source = from(`chat:${chatId}`);
+    const options = {
       ...send,
       context: [
         ...(send.context ?? []),
         `Client context: ${clientContext}`,
       ],
-    });
+    };
+    const archive = isChatArchiveEnabled();
+    const delivery = archive
+      ? await sendBoundScheduledTurn(source, chatId, userId, message, options)
+      : await source.send(message, options);
 
-    if (delivery.sessionId) {
+    if (!archive && delivery.sessionId) {
       await saveChatSessionState({
         chatId,
         userId,

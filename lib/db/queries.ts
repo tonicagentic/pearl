@@ -13,7 +13,9 @@ import {
   isSilentTurnSettlement,
   type ChatPresence,
 } from "@/lib/chat/events";
-import { displayArchive } from "@/lib/chat/transcript";
+import { displayArchive, mergeTranscript, sourceKey } from "@/lib/chat/transcript";
+import { archiveSpokenTurns, useChatArchiveReads } from "@/lib/chat/archive";
+import { readChatArchive } from "@/lib/db/chat-archive";
 import {
   attachSessionStarted,
   projectChatWindow,
@@ -278,6 +280,24 @@ async function lastMessagePreviewByChatIds(
   if (chats.length === 0) return previews;
 
   const chatIds = chats.map((item) => item.id);
+  const found = new Set<string>();
+  if (useChatArchiveReads()) {
+    const saved = await db.execute<{ chatId: string; text: string }>(sql`
+      select distinct on (v.chat_id) v.chat_id as "chatId", v.fact->>'text' as text
+      from chat_archive_display v
+      where v.chat_id in (${sql.join(chatIds.map(id => sql`${id}`), sql`, `)})
+        and v.fact->>'kind' = 'message' and length(trim(v.fact->>'text')) > 0
+      order by v.chat_id, v.occurred_at desc, v.sequence desc
+    `);
+    for (const { chatId, text } of saved.rows) {
+      const clean = cleanPreviewText(text);
+      if (!clean) continue;
+      previews.set(chatId, clean);
+      found.add(chatId);
+    }
+  }
+  const fallbackIds = chatIds.filter(id => !found.has(id));
+  if (!fallbackIds.length) return previews;
   const ranked = db.$with("ranked_preview").as(
     db
       .select({
@@ -292,7 +312,7 @@ async function lastMessagePreviewByChatIds(
       .from(chatEvent)
       .where(
         and(
-          inArray(chatEvent.chatId, [...chatIds]),
+          inArray(chatEvent.chatId, fallbackIds),
           sql`${chatEvent.event} ->> 'type' in (
             'content.completed',
             'delivery.consumed',
@@ -313,7 +333,6 @@ async function lastMessagePreviewByChatIds(
     .where(sql`${ranked.rn} <= 8`)
     .orderBy(asc(ranked.chatId), asc(ranked.rn));
 
-  const found = new Set<string>();
   for (const row of rows) {
     if (found.has(row.chatId)) continue;
     const text = extractEventPreviewText(row.event);
@@ -608,7 +627,7 @@ async function nextTranscriptIndex(chatId: string): Promise<number> {
 export async function getChatForUser(
   chatId: string,
   userId: string,
-): Promise<(ActiveChat & { eveOnly: boolean; kind: "chat" | "job"; workMode: WorkMode }) | null> {
+): Promise<(ActiveChat & { archiveBefore?: number | null; eveOnly: boolean; kind: "chat" | "job"; workMode: WorkMode }) | null> {
   const [row] = await db
     .select({
       id: chat.id,
@@ -711,7 +730,62 @@ export async function getChatForUser(
     event.type === "delivery.consumed" ? event.data.history?.map((turn) => turn.id) ?? [] : [],
   ));
   const pendingMessageCreatedAt = row.pendingUserMessageCreatedAt;
-  const hasCurrentTurnCompleted = Boolean(
+  const readsFromArchive = useChatArchiveReads();
+  const [saved, savedSettlement] = await Promise.all([
+    readsFromArchive ? readChatArchive(userId, chatId) : null,
+    readsFromArchive && pendingMessageCreatedAt && row.eveSession?.sessionId
+      ? db.execute(sql`
+        select 1 from chat_archive_fact t join chat c on c.id = t.chat_id
+        where c.id = ${chatId} and c.user_id = ${userId}
+          and t.session_id = c.eve_session->>'sessionId' and t.fact->>'kind' = 'turn'
+          and t.occurred_at >= ${pendingMessageCreatedAt.toISOString()}::timestamptz
+          and exists (select 1 from chat_archive_fact m where m.chat_id = t.chat_id
+            and m.session_id = t.session_id and m.turn_id = t.turn_id and m.occurred_at <= t.occurred_at
+            and m.occurred_at >= ${pendingMessageCreatedAt.toISOString()}::timestamptz
+            and m.fact @> '{"kind":"message","role":"user"}'::jsonb)
+        limit 1
+      `)
+      : null,
+  ]);
+  const replayIds = { ...hydrated.replayIds };
+  const paintedIds = new Set<string>();
+  const currentKeys = new Set(eventValues.flatMap(event => sourceKey(event) ?? []));
+  const savedTimes = new Map<string, number>();
+  const savedTurns = saved?.entries.flatMap(entry => {
+    // Voice/quick remain in their compatible fields until clients can read
+    // those sources from archive pages without displaying them twice.
+    if (/^(spoken|quick):/.test(entry.id)) return [];
+    const turns = archiveSpokenTurns([entry]);
+    for (const turn of turns) savedTimes.set(turn.id, new Date(entry.occurredAt).getTime());
+    if (entry.sessionId === row.eveSession?.sessionId && entry.line !== null && entry.slot !== null) {
+      const type = entry.fact.kind === "message"
+        ? entry.fact.role === "user" ? "delivery.consumed" : "content.completed" : undefined;
+      const key = type && `${entry.line}:${entry.slot}:${type}`;
+      if (key && turns.length) {
+        const id = turns[0]!.id;
+        replayIds[key] = id;
+        if (currentKeys.has(key)) paintedIds.add(id);
+      }
+    }
+    return turns;
+  }) ?? [];
+  function withSavedTurns(safe: readonly SpokenTurn[], fallback: readonly SpokenTurn[]) {
+    if (!safe.length) return fallback;
+    const times = new Map(savedTimes);
+    for (const { event, eventIndex, createdAt } of events) {
+      const time = new Date(event.meta?.at ?? createdAt).getTime();
+      const ids = [`event:${eventIndex}`];
+      if (event.type === "delivery.consumed") {
+        for (const turn of event.data.history ?? []) if (turn.id) ids.push(turn.id);
+      }
+      for (const id of ids) if (!times.has(id)) times.set(id, time);
+    }
+    return mergeTranscript(
+      fallback.map(turn => safe.find(saved => saved.id === turn.id) ?? turn),
+      safe,
+    ).sort((a, b) => (times.get(a.id) ?? 0) - (times.get(b.id) ?? 0));
+  }
+  const hasCurrentTurnCompleted = Boolean(savedSettlement?.rows.length ||
     pendingMessageCreatedAt &&
     events.some(
       (eventRow) =>
@@ -745,9 +819,10 @@ export async function getChatForUser(
   return {
     events: eventValues,
     eventIndices: hydrated.eventIndices,
-    transcript: hydrated.transcript,
-    archive: hydrated.archive,
-    replayIds: hydrated.replayIds,
+    transcript: withSavedTurns(savedTurns, hydrated.transcript),
+    archive: withSavedTurns(savedTurns.filter(turn => !paintedIds.has(turn.id)), hydrated.archive)
+      .filter(turn => !visibleIds.has(turn.id)),
+    replayIds,
     replayThrough: hydrated.replayThrough,
     id: row.id,
     kind: row.kind,
@@ -771,6 +846,7 @@ export async function getChatForUser(
     nextEventIndex,
     hydratedFromIndex,
     hasOlder: hydratedFromIndex > 0 && attached.hasOlder,
+    ...(saved ? { archiveBefore: saved.nextBefore } : {}),
   };
 }
 
@@ -1283,6 +1359,11 @@ export async function searchChatsForUser(
   const passage = db.select({
     text: sql<string>`candidate.body`.as("body"),
   }).from(sql`(
+    ${useChatArchiveReads() ? sql`
+      select v.fact->>'text' as body from chat_archive_display v
+      where v.chat_id = ${chat.id} and v.fact->>'kind' = 'message'
+      union all
+    ` : sql``}
     select line->>'text' as body
       from jsonb_array_elements(${chat.quickTurns} || ${chat.spokenTurns}) line
     union all

@@ -57,6 +57,7 @@ export function buildStore(input: {
       nextEventIndex,
       hydratedFromIndex,
       hasOlder: chat?.hasOlder ?? false,
+      archiveBefore: chat?.archiveBefore,
       initialSession,
       seed,
       savedEventCount: seed.events.length,

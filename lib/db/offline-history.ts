@@ -9,6 +9,7 @@ import {
 } from "@/lib/chat/offline-history";
 import { db } from "./client";
 import { chat, chatEvent } from "./schema";
+import { archiveSpokenTurns, useChatArchiveReads, type ArchiveEntry } from "@/lib/chat/archive";
 
 function visibleHistory(userId: string, ids?: string[]) {
   return and(
@@ -37,16 +38,19 @@ export async function historyPage(
     // single-table projections; a bare id here would refer to chat_event.id.
     tail: sql<number | null>`(select max(${chatEvent.eventIndex}) from ${chatEvent}
       where ${chatEvent.chatId} = ${chat}.id and ${chatEvent.eventIndex} >= 0)`,
+    archiveRevision: useChatArchiveReads() ? sql<string | null>`(
+      select max(a.sequence)::text from chat_archive_fact a where a.chat_id = ${chat}.id
+    )` : sql<null>`null`,
   }).from(chat)
     .where(and(visibleHistory(userId, ids), cursor ? gt(chat.id, cursor) : undefined))
     .orderBy(asc(chat.id))
     .limit(HISTORY_PAGE_SIZE + 1);
-  const chats = rows.slice(0, HISTORY_PAGE_SIZE).map(({ kind, tail, updatedAt, ...row }) => ({
+  const chats = rows.slice(0, HISTORY_PAGE_SIZE).map(({ kind, tail, archiveRevision, updatedAt, ...row }) => ({
     ...row,
     updatedAt: updatedAt.toISOString(),
     mode: kind === "job" ? "durable" as const : "quick" as const,
     // Appends can advance the log between chat row updates.
-    revision: `${kind}:${updatedAt.getTime()}:${tail ?? -1}`,
+    revision: `${kind}:${updatedAt.getTime()}:${tail ?? -1}${archiveRevision ? `:archive:${archiveRevision}` : ""}`,
   }));
   return { chats, nextCursor: rows.length > chats.length ? chats.at(-1)!.id : null };
 }
@@ -60,6 +64,7 @@ export async function transcriptPage(
   ids: string[],
   after: HistoryCursor | null,
 ): Promise<TranscriptPage> {
+  const archiveReads = useChatArchiveReads();
   const result = await db.execute<HistoryCursor & { payload: unknown }>(sql`
     with owned as (
       select ${chat.id}, ${chat.spokenTurns} as spoken, ${chat.quickTurns} as quick
@@ -77,13 +82,18 @@ export async function transcriptPage(
       ) with ordinality h(value, n)
       where e.event_index >= 0 and e.event->>'type' = 'delivery.consumed'
         and coalesce(h.value->>'id', '') !~ '^(event:[0-9]+$|import:[0-9]+:|excerpt:)'
+        ${archiveReads ? sql`and not exists (select 1 from chat_archive_display a
+          where a.chat_id = owned.id and a.source_key = h.value->>'id')` : sql``}
     ), first_imports as (
       select chat_id, event_index, jsonb_agg(value order by n) as history
       from imports where occurrence = 1 or value->>'id' is null
       group by chat_id, event_index
     ), lines as (
-      select owned.id, 0 as source, ${chatEvent.eventIndex} as position,
-        case when ${chatEvent.event}->>'type' = 'delivery.consumed'
+      select owned.id, 0 as source, ${chatEvent.eventIndex}::bigint as position,
+        case
+          ${archiveReads ? sql`when a.sequence is not null then
+            jsonb_build_object('entry', to_jsonb(a), 'history', first_imports.history)` : sql``}
+          when ${chatEvent.event}->>'type' = 'delivery.consumed'
           then jsonb_build_object('type', 'delivery.consumed', 'data', jsonb_build_object(
             'history', first_imports.history,
             'parts', jsonb_path_query_array(${chatEvent.event}, '$.data.parts[*] ? (@.type == "text")')
@@ -91,6 +101,9 @@ export async function transcriptPage(
           else ${chatEvent.event} end as payload
       from owned join ${chatEvent} on ${chatEvent.chatId} = owned.id
       left join first_imports using (chat_id, event_index)
+      ${archiveReads ? sql`left join chat_archive_display a
+        on a.chat_id = owned.id and a.legacy_index = ${chatEvent.eventIndex}
+          and a.fact->>'kind' = 'message'` : sql``}
       where ${chatEvent.eventIndex} >= 0 and (
         ${chatEvent.event}->>'type' = 'delivery.consumed' or
         (${chatEvent.event}->>'type' = 'content.completed'
@@ -104,8 +117,16 @@ export async function transcriptPage(
       select owned.id, 2, line.n::int, line.value from owned
         cross join lateral jsonb_array_elements(owned.quick) with ordinality line(value, n)
         where not exists (select 1 from imports i where i.chat_id = owned.id and i.value->>'id' = line.value->>'id')
+      ${archiveReads ? sql`
+        union all
+        select owned.id, 3, a.sequence, jsonb_build_object('entry', to_jsonb(a))
+        from owned join chat_archive_display a on a.chat_id = owned.id
+        where a.fact->>'kind' = 'message'
+          and a.source_key not like 'spoken:%' and a.source_key not like 'quick:%'
+          and not exists (select 1 from chat_event e where e.chat_id = owned.id and e.event_index = a.legacy_index)
+      ` : sql``}
     )
-    select * from lines
+    select id, source, position::float8 as position, payload from lines
     ${after ? sql`where (id, source, position) > (${after.id}, ${after.source}, ${after.position})` : sql``}
     order by id, source, position limit ${PAGE_LINES + 1}
   `);
@@ -113,7 +134,16 @@ export async function transcriptPage(
   let cursor: HistoryCursor | null = null;
   let bytes = 0;
   for (const { id, source, position, payload } of result.rows) {
-    const turns = source === 0 ? historyEventTurns(payload, position) : displayTurns([payload]);
+    const saved = archiveReads && (source === 0 || source === 3)
+      ? payload as { entry?: { source_key: string; legacy_index: number | null; fact: ArchiveEntry["fact"] }; history?: unknown } | null
+      : null;
+    const turns = saved?.entry ? [
+      ...displayTurns(saved.history),
+      ...archiveSpokenTurns([{
+        id: saved.entry.source_key, legacyIndex: saved.entry.legacy_index,
+        turnId: null, occurredAt: "", fact: saved.entry.fact,
+      }]),
+    ] : source === 0 ? historyEventTurns(payload, position) : displayTurns([payload]);
     bytes += Buffer.byteLength(JSON.stringify(turns));
     if (cursor && (bytes > 2_000_000 || chunks.length === PAGE_LINES)) {
       return { chunks, nextCursor: cursor };

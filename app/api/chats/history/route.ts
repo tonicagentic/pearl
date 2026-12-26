@@ -13,7 +13,7 @@ const pageRequest = z.discriminatedUnion("kind", [
     ids,
     cursor: z.object({
       id,
-      source: z.int().min(0).max(2),
+      source: z.int().min(0).max(3),
       position: z.int().nonnegative(),
     }).nullable(),
   }),

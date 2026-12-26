@@ -708,6 +708,20 @@
       "when": 1800700000000,
       "tag": "0106_project_code",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1800800000000,
+      "tag": "0107_chat_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1800900000000,
+      "tag": "0108_chat_create_key",
+      "breakpoints": true
     }
   ]
 }

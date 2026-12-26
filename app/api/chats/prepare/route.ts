@@ -7,6 +7,11 @@ import { attachPostHogSpanIdentity, flushPearlTracing, withPearlSpan } from "@/l
 import { getSetupStatus } from "@/lib/setup";
 import { assertCloudSandboxAccess, CloudSandboxPlanError } from "@/lib/billing/cloud-sandbox";
 import { ProjectCodeError } from "@/lib/coder/project-code-model";
+import {
+  EveSessionBootstrapError,
+  prewarmBoundEveSession,
+  serverChatArchiveEnabled,
+} from "@/lib/chat/eve-session-bootstrap";
 import { after } from "next/server";
 
 /** Database-backed sends only. Preparing a writer must never start a model
@@ -21,6 +26,10 @@ export async function POST(request: Request) {
   const parsed = prepareChatInput.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Invalid message or chat." }, { status: 400 });
   const input = parsed.data;
+  const serverBound = input.sessionBinding === "server";
+  if (serverBound && !serverChatArchiveEnabled()) {
+    return Response.json({ error: "Server chat binding is unavailable.", code: "chat_binding_disabled" }, { status: 503 });
+  }
   if (input.codeWorkspace && viewer.isAnonymous) {
     return Response.json({ error: "Sign in to use Project Code." }, { status: 401 });
   }
@@ -49,8 +58,14 @@ export async function POST(request: Request) {
   let chat;
   try {
     if (input.codeWorkspace) await assertCloudSandboxAccess(viewer.id);
-    chat = await withPearlSpan("chat.send", {}, () => prepareChat(viewer.id, input, request.signal));
+    chat = await withPearlSpan("chat.send", {}, () => prepareChat(
+      viewer.id, input, request.signal,
+      serverBound ? (signal) => prewarmBoundEveSession(viewer.id, request.headers, signal) : undefined,
+    ));
   } catch (error) {
+    if (error instanceof EveSessionBootstrapError) {
+      return Response.json({ error: error.message, code: "eve_bootstrap_unavailable" }, { status: 503 });
+    }
     if (!(error instanceof ProjectCodeError || error instanceof CloudSandboxPlanError)) throw error;
     return Response.json({ error: error.message }, { status: error.status });
   }

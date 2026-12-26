@@ -11,6 +11,8 @@ import { setChatBusiness, setChatGoal, setChatProject } from "@/lib/db/projects"
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import { isWorkMode } from "@/lib/work-mode";
+import { useChatArchiveReads } from "@/lib/chat/archive";
+import { readChatArchive } from "@/lib/db/chat-archive";
 
 export async function GET(
   request: Request,
@@ -29,7 +31,21 @@ export async function GET(
   }
 
   const { id } = await params;
-  const beforeIndex = new URL(request.url).searchParams.get("beforeIndex");
+  const search = new URL(request.url).searchParams;
+  const archiveBefore = search.get("archiveBefore");
+  if (search.get("history") === "archive" || archiveBefore !== null) {
+    if (!useChatArchiveReads()) return NextResponse.json({ error: "Archive unavailable." }, { status: 404 });
+    const cursor = archiveBefore == null ? undefined : Number(archiveBefore);
+    if (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor <= 0)) {
+      return NextResponse.json({ error: "Invalid archive cursor." }, { status: 400 });
+    }
+    const archive = await readChatArchive(viewer.id, id, cursor);
+    if (!archive.entries.length && !await getChatForUser(id, viewer.id)) {
+      return NextResponse.json({ archive: null }, { status: 404 });
+    }
+    return NextResponse.json({ archive });
+  }
+  const beforeIndex = search.get("beforeIndex");
   if (beforeIndex != null) {
     const cursor = Number(beforeIndex);
     if (!Number.isSafeInteger(cursor) || cursor < 0) {

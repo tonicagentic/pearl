@@ -35,7 +35,11 @@ import {
   SourcePart,
 } from "@/components/assistant-ui/elements/citation";
 import { historyIndexes, remainingLegacyTurns, type LegacyTurn } from "./legacy-history";
-import { mergeTranscript, remainingArchive, type TranscriptSeed } from "@/lib/chat/transcript";
+import {
+  archiveHistoryPath, archiveHistoryTurns, isHistoryCursor, mergeLegacyScrollback, newScrollbackTurns,
+  nextArchiveCursor, readArchivePage, remainingScrollback, type ScrollbackTurn,
+} from "@/lib/chat/archive-scrollback";
+import type { TranscriptSeed } from "@/lib/chat/transcript";
 import { displayTurns } from "@/lib/chat/offline-history";
 import { MarkdownContent } from "./markdown-content";
 import { SaveQuoteSelection } from "@/components/assistant-ui/elements/save-quote-selection";
@@ -94,12 +98,13 @@ import {
   XIcon,
 } from "@/components/ui/icons";
 import { CollapsibleTrigger } from "@/components/ui/collapsible";
-import { useEveEvents } from "@assistant-ui/eve";
+import { useEveEvents, useEveSession } from "@assistant-ui/eve";
 import { chatNeedsAuthorization } from "@/lib/chat/events";
 import { cancellationNotice } from "@/lib/chat/turn-stop";
 import type { SessionStreamEvent } from "eve/client";
 import {
   createContext,
+  useCallback,
   useContext,
   useMemo,
   useState,
@@ -254,7 +259,7 @@ export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   legacyTurns?: readonly LegacyTurn[];
-  history?: { chatId: string; before: number; replayIds?: TranscriptSeed["replayIds"] };
+  history?: { chatId: string; before: number; archiveBefore?: number | null; replayIds?: TranscriptSeed["replayIds"] };
   onTyping?: () => void;
   /** Written into the composer once. Does not send. */
   composerDraft?: string | null;
@@ -345,16 +350,22 @@ const LegacyBubble: FC<Pick<LegacyTurn, "role" | "text">> = ({ role, text }) =>
 const LegacyHistory: FC<{ turns: readonly LegacyTurn[]; history?: ThreadProps["history"] }> = ({ turns, history }) => {
   const messages = useAuiState((s) => s.thread.messages);
   const events = useEveEvents();
-  const [older, setOlder] = useState<readonly LegacyTurn[]>([]);
+  const sessionId = useEveSession()?.sessionId;
+  const [older, setOlder] = useState<readonly ScrollbackTurn[]>([]);
+  const [legacyOlder, setLegacyOlder] = useState<readonly ScrollbackTurn[]>([]);
   const [before, setBefore] = useState(history?.before ?? 0);
+  const [archiveProgress, setArchiveProgress] = useState<number | null>();
+  const archiveBefore = archiveProgress === undefined ? history?.archiveBefore : archiveProgress;
+  const hasOlder = isHistoryCursor(archiveBefore) || isHistoryCursor(before);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const flight = useRef<AbortController | null>(null);
   const edge = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ node: Element; top: number } | null>(null);
-  const all = useMemo(() => mergeTranscript(older, turns), [older, turns]);
+  const all = useMemo(() => mergeLegacyScrollback(legacyOlder, [...older, ...newScrollbackTurns(turns, older)]),
+    [legacyOlder, older, turns]);
   const remaining = remainingLegacyTurns(
-    history?.replayIds ? remainingArchive(all, events, history.replayIds) : all, messages,
+    remainingScrollback(all, events, sessionId, history?.replayIds), messages,
   );
   useEffect(() => () => { flight.current?.abort(); }, []);
   useLayoutEffect(() => {
@@ -363,47 +374,69 @@ const LegacyHistory: FC<{ turns: readonly LegacyTurn[]; history?: ThreadProps["h
     if (!held?.node.isConnected) return;
     const viewport = held.node.closest('[data-slot="aui_thread-viewport"]');
     viewport?.scrollBy({ top: held.node.getBoundingClientRect().top - held.top, behavior: "instant" });
-  }, [older]);
+  }, [older, legacyOlder]);
 
-  const load = async () => {
-    if (!before || !history || flight.current) return;
+  const chatId = history?.chatId;
+  const load = useCallback(async () => {
+    if (!hasOlder || !chatId || flight.current) return;
     const controller = new AbortController();
     flight.current = controller;
     setLoading(true);
     setFailed(false);
     try {
-      const response = await fetch(`/api/chats/${encodeURIComponent(history.chatId)}?beforeIndex=${before}`, {
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error("History unavailable");
-      const { history: page } = await response.json();
-      if (controller.signal.aborted) return;
-      // On the first page there may be no legacy rows yet. Hold the live
-      // group in that case rather than jumping to the start of the page.
-      const node = edge.current?.nextElementSibling ?? edge.current?.parentElement?.nextElementSibling;
-      if (node) anchor.current = { node, top: node.getBoundingClientRect().top };
-      const rows = displayTurns(page.turns);
-      setOlder(previous => mergeTranscript(rows, previous));
-      setBefore(page.hasOlder && page.nextBeforeIndex > 0 && page.nextBeforeIndex < before
-        ? page.nextBeforeIndex : 0);
+      let saved = archiveBefore;
+      let legacy = before;
+      const { signal } = controller;
+      for (let skips = 0; skips < 4; skips += 1) {
+        let rows: readonly ScrollbackTurn[];
+        let fromArchive = false;
+        if (isHistoryCursor(saved)) {
+          fromArchive = true;
+          const cursor = saved;
+          const response = await fetch(archiveHistoryPath(chatId, cursor), { signal });
+          if (!response.ok && response.status !== 404) throw new Error("History unavailable");
+          const page = response.ok ? readArchivePage(await response.json()) : null;
+          if (signal.aborted) return;
+          saved = page ? nextArchiveCursor(page, cursor) : null;
+          setArchiveProgress(saved);
+          rows = page ? archiveHistoryTurns(page) : [];
+        } else if (isHistoryCursor(legacy)) {
+          const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}?beforeIndex=${legacy}`, { signal });
+          if (!response.ok) throw new Error("History unavailable");
+          const { history: page } = await response.json();
+          if (signal.aborted) return;
+          legacy = page?.hasOlder && isHistoryCursor(page.nextBeforeIndex) && page.nextBeforeIndex < legacy
+            ? page.nextBeforeIndex : 0;
+          setBefore(legacy);
+          rows = displayTurns(page?.turns);
+        } else break;
+
+        const fresh = newScrollbackTurns(rows, all);
+        if (!fresh.length) continue;
+        // Hold the first existing message (or live group) in place.
+        const node = edge.current?.nextElementSibling ?? edge.current?.parentElement?.nextElementSibling;
+        if (node) anchor.current = { node, top: node.getBoundingClientRect().top };
+        (fromArchive ? setOlder : setLegacyOlder)(previous => [...fresh, ...previous]);
+        break;
+      }
     } catch {
       if (!controller.signal.aborted) setFailed(true);
     } finally {
       flight.current = null;
       if (!controller.signal.aborted) setLoading(false);
     }
-  };
+  }, [all, archiveBefore, before, chatId, hasOlder]);
   useEffect(() => {
     const viewport = edge.current?.closest('[data-slot="aui_thread-viewport"]');
-    if (!before || !viewport) return;
+    if (!hasOlder || !viewport) return;
     const scroll = () => { if (!failed && viewport.scrollTop < 80) void load(); };
     viewport.addEventListener("scroll", scroll, { passive: true });
     return () => viewport.removeEventListener("scroll", scroll);
-  }, [before, failed, history?.chatId]);
-  if (!remaining.length && !before) return null;
+  }, [hasOlder, failed, load]);
+  if (!remaining.length && !hasOlder) return null;
   return (
     <div data-slot="aui_legacy-history" className={cn(styles.conversation, "mb-6 flex flex-col gap-y-6 px-1 sm:px-2")}>
-      <div ref={edge} hidden={!before} className="text-muted-foreground text-center text-sm">
+      <div ref={edge} hidden={!hasOlder} className="text-muted-foreground text-center text-sm">
         <button type="button" disabled={loading} onClick={() => void load()}>
           {loading ? "Loading…" : failed ? "Retry loading earlier messages" : "Load earlier messages"}
         </button>
@@ -442,7 +475,7 @@ const ThreadRoot: FC<ThreadProps> = ({
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll bg-[#fdfdfd] dark:bg-background"
       >
         <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-[var(--chat-chrome-height)]">
-          {Welcome && !legacyTurns?.length ? (
+          {Welcome && !legacyTurns?.length && !isHistoryCursor(history?.archiveBefore) ? (
             <AuiIf condition={isNewChatView}>
               <Welcome />
             </AuiIf>
@@ -451,7 +484,7 @@ const ThreadRoot: FC<ThreadProps> = ({
             <ThreadHistorySkeleton />
           </AuiIf>
 
-          {legacyTurns?.length || history?.before ? (
+          {legacyTurns?.length || history?.before || isHistoryCursor(history?.archiveBefore) ? (
             <LegacyHistory key={history?.chatId} turns={legacyTurns ?? []} history={history} />
           ) : null}
 

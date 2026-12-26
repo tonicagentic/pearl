@@ -42,10 +42,10 @@ Auth cookie on web, or a bearer token in the native apps. The sign-in
 session proves **who you are**; the eve session identifies **which agent
 conversation to continue**.
 
-Pearl's `chatId` stays stable as you move between devices. The chat
-record can hold an eve `sessionId` and its saved `streamIndex`. The two
-IDs aren't interchangeable, and an eve session created directly through
-the SDK doesn't automatically become a chat in Pearl.
+Pearl's `chatId` stays stable across devices and eve session replacements.
+The chat record can hold the current eve `sessionId` and its resume state.
+The two IDs aren't interchangeable, and an eve session created directly
+through the SDK doesn't automatically become a chat in Pearl.
 
 ## Why agent work survives a disconnect
 
@@ -55,14 +55,64 @@ and checkpoints progress. If a tool needs approval or an answer, the turn
 can park and resume when the response arrives. That execution doesn't depend
 on the phone or browser holding the original HTTP connection open.
 
-There are two different kinds of checkpoint: an **eve workflow checkpoint**
-lets the agent continue executing; Pearl's **saved transcript and stream
-cursor** let a client reopen a chat and catch up. The Postgres event mirror
-isn't the workflow engine. Likewise, ending a live read doesn't cancel the
-turn. Read [Agent configuration](/docs/api/agent-configuration) for batching,
-compaction, and retry behavior and the
+The workflow checkpoint lets the agent continue executing. A client
+reconnects to the eve stream for live progress and pending interactions;
+closing that connection doesn't cancel the turn. Read
+[Agent configuration](/docs/api/agent-configuration) for batching and
+compaction and the
 [eve durability guide](https://eve.dev/docs/concepts/execution-model-and-durability)
 for the workflow lifecycle.
+
+## Saved history, live replay, and replacement context
+
+- **Saved history** is for reopening and scrolling back in a Pearl chat,
+  as well as previews, search, and offline history. The server archive is
+  an ordered, versioned Postgres record for an owned chat. It keeps
+  submitted messages, finalized assistant replies, attachment
+  and artifact reference metadata where available, and display-only tool and
+  approval summaries. A downloadable attachment reference must belong to the
+  chat owner. The archive doesn't copy file bytes, signed URLs, raw tool
+  inputs or outputs, hidden reasoning, credential fields, or streaming
+  deltas. Visible message text can still contain sensitive information.
+- **Live replay** belongs to eve. Resume uses the current session ID and
+  the next unread stored line. Saved history doesn't contain the runtime
+  state needed to resume work, paint partial replies, or answer an active
+  approval. Presence and read markers are separate from archive content.
+- **Replacement context** is a bounded, text-only suffix that Pearl can
+  pass through eve's `history` API after checking ownership, when a new
+  session takes over the same chat. Clients don't supply the import.
+  It isn't the whole transcript or a replay of the old session: tools
+  aren't re-executed, old approvals aren't reopened, and files and
+  interrupted work aren't carried over. See
+  [Replacement sessions](/docs/api/streaming-and-retries#when-the-session-can-no-longer-resume).
+
+When server capture is enabled, eve hooks save selected committed facts
+without requiring a client to stay connected or upload events. Repair
+deduplicates captured facts by session, line, and position within the line.
+It reads bounded portions of verified sessions as they run and attempts a
+final pass at session end. Hooks don't automatically replay after a failure.
+An expired or empty stream isn't proof of complete history, and enabling
+the archive doesn't extend eve's private Workflow retention.
+
+## Chat archive rollout
+
+The archive is behind two deployment flags. `PEARL_CHAT_ARCHIVE_SERVER=1`
+enables server capture, repair, and backfill. `PEARL_CHAT_ARCHIVE_READS=1`
+opts eligible readers into the archive only when the server flag is also
+set. Capture can run alongside the legacy transcript before any reader
+switches. The new read path is gated on verifying capture with no clients
+connected and measuring parity with legacy history, including on long chats.
+
+Backfill uses retained `chat_event` rows and saved voice and legacy quick
+turns. Already-pruned rows may be unrecoverable; track gaps rather than
+reconstructing missing messages. Temporary chats stay out of the archive.
+Chat deletion removes its archive records, and capture and repair only
+write for an existing owned chat.
+
+Keep the legacy read path and `/sync` available for installed clients.
+Raw chat-event pruning is paused independently of file-revision cleanup;
+resume it only after archive coverage and legacy resume needs have been
+verified.
 
 ## What happens when you send a message
 
@@ -70,24 +120,25 @@ for the workflow lifecycle.
    calls [`POST /api/chats/prepare`](/docs/api/reference/chat#op-post.api.chats.prepare)
    with a `requestId` for that logical send. Pearl creates or updates the
    chat, records the pending text, and checks whether the send can proceed.
-   Preparation does not start a model call. Some clients can warm up an
-   empty eve session first to reduce latency.
-2. **Deliver the message to eve.** The client sends the first message via
-   `POST /eve/v1/session`, or sends to `POST /eve/v1/session/{sessionId}`
-   if it already has a session. The receipt confirms eve accepted the
-   message, not that a reply is ready. eve runs the turn, including model
-   calls, tools, and any waits for approval or input.
+   Preparation does not start a model call. In the server-bound flow,
+   Pearl checks ownership and binds an eve session before first delivery,
+   including when replacing a session. Installed clients can still use
+   the legacy prepare/send flow.
+2. **Deliver the message to eve.** For a bound or existing session, send
+   to `POST /eve/v1/session/{sessionId}`. The legacy flow can also start
+   a session with its first message through `POST /eve/v1/session`. The
+   delivery receipt confirms eve accepted the message, not that a reply
+   is ready.
 3. **Read the live events.** `GET /eve/v1/session/{sessionId}/stream`
    returns newline-delimited JSON (NDJSON). The client turns events into
    reply text, tool progress, and prompts for input. This isn't the feed
    for [thread-list updates and push notifications](/docs/api/thread-list-and-notifications),
    which summarize where attention is needed.
-4. **Save a checkpoint.** Pearl saves transcript events and the eve cursor
-   together. Web uses its chat persistence layer; native clients can write
-   through [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync).
-   In database-backed mode those records are in Postgres. When you reopen
-   the chat, the client renders that saved history and can reattach to eve
-   from the next unread line.
+4. **Reopen the chat.** Load saved history from Pearl. If the current eve
+   session can still be followed, use its resume state to catch up from
+   the next unread line. Legacy clients can still checkpoint transcript
+   events and the eve cursor together through their existing persistence
+   path, including [`POST /api/chats/{id}/sync`](/docs/api/reference/chat#op-post.api.chats._7b_id_7d_.sync).
 
 If the connection drops, reconnect the **read** from the saved cursor.
 Don't resend the message just because no response arrived: eve may
@@ -135,12 +186,12 @@ user and scopes access to that user's records.
   Better Auth. Profile, provider connections, billing accounts, and usage
   records are separate application tables.
 - **Chats and events:** an owned `chat` row stores its title, optional
-  project, pending text, and saved eve session state. Its `chat_event`
-  rows hold the transcript events. Pearl's event index orders those saved
-  rows; the eve stream index counts stored NDJSON lines, which can contain
-  several events. The indexes are not interchangeable. Selected agent
-  lifecycle facts can be mirrored by the server while all clients are away
-  so the chat list and notifications can still update.
+  project, pending text, and saved eve session state. `chat_event` holds
+  legacy transcript events; the archive stores selected display facts
+  separately. An archive page cursor, the legacy event index, and the eve
+  stored-line index aren't interchangeable. The server mirrors selected
+  lifecycle facts separately so the chat list and notifications can still
+  update while clients are away.
 - **Workspace and knowledge:** `project` links chats, goals, notes, and
   artifacts. Tasks live in `issue`; Wiki pages have revisions. Encrypted
   personal facts live in `memory_scope` and `memory_fact`, separate from

@@ -81,4 +81,19 @@ export type ActiveChat = import("./transcript").TranscriptSeed & {
   readonly hydratedFromIndex: number;
   /** Older turns exist above the hydrated tail. */
   readonly hasOlder?: boolean;
+  /** Opaque archive sequence, independent of the legacy event index and eve cursor. */
+  readonly archiveBefore?: number | null;
+};
+
+export type ChatArchiveEntry = import("./archive.ts").ArchiveEntry & {
+  readonly sequence: number;
+  readonly legacyIndex: number | null;
+  readonly sessionId: string | null;
+  readonly line: number | null;
+  readonly slot: number | null;
+};
+
+export type ChatArchivePage = {
+  readonly entries: readonly ChatArchiveEntry[];
+  readonly nextBefore: number | null;
 };
