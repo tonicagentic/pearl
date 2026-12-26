@@ -134,6 +134,9 @@ export default defineAgent({
     sessionUsage: shouldPauseForSessionUsage,
   },
   ...compactionConfig(process.env.PEARL_COMPACTION_THRESHOLD),
-  experimental: WORKFLOW_BATCHING,
+  // Keep the existing workflow cleanup behavior independent of AI trace capture.
+  experimental: {
+    workflow: { ...WORKFLOW_BATCHING.workflow, retention: 0 },
+  },
   build: { externalDependencies: ["pg", "@firecrawl/pdf-inspector"] },
 });

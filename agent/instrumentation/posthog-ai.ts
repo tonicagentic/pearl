@@ -2,13 +2,17 @@ import { OTLPHttpProtoTraceExporter } from "@vercel/otel";
 import { otelIntegration } from "eve/instrumentation/otel";
 
 import {
+  allowAiTraceAttribute,
+  consentedAiSpans,
+  POSTHOG_DISTINCT_ID,
+  POSTHOG_RUNTIME_PRINCIPAL,
+} from "@/lib/observability/ai-trace-consent";
+import {
   posthogAiTracesEndpoint,
   posthogProjectToken,
 } from "@/lib/observability/posthog-config";
 
 const token = posthogProjectToken();
-const RUNTIME_DISTINCT_ID = "ai.settings.context.posthog.distinct_id";
-const DISTINCT_ID = "posthog.distinct_id";
 
 type SpanContext = {
   readonly traceId: string;
@@ -50,14 +54,6 @@ type TraceExporter = {
   shutdown?: () => Promise<void>;
 };
 
-function readDistinctId(span: ExportSpan): string | undefined {
-  const runtime = span.attributes[RUNTIME_DISTINCT_ID];
-  if (typeof runtime === "string" && runtime.trim()) return runtime.trim();
-  const existing = span.attributes[DISTINCT_ID];
-  if (typeof existing === "string" && existing.trim()) return existing.trim();
-  return undefined;
-}
-
 /**
  * eve destination exportPolicy hands processors a facade whose attribute bag is
  * rebuilt whenever a span method runs. Snapshot before OTLP serialization so
@@ -65,21 +61,23 @@ function readDistinctId(span: ExportSpan): string | undefined {
  */
 function snapshotSpan(
   span: ExportSpan,
-  distinctId: string | undefined,
+  distinctId: string,
 ): ExportSpan {
-  const attributes = { ...span.attributes };
-  if (distinctId) {
-    attributes[DISTINCT_ID] = distinctId;
-  }
   const context = span.spanContext();
+  const attributes: Record<string, unknown> = {
+    ...span.attributes,
+    [POSTHOG_DISTINCT_ID]: distinctId,
+  };
+  delete attributes[POSTHOG_RUNTIME_PRINCIPAL];
   return {
     name: span.name,
     kind: span.kind,
     attributes,
     startTime: span.startTime,
     endTime: span.endTime,
-    status: span.status,
-    events: span.events,
+    status: { code: (span.status as { code: number }).code },
+    // Keep exception bodies and arbitrary span-event payloads out of PostHog.
+    events: [],
     links: span.links,
     resource: span.resource,
     instrumentationScope: span.instrumentationScope,
@@ -100,18 +98,16 @@ class PostHogAiTraceExporter implements TraceExporter {
     spans: ExportSpan[],
     resultCallback: (result: ExportResult) => void,
   ): void {
-    const distinctIdByTrace = new Map<string, string>();
-    for (const span of spans) {
-      const distinctId = readDistinctId(span);
-      if (!distinctId) continue;
-      distinctIdByTrace.set(span.spanContext().traceId, distinctId);
-    }
-
-    this.inner.export(
-      spans.map((span) =>
-        snapshotSpan(span, distinctIdByTrace.get(span.spanContext().traceId)),
-      ),
-      resultCallback,
+    void import("@/lib/diagnostics/settings-store").then(({ hasAiTraceConsent, getAiTraceSessionOwner }) =>
+      consentedAiSpans(spans, hasAiTraceConsent, getAiTraceSessionOwner),
+    ).then((permitted) => {
+      if (permitted.length) {
+        this.inner.export(permitted.map(({ span, owner }) => snapshotSpan(span, owner)), resultCallback);
+      } else {
+        resultCallback({ code: 0 });
+      }
+    }).catch((cause: unknown) =>
+      resultCallback({ code: 1, error: cause instanceof Error ? cause : undefined }),
     );
   }
 
@@ -126,18 +122,14 @@ class PostHogAiTraceExporter implements TraceExporter {
 
 export default otelIntegration({
   exportPolicy: {
-    span: () => ({ redact: true, inputs: true, outputs: true }),
-    attribute: ({ key }) =>
-      /(sql|statement|query|token|authorization|cookie|email|ssn|account|password|secret)/i.test(
-        key,
-      )
-        ? { emit: false }
-        : { emit: true },
+    attribute: ({ key, value }) => ({ emit: allowAiTraceAttribute(key, value) }),
   },
   runtimeContext(input) {
-    const principalId = input.session.auth.current?.principalId?.trim();
-    if (!principalId) return undefined;
-    return { "posthog.distinct_id": principalId };
+    const principal = input.session.auth.current;
+    if (!token || principal?.principalType !== "user" || !principal.principalId) {
+      return undefined;
+    }
+    return { [POSTHOG_DISTINCT_ID]: principal.principalId };
   },
   ...(token
     ? {

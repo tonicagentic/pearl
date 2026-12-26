@@ -792,6 +792,7 @@ export const userDiagnosticsSettings = pgTable("user_diagnostics_settings", {
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   shareDiagnostics: boolean("share_diagnostics").notNull().default(false),
+  shareAiTraces: boolean("share_ai_traces").notNull().default(false),
   includeConversationContent: boolean("include_conversation_content")
     .notNull()
     .default(false),

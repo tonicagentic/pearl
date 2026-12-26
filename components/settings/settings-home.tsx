@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 import { signOutOfPearl } from "@/components/auth/sign-out";
 import { DemoProfileSwitcher } from "@/components/demo-profile-switcher";
+import { AiTraceSharingSetting } from "@/components/settings/ai-trace-sharing-setting";
 import {
   getThemePreference,
   setThemePreference,
@@ -35,6 +36,11 @@ const TERMS_URL = "https://pearl.diy/terms";
 export function SettingsHome() {
   const router = useRouter();
   const { requestSignIn, setupStatus, viewer } = useChatShell();
+  const traceSharingAccount = viewer && !viewer.isAnonymous &&
+    (setupStatus.authMode === "vercel" || setupStatus.authMode === "email") &&
+    setupStatus.storageMode === "database"
+    ? viewer.id
+    : null;
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const theme = useSyncExternalStore(
@@ -159,6 +165,13 @@ export function SettingsHome() {
           href="/settings/money"
           icon={LandmarkIcon}
           label="Finances"
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Data & privacy">
+        <AiTraceSharingSetting
+          key={traceSharingAccount ?? "unavailable"}
+          available={traceSharingAccount !== null}
         />
       </SettingsSection>
 

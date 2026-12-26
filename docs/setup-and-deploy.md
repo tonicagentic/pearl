@@ -371,7 +371,12 @@ EXPO_PUBLIC_POSTHOG_PROJECT_TOKEN=<project-api-token>
 EXPO_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 ```
 
-eve exports agent spans to two PostHog ingest paths on that host. Distributed Tracing (APM) receives `${NEXT_PUBLIC_POSTHOG_HOST}/i/v1/traces`. AI Observability receives `${NEXT_PUBLIC_POSTHOG_HOST}/i/v0/ai/otel`, which converts `gen_ai.*` spans into AI traces and drops non-AI spans. Prompt and completion content stay redacted on both destinations. Missing PostHog env skips export and leaves the app bootable.
+eve exports agent spans to two PostHog ingest paths on that host:
+
+- Distributed Tracing (APM) receives operational spans with conversation content redacted at `${NEXT_PUBLIC_POSTHOG_HOST}/i/v1/traces`.
+- AI Observability receives AI traces at `${NEXT_PUBLIC_POSTHOG_HOST}/i/v0/ai/otel`. It is off by default. Signed-in users can enable **Share AI traces** in their data settings. This is separate from Profile diagnostics sharing and can send model inputs, outputs, and token usage to PostHog. Turning it off stops future exports; it does not delete traces already shared.
+
+The AI exporter checks consent against the account database before sending. Missing identity, missing consent, or unavailable consent storage prevents export. Older eve sessions created with message capture disabled may still export metadata only after opt-in; use a new chat when checking message capture after rollout. Other eve trace destinations continue to redact conversation content. Missing PostHog configuration skips export and leaves the app bootable.
 
 The browser SDK sends through the `/p7k` reverse proxy. `/api/health` is the uptime check. Missing PostHog env leaves the app bootable.
 

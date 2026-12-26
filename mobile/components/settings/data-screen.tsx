@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { AiTraceSharingSection } from "@/components/settings/ai-trace-sharing-section";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { useAccountDataExport } from "@/components/settings/use-account-data-export";
 import { Section } from "@/components/ui/section";
@@ -81,6 +82,8 @@ export function DataScreen() {
 
   return (
     <SheetScaffold>
+      <AiTraceSharingSection />
+
       <Section
         title="Storage"
         footer="Saved-file size is separate from structured records such as chats, profile fields, and financial data."

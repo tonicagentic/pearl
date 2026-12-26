@@ -413,6 +413,9 @@ export function SettingsScreen() {
   const showData = search.matches(
     "Data",
     "Storage",
+    "Privacy",
+    "Share AI traces",
+    "PostHog",
     "Pearl Cloud",
     "Encrypted",
     "Offline",
@@ -625,7 +628,7 @@ export function SettingsScreen() {
           <>
             <Section
               title="Data"
-              footer="Review what Pearl stores, category counts, cloud and device usage, database region, and encryption."
+              footer="Manage AI trace sharing and review what Pearl stores, cloud and device usage, database region, and encryption."
             >
               <SettingsRow
                 icon={

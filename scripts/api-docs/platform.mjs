@@ -133,6 +133,7 @@ const financeBatch = z.object({ users: count, results: z.array(financeUser) });
 
 const diagnosticsOptions = z.object({
   shareDiagnostics: flag,
+  shareAiTraces: flag.describe("Share future model inputs, outputs, and usage with PostHog AI Observability. Independent of other diagnostics settings; off by default."),
   includeConversationContent: flag,
   privateDailyReview: flag,
 });
@@ -543,12 +544,15 @@ function registerAccountData(add) {
       security: signedIn,
       summary: update ? "Update diagnostics preferences" : "Read diagnostics preferences",
       description: update
-        ? "Requires database-backed sign-in. Omitted preferences are kept; conversation content sharing is cleared whenever diagnostics sharing is off. This operation does not edit excluded chat IDs."
+        ? "Requires database-backed sign-in and a personal account to change AI trace sharing. Omitted preferences are kept; conversation content sharing is cleared whenever general diagnostics sharing is off. The separate AI trace opt-in is unaffected. This operation does not edit excluded chat IDs."
         : "Requires database-backed sign-in. Returns stored sharing and private review preferences and excluded chat IDs.",
       ...(update && { request: { body: body(diagnosticsOptions.partial()) } }),
       responses: {
         200: json("Effective diagnostics preferences.", diagnosticsSettings),
-        ...(update && { 400: error("Invalid JSON body or a supplied preference is not a boolean.") }),
+        ...(update && {
+          400: error("Invalid JSON body or a supplied preference is not a boolean."),
+          403: error("AI trace sharing requires a personal account."),
+        }),
         401: notSignedIn,
       },
     });
