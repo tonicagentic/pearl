@@ -106,7 +106,7 @@ test("connected tools stay discoverable on every lane", async (t) => {
     assert.ok(await github(idle));
     assert.ok(await vercel(idle));
   }
-  t.mock.method(turnBudgetState, "get", () => ({ ...emptyTurnBudget(), modelCalls: 5 }));
+  t.mock.method(turnBudgetState, "get", () => ({ ...emptyTurnBudget(), modelCalls: 20 }));
   assert.equal(await github({ ...idle, memo: assert.fail }), null);
   assert.equal(await listMail({ ...idle, memo: assert.fail }), null);
 });
@@ -139,7 +139,7 @@ test("PostHog mounts for lookups, analysis and follow-ups without bypassing its 
     memo: assert.fail,
   }), null);
 
-  t.mock.method(turnBudgetState, "get", () => ({ ...emptyTurnBudget(), modelCalls: 5 }));
+  t.mock.method(turnBudgetState, "get", () => ({ ...emptyTurnBudget(), modelCalls: 20 }));
   assert.equal(await check([lookup], { memo: assert.fail }), null);
   assert.equal(await check([analysis], { memo: assert.fail }), null);
 });

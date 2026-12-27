@@ -23,44 +23,28 @@ export type TurnBudgetLimits = {
   readonly maxQuestionRounds: number;
 };
 
-// Every lane can reach every tool, so short-chat lanes need the same room
-// to discover a tool with eve__search and then use it.
+// Every lane can reach every tool. Connection work needs several dependent
+// steps (discover, list, read), so each lane gets the same working room.
+const STANDARD_LIMITS: TurnBudgetLimits = {
+  softModelCalls: 12,
+  hardModelCalls: 16,
+  softToolCalls: 16,
+  hardToolCalls: 24,
+  maxQuestionRounds: 2,
+};
+
 const LIMITS: Readonly<Record<PearlLane | "ambiguous", TurnBudgetLimits>> = {
-  voice: {
-    softModelCalls: 4,
-    hardModelCalls: 6,
-    softToolCalls: 4,
-    hardToolCalls: 8,
-    maxQuestionRounds: 2,
-  },
-  think: {
-    softModelCalls: 4,
-    hardModelCalls: 6,
-    softToolCalls: 4,
-    hardToolCalls: 8,
-    maxQuestionRounds: 2,
-  },
-  tools: {
-    softModelCalls: 4,
-    hardModelCalls: 6,
-    softToolCalls: 4,
-    hardToolCalls: 8,
-    maxQuestionRounds: 2,
-  },
+  voice: STANDARD_LIMITS,
+  think: STANDARD_LIMITS,
+  tools: STANDARD_LIMITS,
   analysis: {
-    softModelCalls: 5,
-    hardModelCalls: 7,
-    softToolCalls: 5,
-    hardToolCalls: 10,
+    softModelCalls: 14,
+    hardModelCalls: 18,
+    softToolCalls: 20,
+    hardToolCalls: 28,
     maxQuestionRounds: 2,
   },
-  ambiguous: {
-    softModelCalls: 4,
-    hardModelCalls: 6,
-    softToolCalls: 4,
-    hardToolCalls: 8,
-    maxQuestionRounds: 2,
-  },
+  ambiguous: STANDARD_LIMITS,
 };
 
 export function emptyTurnBudget(turnId: string | null = null): TurnBudgetState {
@@ -102,9 +86,12 @@ export function normalizeTurnBudget(value: unknown): TurnBudgetState {
 }
 
 export function toolFamily(toolName: string): string {
-  if (toolName === "eve__search" || toolName === "web_search") return "search";
+  if (toolName === "eve__search") return "discovery";
+  if (toolName === "web_search") return "search";
   if (toolName === "web_fetch") return "fetch";
   const qualified = toolName.lastIndexOf("__");
+  // Connection tools such as notion__search or github__fetch_file are not web lookups.
+  if (qualified > 0 && !toolName.startsWith("eve__")) return `connection:${toolName.slice(0, qualified)}`;
   const leaf = qualified >= 0 ? toolName.slice(qualified + 2) : toolName;
   return leaf.split("_")[0] || leaf;
 }
@@ -151,6 +138,7 @@ export function turnBudgetStatus(
   }
   if ((state.toolFamilies.search ?? 0) >= 3) reasons.push("search_fanout");
   if ((state.toolFamilies.fetch ?? 0) >= 5) reasons.push("fetch_fanout");
+  if ((state.toolFamilies.discovery ?? 0) >= 5) reasons.push("discovery_fanout");
   return {
     synthesize: reasons.length > 0,
     hardStop:
@@ -158,7 +146,8 @@ export function turnBudgetStatus(
       state.toolCalls > limits.hardToolCalls ||
       state.questionRounds > limits.maxQuestionRounds ||
       (state.toolFamilies.search ?? 0) > 5 ||
-      (state.toolFamilies.fetch ?? 0) > 7,
+      (state.toolFamilies.fetch ?? 0) > 7 ||
+      (state.toolFamilies.discovery ?? 0) > 7,
     reasons,
   };
 }

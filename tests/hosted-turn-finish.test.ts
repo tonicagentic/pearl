@@ -27,6 +27,8 @@ const sources = [
 const mockAgent = `
 import { defineAgent } from "eve";
 import { mockModel } from "eve/evals";
+let leaked = false;
+const leakedCall = JSON.stringify({ name: "eve__tool", args: { input: { org_id: "org" }, name: "neon__list_projects" } });
 export default defineAgent({
   experimental: { workflow: { modelCallsPerStep: 4 } },
   model: mockModel(({ lastUserMessage, tools, toolResults }) => {
@@ -50,6 +52,12 @@ export default defineAgent({
       : { toolCalls: [{ name: "generate_image", input: {} }] };
     if (request === "batch" && !toolResults.length)
       return { toolCalls: Array.from({ length: 7 }, (_, index) => ({ name: "web_search", input: { index } })) };
+    if (off && request === "leak-always") return leakedCall;
+    if (off && request === "json") return JSON.stringify({ name: "Pearl", input: "notes" });
+    if (off && request === "leak" && !leaked) {
+      leaked = true;
+      return leakedCall;
+    }
     if (off) {
       return "Final answer without tools. Evidence: " + JSON.stringify(toolResults.map((item) => item.output));
     }
@@ -195,6 +203,27 @@ test("hosted eve turns enforce the tool-free finish and recover only once", {
     assert.equal(latestEmptyReply(legacy), exhausted.result.turnId, JSON.stringify(legacy.filter(
       (event) => /^(delivery|turn|session)\./.test(event.type),
     )));
+  });
+  await t.test("a final answer written as a raw tool call is retried once", async () => {
+    const recovered = await run("leak");
+    assert.equal(recovered.result.outcome, "completed", log);
+    assert.equal(recovered.events.filter(event => event.type === "model.started").length, 5);
+    assert.equal(recovered.events.filter(event => event.type === "call.started").length, 3);
+    const store = new SessionStore({
+      initialSession: { sessionId: recovered.session.id, streamIndex: recovered.session.state.streamIndex },
+      initialEvents: recovered.events,
+    });
+    const messages = JSON.stringify(store.snapshot.messages);
+    assert.match(messages, /Final answer without tools.*FACT-2/);
+    assert.doesNotMatch(messages, /neon__list_projects/);
+    const json = await run("json");
+    assert.equal(json.result.outcome, "completed", log);
+    assert.equal(json.events.filter(event => event.type === "model.started").length, 4);
+    assert.match(JSON.stringify(json.events.find(event => event.type === "content.completed" && event.data.phase === "reply")), /notes/);
+    const exhausted = await run("leak-always");
+    assert.equal(exhausted.result.outcome, "failed");
+    assert.equal(exhausted.events.filter(event => event.type === "model.started").length, 5);
+    assert.equal(exhausted.events.find(event => event.type === "turn.settled")?.data.error?.code, "EMPTY_INTERACTIVE_REPLY");
   });
   await t.test("blank after lookup retries with existing evidence and no extra calls", async () => {
     const { result, events } = await run("blank-after-tools");

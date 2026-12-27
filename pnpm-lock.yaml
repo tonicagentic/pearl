@@ -9,7 +9,7 @@ patchedDependencies:
     hash: 9b13e09d281a9952294d2a03f490ef81223a8b0065ec744eb1921d558fee399a
     path: patches/@assistant-ui__eve@0.0.25.patch
   eve@1.0.0-rc.16:
-    hash: be1372567134eb27b455c8548b78a20c137036b31dc5556b8d933dd241c7dd31
+    hash: 6284ae056a87781cd4124378483c404de49218abefbc85312455677cd9bc06d1
     path: patches/eve@1.0.0-rc.16.patch
 
 importers:
@@ -186,7 +186,7 @@ importers:
         version: 0.45.2(@neondatabase/serverless@1.1.0)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@upstash/redis@1.38.2)(kysely@0.29.5)(pg@8.23.0)(sql.js@1.15.2)
       eve:
         specifier: 1.0.0-rc.16
-        version: 1.0.0-rc.16(patch_hash=be1372567134eb27b455c8548b78a20c137036b31dc5556b8d933dd241c7dd31)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.16(patch_hash=6284ae056a87781cd4124378483c404de49218abefbc85312455677cd9bc06d1)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
       fumadocs-core:
         specifier: 17.0.6
         version: 17.0.6(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.18)(lucide-react@1.33.0(react@19.2.8))(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(shiki@4.6.2)(zod@4.4.3)
@@ -8887,7 +8887,7 @@ snapshots:
       '@assistant-ui/core': 0.3.33(@assistant-ui/store@0.3.23(@assistant-ui/tap@0.9.25(@types/react@19.2.18)(react@19.2.8))(@types/react@19.2.18)(react@19.2.8))(@assistant-ui/tap@0.9.25(@types/react@19.2.18)(react@19.2.8))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(@types/react@19.2.18)(ai@7.0.166(zod@4.4.3))(react@19.2.8)
       '@assistant-ui/store': 0.3.23(@assistant-ui/tap@0.9.25(@types/react@19.2.18)(react@19.2.8))(@types/react@19.2.18)(react@19.2.8)
       assistant-cloud: 0.2.0(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))
-      eve: 1.0.0-rc.16(patch_hash=be1372567134eb27b455c8548b78a20c137036b31dc5556b8d933dd241c7dd31)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+      eve: 1.0.0-rc.16(patch_hash=6284ae056a87781cd4124378483c404de49218abefbc85312455677cd9bc06d1)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
       react: 19.2.8
     optionalDependencies:
       '@types/react': 19.2.18
@@ -12830,7 +12830,7 @@ snapshots:
     optionalDependencies:
       ai: 7.0.166(zod@4.4.3)
       better-auth: 1.7.1(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.10)(drizzle-orm@0.45.2(@neondatabase/serverless@1.1.0)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@upstash/redis@1.38.2)(kysely@0.29.5)(pg@8.23.0)(sql.js@1.15.2))(mongodb@7.3.0(@mongodb-js/zstd@7.0.0))(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(pg@8.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      eve: 1.0.0-rc.16(patch_hash=be1372567134eb27b455c8548b78a20c137036b31dc5556b8d933dd241c7dd31)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+      eve: 1.0.0-rc.16(patch_hash=6284ae056a87781cd4124378483c404de49218abefbc85312455677cd9bc06d1)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
 
   '@vercel/container@8.0.0(@vercel/build-utils@14.10.0)':
     dependencies:
@@ -14196,7 +14196,7 @@ snapshots:
 
   etag@1.8.1: {}
 
-  eve@1.0.0-rc.16(patch_hash=be1372567134eb27b455c8548b78a20c137036b31dc5556b8d933dd241c7dd31)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8):
+  eve@1.0.0-rc.16(patch_hash=6284ae056a87781cd4124378483c404de49218abefbc85312455677cd9bc06d1)(@opentelemetry/api@1.10.0)(@vercel/connect@2.9.0)(ai@7.0.166(zod@4.4.3))(just-bash@3.6.0)(next@16.3.1(@opentelemetry/api@1.10.0)(@types/node@25.9.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8):
     dependencies:
       ai: 7.0.166(zod@4.4.3)
       nitro: 3.0.261103-rc

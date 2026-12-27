@@ -38,29 +38,26 @@ describe("turn budget reducer", () => {
     assert.equal(state.toolCalls, 3);
     assert.equal(state.questionRounds, 1);
     assert.deepEqual(state.toolFamilies, {
-      search: 1,
+      discovery: 1,
       fetch: 1,
       ask: 1,
     });
   });
 
   it("soft-stops before the hard model-call cap", () => {
+    const limits = turnBudgetLimits("tools");
     const soft = apply([
       { type: "turn_started", turnId: "turn_1" },
-      { type: "model_requested" },
-      { type: "model_requested" },
-      { type: "model_requested" },
-      { type: "model_requested" },
+      ...Array.from({ length: limits.softModelCalls }, () => ({
+        type: "model_requested" as const,
+      })),
     ]);
     assert.deepEqual(turnBudgetStatus(soft, "tools"), {
       synthesize: true,
       hardStop: false,
       reasons: ["model_calls"],
     });
-    const hard = reduceTurnBudget(
-      reduceTurnBudget(soft, { type: "model_requested" }),
-      { type: "model_requested" },
-    );
+    const hard = { ...soft, modelCalls: limits.hardModelCalls };
     assert.equal(turnBudgetStatus(hard, "tools").hardStop, false);
     assert.equal(
       turnBudgetStatus(
@@ -71,7 +68,7 @@ describe("turn budget reducer", () => {
     );
   });
 
-  it("forces synthesis for serial questions and discovery fan-out", () => {
+  it("forces synthesis for serial questions and search fan-out", () => {
     const questions = apply([
       { type: "tool_requested", toolName: "ask_question" },
       { type: "tool_requested", toolName: "ask_question" },
@@ -81,7 +78,7 @@ describe("turn budget reducer", () => {
 
     const search = apply([
       { type: "tool_requested", toolName: "web_search" },
-      { type: "tool_requested", toolName: "eve__search" },
+      { type: "tool_requested", toolName: "web_search" },
       { type: "tool_requested", toolName: "web_search" },
     ]);
     assert.ok(turnBudgetStatus(search, "analysis").reasons.includes("search_fanout"));
@@ -92,6 +89,32 @@ describe("turn budget reducer", () => {
       })),
     );
     assert.equal(turnBudgetStatus(parallelRunaway, "analysis").hardStop, true);
+  });
+
+  it("leaves room for a multi-step connection lookup", () => {
+    const steps = [
+      "eve__search", "eve__search", "neon__list_organizations", "neon__list_projects",
+      "neon__get_project_consumption", "eve__search", "web_search",
+    ];
+    const state = apply([
+      { type: "turn_started", turnId: "neon" },
+      ...steps.flatMap((toolName) => [
+        { type: "model_requested" as const },
+        { type: "tool_requested" as const, toolName },
+      ]),
+      { type: "model_requested" },
+    ]);
+    assert.deepEqual(turnBudgetStatus(state, "voice").reasons, []);
+    const runaway = apply(Array.from({ length: 5 }, () => ({
+      type: "tool_requested" as const,
+      toolName: "eve__search",
+    })));
+    assert.deepEqual(turnBudgetStatus(runaway, "voice").reasons, ["discovery_fanout"]);
+    const connected = apply(Array.from({ length: 4 }, () => ({
+      type: "tool_requested" as const,
+      toolName: "notion__search",
+    })));
+    assert.deepEqual(turnBudgetStatus(connected, "voice").reasons, []);
   });
 
   it("keeps a model allowance at the search cap and resets synthesis for the next turn", () => {
