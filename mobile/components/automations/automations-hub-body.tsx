@@ -1,4 +1,4 @@
-import { memo, useCallback } from "react";
+import { memo, useCallback, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AutomationsListIOS } from "@/components/automations/automations-list";
 import { useAutomationsHubList } from "@/components/automations/use-automations-hub-list";
+import { homeTabBarHeight } from "@/components/home/home-tab-bar-layout";
 import { EmptyState } from "@/components/ui/empty-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
@@ -24,6 +25,7 @@ import type { AutomationDto } from "@/src/automations-client";
 import {
   queryErrorMessage,
 } from "@/src/query-client";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /**
  * Scheduled Jobs list body (drawer screen + home-stack push from Jobs).
@@ -100,15 +102,17 @@ export function AutomationsHubBody({
 
   if (loading && !showOfflineEmpty) {
     return (
-      <View className="flex-1 items-center justify-center py-12">
-        <ActivityIndicator color={mutedFg ?? undefined} />
-      </View>
+      <StateFrame scrollable={scrollable}>
+        <View className="flex-1 items-center justify-center py-12">
+          <ActivityIndicator color={mutedFg ?? undefined} />
+        </View>
+      </StateFrame>
     );
   }
 
   if (showError && rows.length === 0 && !pending) {
     return (
-      <View className={scrollable ? "flex-1" : undefined}>
+      <StateFrame scrollable={scrollable}>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         <RetryBanner
           className={scrollable ? "mx-5 mt-2" : "mt-2"}
@@ -118,13 +122,13 @@ export function AutomationsHubBody({
           )}
           onPress={() => void listQuery.refetch()}
         />
-      </View>
+      </StateFrame>
     );
   }
 
   if (rows.length === 0) {
     return (
-      <View className={scrollable ? "flex-1" : undefined}>
+      <StateFrame scrollable={scrollable}>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         {syncHint}
         <EmptyState
@@ -134,7 +138,7 @@ export function AutomationsHubBody({
           action={{ label: "New scheduled job", onPress: openNew }}
           variant="hub"
         />
-      </View>
+      </StateFrame>
     );
   }
 
@@ -188,6 +192,37 @@ export function AutomationsHubBody({
 
   if (scrollable) return list;
   return <View>{list}</View>;
+}
+
+/**
+ * Loading, error, and empty states don't scroll under the iOS navigation bar
+ * like the list does, so keep them clear of the header and tab bar.
+ */
+function StateFrame({
+  scrollable,
+  children,
+}: {
+  readonly scrollable: boolean;
+  readonly children: ReactNode;
+}) {
+  if (!scrollable) return <View>{children}</View>;
+  return <ScreenStateFrame>{children}</ScreenStateFrame>;
+}
+
+function ScreenStateFrame({ children }: { readonly children: ReactNode }) {
+  const headerHeight = useStableHeaderHeight();
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingTop: headerHeight,
+        paddingBottom: homeTabBarHeight(bottom),
+      }}
+    >
+      {children}
+    </View>
+  );
 }
 
 const AutomationRow = memo(function AutomationRow({

@@ -118,3 +118,73 @@ body:has(.document-editor) {
   vertical-align: top;
 }
 .document-editor th { background: var(--soft); }
+
+.document-editor.has-subpages {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.document-editor.has-subpages > div:first-child {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+.document-editor.has-subpages .tiptap {
+  flex: 1 0 auto;
+  min-height: 40vh;
+}
+.document-subpages {
+  margin: 8px 20px 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.document-subpages button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  -webkit-tap-highlight-color: transparent;
+}
+.document-subpages button:active { background: var(--soft); }
+.document-subpages svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.document-subpages-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-weight: 500;
+}
+.document-subpages .document-subpage {
+  width: 100%;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 15px;
+  font-weight: 400;
+}
+.document-subpage svg { width: 16px; height: 16px; }
+.document-subpage span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+}

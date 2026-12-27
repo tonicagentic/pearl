@@ -25,6 +25,11 @@ type Props = {
   onEditing: (editing: boolean) => Promise<void>;
   onReady: () => Promise<void>;
   onFailure: () => Promise<void>;
+  placeholder?: string;
+  /** Linked pages listed after the body, in the same scroll view. */
+  subpages?: readonly { id: string; title: string }[];
+  onOpenSubpage?: (id: string) => Promise<void>;
+  onAddSubpage?: () => Promise<void>;
 };
 
 // Tiptap's default checkbox handler calls focus(), which opens the software
@@ -44,7 +49,9 @@ function toggleReadingTask(view: EditorView, event: Event) {
   );
 }
 
-export default function DocumentEditor({ ref, foreground, muted, ...props }: Props) {
+export default function DocumentEditor({
+  ref, foreground, muted, subpages, onOpenSubpage, onAddSubpage, ...props
+}: Props) {
   const root = useRef<HTMLDivElement>(null);
   const instance = useRef<Editor | null>(null);
   const initial = useRef(props);
@@ -83,7 +90,7 @@ export default function DocumentEditor({ ref, foreground, muted, ...props }: Pro
   // One uncontrolled editor per document. Native toolbar, keyboard and
   // autosave updates must never replace the selection or reset scroll.
   useEffect(() => {
-    const { loadMarkdown, onFormat, onMarkdown, onEditing, onReady, onFailure } = initial.current;
+    const { loadMarkdown, onFormat, onMarkdown, onEditing, onReady, onFailure, placeholder } = initial.current;
     let lastFormat = "";
     function publishFormat(editor: Editor) {
       if (!editor.isFocused) return;
@@ -102,7 +109,7 @@ export default function DocumentEditor({ ref, foreground, muted, ...props }: Pro
           role: "textbox",
           "aria-multiline": "true",
           "aria-label": "Document body",
-          "data-placeholder": "Start writing…",
+          "data-placeholder": placeholder ?? "Start writing…",
         },
         handleDOMEvents: {
           click: (_, event) => {
@@ -174,9 +181,43 @@ export default function DocumentEditor({ ref, foreground, muted, ...props }: Pro
 
   return (
     <div
-      ref={root}
-      className="document-editor"
-      style={{ color: foreground, "--muted": muted } as React.CSSProperties}
-    />
+      className={subpages ? "document-editor has-subpages" : "document-editor"}
+      style={{ color: foreground, "--muted": muted, "--foreground": foreground } as React.CSSProperties}
+    >
+      <div ref={root} />
+      {subpages ? (
+        <section className="document-subpages" aria-label="Subpages">
+          <div className="document-subpages-header">
+            <span>Subpages</span>
+            <button
+              type="button"
+              aria-label="Add subpage"
+              onClick={() => void onAddSubpage?.()}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              Add
+            </button>
+          </div>
+          {subpages.length === 0 ? (
+            <p>No subpages.</p>
+          ) : (
+            subpages.map((page) => (
+              <button
+                key={page.id}
+                type="button"
+                className="document-subpage"
+                onClick={() => void onOpenSubpage?.(page.id)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+                  <path d="M14 2v4a2 2 0 0 0 2 2h4M8 13h8M8 17h8" />
+                </svg>
+                <span>{page.title}</span>
+              </button>
+            ))
+          )}
+        </section>
+      ) : null}
+    </div>
   );
 }

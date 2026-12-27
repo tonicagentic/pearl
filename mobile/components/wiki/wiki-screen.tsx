@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/icons";
 import * as Sharing from "expo-sharing";
 
-import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { ScreenChrome, type ScreenChromeAction } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
 import { WikiIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
@@ -43,6 +43,9 @@ import {
 } from "@/src/wiki-client";
 import { newPage, setPageTrash } from "@/src/offline/wiki";
 import { WikiTree } from "@/components/wiki/wiki-tree";
+
+/** Instructions, trash, and export are hidden for now. */
+const SHOW_WIKI_EXTRAS = false;
 
 /** Wiki hub: nested pages, trash, create, and export. */
 export function WikiScreen({
@@ -206,12 +209,8 @@ export function WikiScreen({
     hasCachedPages &&
     pages.length === 0;
 
-  return (
-    <ScreenChrome
-      title={trashMode ? "Wiki trash" : "Wiki"}
-      leading={leading}
-      onBack={onBack}
-      actions={[
+  const extraActions: readonly ScreenChromeAction[] = SHOW_WIKI_EXTRAS
+    ? [
         {
           label: trashMode ? "Back to wiki" : "Trash",
           systemImage: "trash",
@@ -228,6 +227,16 @@ export function WikiScreen({
           onPress: () => void exportZip(),
           disabled: busy || offline || trashMode,
         },
+      ]
+    : [];
+
+  return (
+    <ScreenChrome
+      title={trashMode ? "Wiki trash" : "Wiki"}
+      leading={leading}
+      onBack={onBack}
+      actions={[
+        ...extraActions,
         {
           label: "New page",
           systemImage: "plus",
@@ -255,7 +264,7 @@ export function WikiScreen({
             </Text>
           ) : null}
 
-          {!trashMode && hasCachedPages && !loadError ? (
+          {SHOW_WIKI_EXTRAS && !trashMode && hasCachedPages && !loadError ? (
             <SettingsCard>
               <View className="gap-3 px-4 py-4">
                 <View className="gap-1">

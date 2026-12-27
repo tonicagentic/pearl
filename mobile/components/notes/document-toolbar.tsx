@@ -152,7 +152,7 @@ export function DocumentToolbar({
 }: {
   run: (command: DocumentCommand) => void;
   format: DocumentFormat | null;
-  onChat: () => void;
+  onChat?: () => void;
   onLink: () => void;
   onDismiss: () => void;
 }) {
@@ -213,9 +213,9 @@ export function DocumentToolbar({
     <ToolStrip>
       {group !== "main" ? (
         <ToolButton label="All tools" icon={ChevronLeftIcon} press={() => setGroup("main")} />
-      ) : (
+      ) : onChat ? (
         <ToolButton label="Ask Pearl" icon={SparklesIcon} press={onChat} />
-      )}
+      ) : null}
       <ScrollView
         key={group}
         horizontal

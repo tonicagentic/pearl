@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   Alert,
   Keyboard,
@@ -8,12 +8,18 @@ import {
   Share,
   TextInput,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { router, useNavigation } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { EllipsisIcon, HistoryIcon, SparklesIcon } from "@/components/ui/icons";
+import {
+  BookOpenIcon,
+  CheckIcon,
+  EllipsisIcon,
+  HistoryIcon,
+  SparklesIcon,
+} from "@/components/ui/icons";
 import Animated, {
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
@@ -22,15 +28,15 @@ import { useCSSVariable } from "uniwind";
 
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import {
-  isEnrichedMarkdownNativeAvailable,
-  MarkdownFormatToolbar,
-  MarkdownRichEditor,
-  type EnrichedMarkdownTextInputInstance,
-  type StyleState,
-} from "@/components/markdown-rich-editor";
-import { ScreenChrome } from "@/components/navigation/screen-chrome";
+  ScreenChrome,
+  type ScreenChromeAction,
+} from "@/components/navigation/screen-chrome";
+import DocumentEditor, { type DocumentEditorRef } from "@/components/notes/document-editor";
+import type { DocumentFormat } from "@/components/notes/document-format";
+import { DocumentLinkToolbar, DocumentToolbar } from "@/components/notes/document-toolbar";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { ErrorState } from "@/components/ui/error-state";
+import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
@@ -61,10 +67,12 @@ import {
   type WikiPageMetaDto,
 } from "@/src/wiki-client";
 import { startWikiInstructionChat } from "@/src/start-wiki-instruction-chat";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 const SAVE_DEBOUNCE_MS = 1500;
-const ACCESSORY_BAR_HEIGHT = 48;
-const ENRICHED_NATIVE = isEnrichedMarkdownNativeAvailable();
+/** Fallback until the sticky accessory reports its real height. */
+const ACCESSORY_BAR_FALLBACK_HEIGHT = 56;
+const NO_PAGES: readonly WikiPageMetaDto[] = [];
 const KEYBOARD_CONTROLLER_NATIVE = isKeyboardControllerAvailable();
 
 /** Wiki page editor with versioned autosave, history, and trash. */
@@ -80,6 +88,8 @@ export function WikiEditorScreen({
   const { enqueueMutation } = useOfflineSyncStatus();
   const pageId = useWorkspaceId(routeId);
   const insets = useSafeAreaInsets();
+  const headerHeight = useStableHeaderHeight();
+  const foreground = useCSSVariable("--color-foreground") as string;
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
@@ -89,17 +99,24 @@ export function WikiEditorScreen({
   const [status, setStatus] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [styleState, setStyleState] = useState<StyleState | null>(null);
+  const [format, setFormat] = useState<DocumentFormat | null>(null);
+  const [link, setLink] = useState<{ destination: string | null } | null>(null);
+  const [plainMarkdown, setPlainMarkdown] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [titleFocused, setTitleFocused] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [editorEpoch, setEditorEpoch] = useState(0);
 
-  const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
+  const editorRef = useRef<DocumentEditorRef>(null);
+  const pendingFocus = useRef(false);
+  const titleInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const plainBodyRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const pageRef = useRef<WikiPageDto | null>(null);
   const titleRef = useRef(title);
   const markdownRef = useRef("");
   const keyboardHeight = useSharedValue(0);
+  const accessoryPad = useSharedValue(0);
+  const measuredAccessoryHeightRef = useRef(ACCESSORY_BAR_FALLBACK_HEIGHT);
 
   const pageQuery = useQuery({
     queryKey: queryKeys.wikiPage(pageId),
@@ -119,10 +136,26 @@ export function WikiEditorScreen({
   });
 
   const page = typeof pageQuery.data?.markdown === "string" && !pageQuery.data.deletedAt ? pageQuery.data : null;
-  const pages: readonly WikiPageMetaDto[] = treeQuery.data ?? [];
+  const pages: readonly WikiPageMetaDto[] = treeQuery.data ?? NO_PAGES;
+  const subpages = useMemo(
+    () =>
+      pages
+        .filter((row) => row.parentId === pageId)
+        .sort(
+          (a, b) =>
+            a.sortIndex - b.sortIndex ||
+            a.createdAt.localeCompare(b.createdAt),
+        )
+        .map(({ id, title }) => ({ id, title })),
+    [pageId, pages],
+  );
   const applyPage = useCallback((row: WikiPageDto) => {
     const prior = pageRef.current;
-    if (prior && prior.markdown !== row.markdown) setEditorEpoch((value) => value + 1);
+    if (prior && prior.markdown !== row.markdown) {
+      setReady(false);
+      setPlainMarkdown(null);
+      setEditorEpoch((value) => value + 1);
+    }
     pageRef.current = row;
     titleRef.current = row.title;
     markdownRef.current = row.markdown;
@@ -211,16 +244,11 @@ export function WikiEditorScreen({
     return unsub;
   }, [flushPendingSave, hasPendingTimer, navigation]);
 
-  const syncKeyboardOpen = useCallback((open: boolean) => {
-    setKeyboardOpen(open);
-  }, []);
-
   const applyKeyboardHeight = useCallback(
     (height: number) => {
       keyboardHeight.set(Math.max(0, height));
-      syncKeyboardOpen(height > 0);
     },
-    [keyboardHeight, syncKeyboardOpen],
+    [keyboardHeight],
   );
 
   useKeyboardHandler({
@@ -228,7 +256,6 @@ export function WikiEditorScreen({
       "worklet";
       const height = Math.max(0, event.height);
       keyboardHeight.set(height);
-      runOnJS(syncKeyboardOpen)(height > 0);
     },
     onMove: (event) => {
       "worklet";
@@ -242,10 +269,11 @@ export function WikiEditorScreen({
       "worklet";
       const height = Math.max(0, event.height);
       keyboardHeight.set(height);
-      runOnJS(syncKeyboardOpen)(height > 0);
     },
   });
 
+  // Expo Go / missing native module: keyboard-controller no-ops — fall back
+  // to RN Keyboard events so padding and the Done accessory still work.
   useEffect(() => {
     if (KEYBOARD_CONTROLLER_NATIVE) return;
     const showEvent =
@@ -265,33 +293,66 @@ export function WikiEditorScreen({
   }, [applyKeyboardHeight]);
 
   const restingPad = Math.max(insets.bottom, 8);
-  const showAccessory = keyboardOpen && (titleFocused || bodyFocused);
-  const showFormatBar = showAccessory && ENRICHED_NATIVE && bodyFocused;
-  const accessoryPad = useSharedValue(0);
+  const editing = (titleFocused || bodyFocused) && !link;
+  const showAccessory = plainMarkdown === null && (bodyFocused || !!link);
 
   useEffect(() => {
-    accessoryPad.set(showAccessory ? ACCESSORY_BAR_HEIGHT : 0);
+    accessoryPad.set(showAccessory
+      ? measuredAccessoryHeightRef.current
+      : 0);
   }, [accessoryPad, showAccessory]);
 
+  const onAccessoryLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const height = Math.ceil(event.nativeEvent.layout.height);
+      if (height <= 0) return;
+      measuredAccessoryHeightRef.current = height;
+      if (showAccessory) {
+        accessoryPad.set(height);
+      }
+    },
+    [accessoryPad, showAccessory],
+  );
+
   const editorPadStyle = useAnimatedStyle(() => {
-    const kb = Math.max(0, keyboardHeight.value - restingPad);
     return {
-      paddingBottom: accessoryPad.value + kb,
+      paddingBottom: Math.max(restingPad, keyboardHeight.value) + accessoryPad.value,
     };
   }, [restingPad]);
 
+  // Without native KeyboardStickyView, pin the accessory above the keyboard
+  // using the same height we track from RN Keyboard events.
   const accessoryStickyStyle = useAnimatedStyle(() => {
     if (KEYBOARD_CONTROLLER_NATIVE) {
       return { bottom: 0 };
     }
-    return { bottom: Math.max(0, keyboardHeight.value) };
+    return { bottom: Math.max(restingPad, keyboardHeight.value) };
   });
 
+  const focusBody = useCallback(() => {
+    if (plainBodyRef.current) plainBodyRef.current.focus();
+    else if (ready && editorRef.current?.command) editorRef.current.command("focus");
+    else pendingFocus.current = true;
+  }, [ready]);
+
   const dismissEditorKeyboard = useCallback(() => {
+    pendingFocus.current = false;
+    titleInputRef.current?.blur();
+    editorRef.current?.command?.("blur");
+    plainBodyRef.current?.blur();
     dismissKeyboard();
     void KeyboardController.dismiss();
     void flushPendingSave();
   }, [flushPendingSave]);
+
+  const closeLink = (url?: string | null) => {
+    setLink(null);
+    // Release the native URL input before asking the document for focus.
+    requestAnimationFrame(() => {
+      if (url === undefined) focusBody();
+      else editorRef.current?.command("link", url);
+    });
+  };
 
   const onChangeTitle = useCallback(
     (next: string) => {
@@ -389,8 +450,8 @@ export function WikiEditorScreen({
     });
   };
 
-  const headerActions = useMemo(
-    () => [
+  const headerActions = useMemo((): readonly ScreenChromeAction[] => {
+    const actions: ScreenChromeAction[] = [
       ...(page?.pageKind === "instruction"
         ? [
             {
@@ -436,9 +497,26 @@ export function WikiEditorScreen({
           },
         ],
       },
-    ],
-    [confirmDelete, flushPendingSave, page?.pageKind, sharePage, useWithPearl],
-  );
+    ];
+    if (editing) {
+      return [...actions, {
+        label: "Done",
+        systemImage: "checkmark",
+        icon: CheckIcon,
+        onPress: dismissEditorKeyboard,
+        separateBackground: true,
+      }];
+    }
+    return actions;
+  }, [
+    confirmDelete,
+    dismissEditorKeyboard,
+    editing,
+    flushPendingSave,
+    page?.pageKind,
+    sharePage,
+    useWithPearl,
+  ]);
 
   const statusLabel = error
     ? "Couldn't save"
@@ -457,7 +535,7 @@ export function WikiEditorScreen({
         title="Wiki"
         leading="back"
         onBack={goBack}
-        contentPaddingTop={0}
+        contentPaddingTop={headerHeight}
       >
         {offline ? (
           <ErrorState variant="offline" onBack={goBack} message="Reconnect to load this page." />
@@ -480,23 +558,26 @@ export function WikiEditorScreen({
   }
 
   const loadedPage = page;
+  const placeholder =
+    loadedPage.pageKind === "instruction"
+      ? "Write instructions for Pearl…"
+      : "Write documentation…";
 
-  const accessoryBar = showFormatBar ? (
-    <MarkdownFormatToolbar
-      editorRef={editorRef}
-      onDone={dismissEditorKeyboard}
-      styleState={styleState}
-    />
-  ) : (
-    <View className="flex-row items-center justify-end border-t border-border/60 bg-card px-3 py-1.5">
-      <Pressable
-        accessibilityLabel="Done"
-        accessibilityRole="button"
-        className="min-h-11 items-center justify-center px-2"
-        onPress={dismissEditorKeyboard}
-      >
-        <Text className="text-sm font-semibold text-foreground">Done</Text>
-      </Pressable>
+  const accessoryBar = (
+    <View onLayout={onAccessoryLayout}>
+      {link ? (
+        <DocumentLinkToolbar destination={link.destination} onClose={closeLink} />
+      ) : (
+        <DocumentToolbar
+          run={(command) => editorRef.current?.command(command)}
+          onDismiss={dismissEditorKeyboard}
+          onLink={() => {
+            setLink({ destination: format?.link ?? null });
+            editorRef.current?.command("blur");
+          }}
+          format={format}
+        />
+      )}
     </View>
   );
 
@@ -505,95 +586,138 @@ export function WikiEditorScreen({
       title=""
       leading="back"
       onBack={goBack}
-      contentPaddingTop={0}
+      contentPaddingTop={headerHeight}
       actions={headerActions}
     >
       <View className="flex-1">
         <Animated.View style={[{ flex: 1 }, editorPadStyle]}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 24 }}
-          >
-            <View className="px-5 pt-2">
-              {error ? (
-                <Text className="mb-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                  {error}
-                </Text>
-              ) : null}
+          <View className="gap-2 px-5 pt-2">
+            {error ? (
+              <Text className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {error}
+              </Text>
+            ) : null}
 
+            <View className="flex-row items-center gap-2">
+              <Icon as={BookOpenIcon} className="size-5 text-muted-foreground" />
               <TextInput
+                ref={titleInputRef}
                 accessibilityLabel="Title"
-                className="text-foreground text-[28px] font-bold leading-9"
+                submitBehavior="submit"
+                className="min-h-10 flex-1 py-0 text-foreground text-[24px] font-semibold"
                 onBlur={() => {
                   setTitleFocused(false);
                   void flushPendingSave();
                 }}
                 onChangeText={onChangeTitle}
-                onFocus={() => setTitleFocused(true)}
+                onFocus={() => {
+                  setLink(null);
+                  setTitleFocused(true);
+                }}
+                onSubmitEditing={focusBody}
                 placeholder="Title"
                 placeholderTextColor={placeholderColor}
                 returnKeyType="next"
                 value={title}
               />
-
-              <View className="mt-1 mb-2 flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
-                {loadedPage.pageKind === "instruction" ? (
-                  <View className="rounded-full bg-primary/10 px-2 py-0.5">
-                    <Text variant="caption" tone="primary" weight="medium">
-                      Pearl instruction
-                    </Text>
-                  </View>
-                ) : null}
-                {statusLabel ? (
-                  <Text
-                    variant="caption"
-                    tone={error ? "destructive" : "muted"}
-                  >
-                    {statusLabel}
-                  </Text>
-                ) : (
-                  <Text variant="caption" tone="muted">
-                    v{loadedPage.version}
-                  </Text>
-                )}
-              </View>
             </View>
 
-            <MarkdownRichEditor
-              key={`${routeId}:${editorEpoch}`}
-              className="min-h-[40vh] px-5"
-              defaultValue={loadedPage.markdown}
-              editorRef={editorRef}
-              onBlur={() => {
-                setBodyFocused(false);
-                void flushPendingSave();
-              }}
-              onChangeMarkdown={onChangeMarkdown}
-              onChangeState={setStyleState}
-              onFocus={() => setBodyFocused(true)}
-              placeholder={
-                loadedPage.pageKind === "instruction"
-                  ? "Write instructions for Pearl…"
-                  : "Write documentation…"
-              }
-              variant="document"
-            />
+            <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+              {loadedPage.pageKind === "instruction" ? (
+                <View className="rounded-full bg-primary/10 px-2 py-0.5">
+                  <Text variant="caption" tone="primary" weight="medium">
+                    Pearl instruction
+                  </Text>
+                </View>
+              ) : null}
+              <Text variant="caption" tone={error ? "destructive" : "muted"}>
+                {statusLabel ?? `v${loadedPage.version}`}
+              </Text>
+            </View>
+          </View>
 
-            <View className="px-5">
+          <View className="min-h-0 flex-1" key={`${routeId}:${editorEpoch}`}>
+            {plainMarkdown !== null ? (
+              <TextInput
+                ref={plainBodyRef}
+                accessibilityLabel="Page body"
+                multiline
+                textAlignVertical="top"
+                className="flex-1 px-5 py-2 text-base text-foreground"
+                defaultValue={plainMarkdown}
+                placeholder={placeholder}
+                onChangeText={onChangeMarkdown}
+                onFocus={() => setBodyFocused(true)}
+                onBlur={() => {
+                  setBodyFocused(false);
+                  void flushPendingSave();
+                }}
+              />
+            ) : (
+              <DocumentEditor
+                ref={editorRef}
+                loadMarkdown={async () => pageRef.current ? markdownRef.current : loadedPage.markdown}
+                placeholder={placeholder}
+                subpages={subpages}
+                onOpenSubpage={openChild}
+                onAddSubpage={() => createChild(pageId)}
+                foreground={foreground}
+                muted={placeholderColor ?? "#898990"}
+                onReady={async () => {
+                  // Reloading the document discards the old web view's selection.
+                  setBodyFocused(false);
+                  setFormat(null);
+                  setLink(null);
+                  setReady(true);
+                  if (pendingFocus.current) {
+                    pendingFocus.current = false;
+                    editorRef.current?.command?.("focus");
+                  }
+                }}
+                onFailure={async () => setPlainMarkdown(markdownRef.current)}
+                onFormat={async (next) => setFormat(next)}
+                onMarkdown={async (markdown) => onChangeMarkdown(markdown)}
+                onEditing={async (focused) => {
+                  setBodyFocused(focused);
+                  if (focused) setLink(null);
+                  else await flushPendingSave();
+                }}
+                dom={{
+                  useExpoDOMWebView: false,
+                  style: { flex: 1, backgroundColor: "transparent" },
+                  contentInsetAdjustmentBehavior: "never",
+                  automaticallyAdjustContentInsets: false,
+                  keyboardDisplayRequiresUserAction: false,
+                  hideKeyboardAccessoryView: true,
+                  allowsLinkPreview: false,
+                  onError: () => setPlainMarkdown(markdownRef.current),
+                }}
+              />
+            )}
+            {!ready && plainMarkdown === null ? (
+              <View pointerEvents="none" className="absolute inset-0 bg-background">
+                {loadedPage.markdown ? <LoadingCenter /> : (
+                  <Text tone="muted" className="px-5 pt-1.5 text-[17px]">{placeholder}</Text>
+                )}
+              </View>
+            ) : null}
+          </View>
+          {plainMarkdown !== null && !bodyFocused ? (
+            <ScrollView style={{ flexGrow: 0, maxHeight: 220 }} contentContainerClassName="px-5 pb-4">
               <WikiChildLinks
                 pages={pages}
                 parentId={loadedPage.id}
                 onCreateChild={(parent) => void createChild(parent)}
                 onSelect={(id) => void openChild(id)}
               />
-            </View>
-          </ScrollView>
+            </ScrollView>
+          ) : null}
         </Animated.View>
 
         {showAccessory ? (
           KEYBOARD_CONTROLLER_NATIVE ? (
             <KeyboardStickyView
-              offset={{ closed: 0, opened: 0 }}
+              offset={{ closed: -restingPad, opened: 0 }}
               style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
             >
               {accessoryBar}

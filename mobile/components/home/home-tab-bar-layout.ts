@@ -73,6 +73,7 @@ export function isEditorPath(pathname: string): boolean {
   const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
   if (EDITOR_EXACT.has(path)) return true;
   if (/^\/notes\/[^/]+/.test(path)) return true;
+  if (/^\/wiki\/[^/]+/.test(path)) return true;
   if (/^\/note\/[^/]+/.test(path)) return true;
   if (/^\/goals\/note\/[^/]+/.test(path)) return true;
   if (/^\/projects\/[^/]+\/notes\/[^/]+/.test(path)) return true;
