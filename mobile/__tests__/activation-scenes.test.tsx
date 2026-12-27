@@ -6,11 +6,8 @@ jest.mock("uniwind", () => ({
 }));
 
 import {
-  FocusScene,
   NameScene,
-  TourScene,
   UpgradeScene,
-  WelcomeScene,
 } from "@/components/onboarding/activation-scenes";
 
 describe("activation scenes", () => {
@@ -35,35 +32,8 @@ describe("activation scenes", () => {
     expect(onChangeName).toHaveBeenCalledWith("Alex");
   });
 
-  test("welcome uses the saved name", async () => {
-    const view = await render(<WelcomeScene name="Alex" />);
-    expect(view.getByText("Nice to meet you, Alex")).toBeTruthy();
-  });
-
-  test("focus choices expose stable checkbox state and callbacks", async () => {
-    const onToggle = jest.fn();
+  test("upgrade scene shows the plan and the free option", async () => {
     const view = await render(
-      <FocusScene selected={new Set(["planning"])} onToggle={onToggle} />,
-    );
-
-    const planning = view.getByLabelText(
-      "Plan and organize. Priorities, routines, and decisions",
-    );
-    expect(planning.props.accessibilityState).toEqual({ checked: true });
-    await fireEvent.press(
-      view.getByLabelText(
-        "Research and decide. Grounded research and clear tradeoffs",
-      ),
-    );
-    expect(onToggle).toHaveBeenCalledWith("research");
-  });
-
-  test("tour and upgrade copy contain no example prompts", async () => {
-    const view = await render(<TourScene index={0} />);
-    expect(view.getByText("Bring anything into focus")).toBeTruthy();
-    await view.rerender(<TourScene index={2} />);
-    expect(view.getByText("A partner that remembers")).toBeTruthy();
-    await view.rerender(
       <UpgradeScene error={null} includeAppleDisclosure={false} />,
     );
     expect(view.getByText("Prefer to start free?")).toBeTruthy();

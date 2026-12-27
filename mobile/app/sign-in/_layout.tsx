@@ -6,10 +6,14 @@ import {
 } from "@/src/navigation-theme";
 import { PearlSensitiveMask } from "@/src/posthog-mask";
 
+/** Keep the methods screen under `/sign-in/email` so native back works. */
+export const unstable_settings = {
+  anchor: "index",
+};
+
 /**
- * Auth gate stack — index is the intro/methods screen; email pushes with the
- * platform’s default native slide. Email opts into a transparent header so the
- * liquid-glass Toolbar back can paint correctly.
+ * Auth gate stack — index is the methods screen; email pushes with the
+ * platform’s default native slide and shows the native back button.
  */
 export default function SignInLayout() {
   const backgroundColor = usePearlScreenBackground();
@@ -26,8 +30,11 @@ export default function SignInLayout() {
         gestureEnabled: true,
       }}
     >
-      <Stack.Screen name="index" options={{ animation: "none" }} />
-      <Stack.Screen name="email" />
+      <Stack.Screen
+        name="index"
+        options={{ animation: "none", title: "Sign in" }}
+      />
+      <Stack.Screen name="email" options={{ headerShown: true, title: "" }} />
     </Stack>
     </PearlSensitiveMask>
   );

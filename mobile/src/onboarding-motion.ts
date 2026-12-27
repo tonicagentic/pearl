@@ -6,18 +6,13 @@ export const ACTIVATION_MOTION = {
   risePx: 8,
 } as const;
 
-export const ACTIVATION_PROGRESS: Record<OnboardingStep, number> = {
-  name: 0,
-  welcome: 1,
-  focus: 2,
-  tour: 3,
-  upgrade: 4,
-  done: 4,
-};
+export const ACTIVATION_STEPS = ["name", "upgrade"] as const;
+export type ActivationStep = (typeof ACTIVATION_STEPS)[number];
 
-export function activationSceneKey(
-  step: OnboardingStep,
-  tourIndex = 0,
-): string {
-  return step === "tour" ? `${step}:${tourIndex}` : step;
+/**
+ * Mobile onboarding is name → upgrade. Accounts saved on a retired step
+ * (welcome, focus, tour) already gave their name, so they resume at upgrade.
+ */
+export function activationStepFor(step: OnboardingStep): ActivationStep {
+  return step === "name" ? "name" : "upgrade";
 }

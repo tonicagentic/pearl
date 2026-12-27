@@ -15,10 +15,7 @@ import {
   saveOnboarding,
 } from "@/src/onboarding-client";
 import { activateOnboardingPrompt } from "@/src/onboarding-activation";
-import {
-  ACTIVATION_PROGRESS,
-  activationSceneKey,
-} from "@/src/onboarding-motion";
+import { ACTIVATION_STEPS, activationStepFor } from "@/src/onboarding-motion";
 import {
   getPearlTimelineFrameAt,
   PEARL_LAUNCH_HOLD_MS,
@@ -122,18 +119,12 @@ test("starter activation prefills and focuses without sending", () => {
   expect(haptic).toHaveBeenCalledTimes(1);
 });
 
-test("activation scene identity is stable except while advancing the tour", () => {
-  expect(activationSceneKey("name", 2)).toBe("name");
-  expect(activationSceneKey("tour", 0)).toBe("tour:0");
-  expect(activationSceneKey("tour", 2)).toBe("tour:2");
-  expect(ACTIVATION_PROGRESS).toEqual({
-    name: 0,
-    welcome: 1,
-    focus: 2,
-    tour: 3,
-    upgrade: 4,
-    done: 4,
-  });
+test("mobile onboarding goes from name straight to upgrade", () => {
+  expect(ACTIVATION_STEPS).toEqual(["name", "upgrade"]);
+  expect(activationStepFor("name")).toBe("name");
+  for (const step of ["welcome", "focus", "tour", "upgrade", "done"] as const) {
+    expect(activationStepFor(step)).toBe("upgrade");
+  }
 });
 
 test.each([

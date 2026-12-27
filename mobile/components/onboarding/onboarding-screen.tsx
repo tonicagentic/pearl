@@ -1,47 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, View } from "react-native";
-import * as Haptics from "expo-haptics";
 
 import {
-  ACTIVATION_TOUR_COUNT,
-  FocusScene,
   NameScene,
-  TourScene,
   UpgradeScene,
-  WelcomeScene,
 } from "@/components/onboarding/activation-scenes";
 import { ActivationShell } from "@/components/onboarding/activation-shell";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { markActivationHandoff } from "@/components/shell/boot-entrance";
-import {
-  type OnboardingFocusId,
-  type OnboardingPatch,
-} from "@/lib/onboarding/catalog";
 import { useAuth } from "@/src/auth";
 import { fetchBillingStatus, startBillingCheckout } from "@/src/billing-client";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { purchaseAppleSubscription, restoreApplePurchases } from "@/src/iap";
 import { useOnboarding } from "@/src/onboarding";
-import { activationSceneKey } from "@/src/onboarding-motion";
+import { activationStepFor } from "@/src/onboarding-motion";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import { captureMobileEvent } from "@/src/posthog";
 
 export function OnboardingScreen() {
   const { error, refresh, save, saving, state } = useOnboarding();
   const { setViewerName, viewerName } = useAuth();
-  const [selected, setSelected] = useState<readonly OnboardingFocusId[]>(
-    state.focusIds,
-  );
   const [name, setName] = useState(viewerName?.trim() ?? "");
   const [nameError, setNameError] = useState<string | null>(null);
-  const [tourIndex, setTourIndex] = useState(0);
   const [purchasePending, setPurchasePending] = useState(false);
   const [restorePending, setRestorePending] = useState(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const started = useRef(false);
-  const selectedSet = useMemo(() => new Set(selected), [selected]);
-  const step = state.currentStep;
+  const step = activationStepFor(state.currentStep);
 
   useEffect(() => {
     if (started.current) return;
@@ -54,36 +40,8 @@ export function OnboardingScreen() {
   }, [state.currentStep, state.version]);
 
   useEffect(() => {
-    setSelected(state.focusIds);
-  }, [state.focusIds]);
-
-  useEffect(() => {
     if (viewerName?.trim()) setName(viewerName.trim());
   }, [viewerName]);
-
-  useEffect(() => {
-    if (step !== "tour") setTourIndex(0);
-  }, [step]);
-
-  const persist = (
-    patch: Partial<OnboardingPatch> & Pick<OnboardingPatch, "currentStep">,
-  ) =>
-    save({
-      status: patch.status ?? state.status,
-      focusIds: patch.focusIds ?? selected,
-      currentStep: patch.currentStep,
-      tourCompleted: patch.tourCompleted ?? state.tourCompleted,
-      upgradeOutcome: patch.upgradeOutcome ?? state.upgradeOutcome,
-    });
-
-  const toggle = (id: OnboardingFocusId) => {
-    void Haptics.selectionAsync().catch(() => {});
-    setSelected((current) =>
-      current.includes(id)
-        ? current.filter((candidate) => candidate !== id)
-        : [...current, id],
-    );
-  };
 
   const saveName = async () => {
     const trimmed = name.trim();
@@ -105,7 +63,14 @@ export function OnboardingScreen() {
       });
       if (!response.ok) throw new Error("Could not save your name.");
       setViewerName(trimmed);
-      if (await persist({ currentStep: "welcome" })) {
+      const advanced = await save({
+        status: state.status,
+        focusIds: state.focusIds,
+        currentStep: "upgrade",
+        tourCompleted: state.tourCompleted,
+        upgradeOutcome: state.upgradeOutcome,
+      });
+      if (advanced) {
         captureMobileEvent("onboarding_name_saved");
       }
     } catch (cause) {
@@ -119,7 +84,7 @@ export function OnboardingScreen() {
     markActivationHandoff();
     const ok = await save({
       status: "completed",
-      focusIds: selected,
+      focusIds: state.focusIds,
       currentStep: "done",
       tourCompleted: state.tourCompleted,
       upgradeOutcome: outcome,
@@ -128,7 +93,7 @@ export function OnboardingScreen() {
     captureMobileEvent("onboarding_completed", {
       platform: "mobile",
       version: state.version,
-      focus_count: selected.length,
+      focus_count: state.focusIds.length,
       upgrade_outcome: outcome,
     });
     // Completing onboarding changes the protected-route guard. Let that
@@ -184,23 +149,6 @@ export function OnboardingScreen() {
     }
   };
 
-  const next = async () => {
-    if (step === "name") return saveName();
-    if (step === "welcome") return persist({ currentStep: "focus" });
-    if (step === "focus") {
-      return persist({ currentStep: "tour", focusIds: selected });
-    }
-    if (step === "tour") {
-      if (tourIndex < ACTIVATION_TOUR_COUNT - 1) {
-        setTourIndex((value) => value + 1);
-        return;
-      }
-      return persist({ currentStep: "upgrade", tourCompleted: true });
-    }
-  };
-
-  const titleName = name.trim() || viewerName?.trim() || "there";
-
   const scene =
     step === "name" ? (
       <NameScene
@@ -211,14 +159,8 @@ export function OnboardingScreen() {
           setName(value);
           setNameError(null);
         }}
-        onSubmit={() => void next()}
+        onSubmit={() => void saveName()}
       />
-    ) : step === "welcome" ? (
-      <WelcomeScene name={titleName} />
-    ) : step === "focus" ? (
-      <FocusScene selected={selectedSet} onToggle={toggle} />
-    ) : step === "tour" ? (
-      <TourScene index={tourIndex} />
     ) : (
       <UpgradeScene
         error={purchaseError}
@@ -274,36 +216,17 @@ export function OnboardingScreen() {
         </>
       ) : (
         <Button
-          label={
-            step === "tour" && tourIndex < ACTIVATION_TOUR_COUNT - 1
-              ? "Next"
-              : "Continue"
-          }
+          label="Continue"
           loading={saving}
           loadingLabel="Saving…"
-          disabled={step === "focus" && selected.length === 0}
-          onPress={() => void next()}
+          onPress={() => void saveName()}
         />
       )}
     </>
   );
 
   return (
-    <ActivationShell
-      step={step}
-      sceneKey={activationSceneKey(step, tourIndex)}
-      allowScroll={step === "focus" || step === "upgrade"}
-      onSkipTour={
-        step === "tour"
-          ? () =>
-              void persist({
-                currentStep: "upgrade",
-                tourCompleted: false,
-              })
-          : undefined
-      }
-      footer={footer}
-    >
+    <ActivationShell step={step} footer={footer}>
       {scene}
     </ActivationShell>
   );

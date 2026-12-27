@@ -6,9 +6,8 @@ import { useAuth } from "@/src/auth";
 import { tabOwnedHref } from "@/src/tab-owned-href";
 
 /**
- * Signed-out entry: capable-line reveal → full-bleed video + continue methods.
- * Continue with Email stays on this screen (video + keyboard); `/sign-in/email`
- * remains for deep links. Guests / signup sheet skip the reveal.
+ * Signed-out entry: continue methods. Continue with Email pushes
+ * `/sign-in/email`.
  */
 export default function SignInGateRoute() {
   const { isAnonymous, restoring } = useAuth();

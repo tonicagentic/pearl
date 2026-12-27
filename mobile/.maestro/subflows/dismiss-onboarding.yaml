@@ -3,10 +3,20 @@ appId: com.tonicagentic.pearl
 ---
 - runFlow:
     when:
-      visible: "What matters most right now?"
+      visible: "What should Pearl call you?"
     commands:
-      - tapOn: "Plan and organize"
+      - tapOn: "Your name"
+      - eraseText
+      - inputText: "Alex"
       - tapOn: "Continue"
-      - tapOn: "Skip"
+      - extendedWaitUntil:
+          visible:
+            id: "e2e-onboarding-continue-free"
+          timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: "e2e-onboarding-continue-free"
+    commands:
       - tapOn:
           id: "e2e-onboarding-continue-free"

@@ -6,18 +6,17 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type TextInputInstance,
 } from "react-native";
-import { router, Stack, useNavigation } from "expo-router";
+import { isLiquidGlassAvailable } from "expo-glass-effect";
+import { router, Stack, useNavigation, usePreventRemove } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { ChevronLeftIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 import Animated, {
   Easing,
@@ -32,8 +31,8 @@ import Animated, {
 import { WelcomeHero } from "@/components/auth/welcome-hero";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { MailIcon } from "@/components/ui/icons";
-import { LiquidGlassShell } from "@/components/ui/liquid-glass";
+import { IconButton } from "@/components/ui/icon-button";
+import { ChevronLeftIcon, MailIcon } from "@/components/ui/icons";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useAuth, type AuthCtaFrame } from "@/src/auth";
@@ -53,6 +52,7 @@ import {
   isAppleSignInAvailable,
   isGoogleSignInAvailable,
 } from "@/src/social-auth";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 const PRIVACY_URL = "https://pearl.diy/privacy";
 const TERMS_URL = "https://pearl.diy/terms";
@@ -60,11 +60,12 @@ const GATE_BACKGROUND = "#000000";
 const GATE_FOREGROUND = "#FFFFFF";
 const GATE_CONTROL_BACKGROUND = "#212020";
 const AUTH_SCENE_MS = 360;
-const AUTH_MARK_SIZE = 184;
-const AUTH_MARK_COMPACT_SIZE = 52;
 const AUTH_SCENE_EASING = Easing.bezier(0.2, 0.82, 0.2, 1);
 const DEMO_EMAIL_CODE_ENABLED =
   __DEV__ || process.env.EXPO_PUBLIC_E2E === "1";
+
+/** The iOS Liquid Glass navigation bar overlays the screen content. */
+const HEADER_OVERLAYS_CONTENT = Platform.OS === "ios" && isLiquidGlassAvailable();
 
 type GatePhase = "gate" | "email";
 type AuthFlow = "sign-up" | "sign-in" | "forgot";
@@ -72,8 +73,8 @@ type AuthStep = "email" | "password" | "verification";
 
 /**
  * `full` — local phase swap (signup sheet).
- * `gate` — methods ↔ email in place.
- * `email` — stack route `/sign-in/email` for deep links.
+ * `gate` — methods screen; Continue with Email pushes `/sign-in/email`.
+ * `email` — stack route `/sign-in/email`.
  */
 export type SignInVariant = "full" | "gate" | "email";
 
@@ -115,10 +116,12 @@ export function SignInScreen({
   const [appleAvailable, setAppleAvailable] = useState(false);
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
-  /** Pushed `/sign-in/email` route — native liquid-glass back + swipe-to-pop. */
+  /** Pushed `/sign-in/email` route — native back button + swipe-to-pop. */
   const isStackEmail = variant === "email";
+  const [hasStackBack] = useState(
+    () => isStackEmail && navigation.canGoBack(),
+  );
 
   const backgroundColor = usePearlScreenBackground();
   const cardColor = usePearlCardBackground();
@@ -154,7 +157,7 @@ export function SignInScreen({
   const trimmedEmail = email.trim();
   const emailOk = trimmedEmail.includes("@") && trimmedEmail.includes(".");
   const passwordPolicy = validatePassword(password, confirmPassword);
-  // Phase owns gate↔email for `gate` / `full`. Stack `email` is always email.
+  // Phase owns gate↔email for `full`. Stack `email` is always email.
   const showingGate = !isStackEmail && phase === "gate";
   const showingEmail = isStackEmail || phase === "email";
 
@@ -175,43 +178,19 @@ export function SignInScreen({
         : confirmPassword.length > 0 && passwordPolicy.valid);
 
   useEffect(() => {
-    if (signInState !== "awaiting-verification") return;
+    if (signInState !== "awaiting-verification" || !showingEmail) return;
     Keyboard.dismiss();
     setFlow("sign-up");
     setStep("verification");
     setResendWait(30);
     prepareFormStep();
-  }, [signInState]);
+  }, [signInState, showingEmail]);
 
   useEffect(() => {
     if (resendWait <= 0) return;
     const timer = setTimeout(() => setResendWait((value) => Math.max(0, value - 1)), 1_000);
     return () => clearTimeout(timer);
   }, [resendWait]);
-
-  const markStyle = useAnimatedStyle(() => {
-    const progress = sceneProgress.get();
-    const compactCenterY = insets.top + 52;
-    const centeredY = windowHeight / 2;
-    return {
-      transform: [
-        {
-          translateY: interpolate(
-            progress,
-            [0, 1],
-            [0, compactCenterY - centeredY],
-          ),
-        },
-        {
-          scale: interpolate(
-            progress,
-            [0, 1],
-            [1, AUTH_MARK_COMPACT_SIZE / AUTH_MARK_SIZE],
-          ),
-        },
-      ],
-    };
-  });
 
   const gateExitStyle = useAnimatedStyle(() => {
     const progress = sceneProgress.get();
@@ -287,43 +266,6 @@ export function SignInScreen({
     return () => cancelAnimationFrame(id);
   }, [step, flow, handOffActive, sceneTransitioning, showingEmail]);
 
-  // Swipe-back / toolbar back: step password → email first, then pop.
-  useEffect(() => {
-    if (!isStackEmail) return;
-
-    navigation.setOptions({
-      gestureEnabled: !busy && !handOffActive,
-    });
-
-    const unsub = navigation.addListener(
-      "beforeRemove" as never,
-      ((event: { preventDefault: () => void }) => {
-        if (busy || handOffActive) {
-          event.preventDefault();
-          return;
-        }
-        if (flow === "forgot") {
-          event.preventDefault();
-          setLocalError(null);
-          setInfo(null);
-          setFlow("sign-in");
-          setStep("password");
-          return;
-        }
-        if (step === "password") {
-          event.preventDefault();
-          setLocalError(null);
-          setInfo(null);
-          setStep("email");
-          setPassword("");
-          setConfirmPassword("");
-        }
-      }) as never,
-    );
-
-    return unsub;
-  }, [busy, flow, handOffActive, isStackEmail, navigation, step]);
-
   const progressSegments = Array.from({ length: stepCount }, (_, i) => (
     <View
       key={i}
@@ -372,6 +314,10 @@ export function SignInScreen({
   };
 
   const enterEmailFromGate = () => {
+    if (variant === "gate") {
+      router.push("/sign-in/email");
+      return;
+    }
     clearMessages();
     setStep("email");
     setPhase("email");
@@ -466,6 +412,7 @@ export function SignInScreen({
     }
     onBack?.();
   };
+
 
   const goToPassword = async () => {
     if (busy || handOffActive) return;
@@ -628,15 +575,12 @@ export function SignInScreen({
             }}
           >
             <View style={styles.gateRoot}>
-              <Animated.View
-                pointerEvents="none"
-                style={[StyleSheet.absoluteFill, markStyle]}
-              >
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
                 <WelcomeHero
                   appearance="launch"
                   busy={busy || handOffActive}
                 />
-              </Animated.View>
+              </View>
 
               <Animated.View
                 pointerEvents={!handOffActive ? "auto" : "none"}
@@ -816,89 +760,67 @@ export function SignInScreen({
               ...(Platform.OS === "ios"
                 ? {}
                 : { headerStyle: { backgroundColor } }),
-              // iOS: Stack.Toolbar.Button owns the liquid-glass chevron.
-              headerBackVisible: Platform.OS !== "ios",
               headerBackButtonDisplayMode: "minimal",
+              headerTitleAlign: "center",
               headerTitle: () => (
-                <View className="w-[120px] flex-row items-center gap-1.5">
+                <View className="w-16 flex-row items-center gap-1.5">
                   {progressSegments}
                 </View>
               ),
+              ...(!hasStackBack && Platform.OS !== "ios"
+                ? {
+                    headerLeft: () => (
+                      <IconButton
+                        label="Back"
+                        icon={ChevronLeftIcon}
+                        iconSize={24}
+                        onPress={onGateBack}
+                      />
+                    ),
+                  }
+                : {}),
             }}
           />
-          {Platform.OS === "ios" ? (
+          <StackEmailChrome
+            preventRemove={
+              busy || handOffActive || flow === "forgot" || step !== "email"
+            }
+            onBack={onGateBack}
+          />
+          {!hasStackBack && Platform.OS === "ios" ? (
             <Stack.Toolbar placement="left">
               <Stack.Toolbar.Button
                 icon="chevron.left"
                 accessibilityLabel="Back"
-                hidden={busy || handOffActive}
                 onPress={onGateBack}
               />
             </Stack.Toolbar>
           ) : null}
         </>
       ) : null}
-      <Animated.View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, markStyle]}
-      >
-        <WelcomeHero
-          appearance="launch"
-          busy={busy || handOffActive}
-        />
-      </Animated.View>
       <View
         pointerEvents={sceneTransitioning ? "none" : "auto"}
         className="flex-1 px-6"
         style={[
           { opacity: handOffActive ? 0 : 1 },
-          isStackEmail
-            ? {
-                paddingTop:
-                  Platform.OS === "ios" ? 16 : 8,
-              }
-            : { paddingTop: insets.top },
+          { paddingTop: isStackEmail ? 0 : insets.top },
         ]}
       >
         {isStackEmail ? null : (
           <View className="relative min-h-11 flex-row items-center pt-1">
             {showBack ? (
               <Animated.View style={backEntranceStyle}>
-                <LiquidGlassShell
-                  interactive
-                  fallbackColor="rgba(34,34,34,0.92)"
-                  style={styles.backGlass}
-                  contentStyle={styles.backGlassContent}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Back"
-                    disabled={busy}
-                    hitSlop={8}
-                    onPress={onGateBack}
-                    style={({ pressed }) => [
-                      styles.backButton,
-                      pressed && styles.backButtonPressed,
-                      busy && styles.controlDisabled,
-                    ]}
-                  >
-                    <Icon
-                      as={ChevronLeftIcon}
-                      className="size-[18px]"
-                      color="rgba(255,255,255,0.92)"
-                    />
-                    <Text
-                      variant="secondary"
-                      weight="medium"
-                      style={{ color: "rgba(255,255,255,0.92)" }}
-                    >
-                      Back
-                    </Text>
-                  </Pressable>
-                </LiquidGlassShell>
+                <IconButton
+                  label="Back"
+                  icon={ChevronLeftIcon}
+                  iconSize={24}
+                  disabled={busy}
+                  onPress={onGateBack}
+                  className="-ml-2.5"
+                />
               </Animated.View>
             ) : (
-              <View className="min-h-11 w-[78px]" />
+              <View className="min-h-11 w-11" />
             )}
             <View
               pointerEvents="none"
@@ -913,7 +835,7 @@ export function SignInScreen({
           className="flex-1"
           style={formEntranceStyle}
         >
-          <View className="items-center gap-1.5 pt-10">
+          <View className="items-center gap-1.5 pt-6">
             <Text
               variant="title"
               weight="semibold"
@@ -1184,6 +1106,24 @@ export function SignInScreen({
   );
 }
 
+/**
+ * Native back / swipe-back step through the form before popping the route.
+ * The spacer keeps the form below an overlaying iOS navigation bar.
+ */
+function StackEmailChrome({
+  preventRemove,
+  onBack,
+}: {
+  readonly preventRemove: boolean;
+  readonly onBack: () => void;
+}) {
+  const headerHeight = useStableHeaderHeight();
+  usePreventRemove(preventRemove, () => onBack());
+  return HEADER_OVERLAYS_CONTENT ? (
+    <View style={{ height: headerHeight }} />
+  ) : null;
+}
+
 const styles = StyleSheet.create({
   gateRoot: {
     flex: 1,
@@ -1191,26 +1131,6 @@ const styles = StyleSheet.create({
   },
   gateChrome: {
     flex: 1,
-  },
-  backGlass: {
-    width: 78,
-    height: 42,
-    borderRadius: 21,
-  },
-  backGlassContent: {
-    flex: 1,
-  },
-  backButton: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-    paddingRight: 7,
-  },
-  backButtonPressed: {
-    opacity: 0.72,
-    transform: [{ scale: 0.97 }],
   },
   socialButton: {
     flex: 1,

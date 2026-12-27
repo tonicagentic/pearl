@@ -20,13 +20,6 @@ tags:
 - eraseText
 - inputText: Alex
 - tapOn: Continue
-- assertVisible: Nice to meet you, Alex
-- tapOn: Continue
-- assertVisible: What matters most right now?
-- tapOn: Plan and organize
-- tapOn: Continue
-- assertVisible: Bring anything into focus
-- tapOn: Skip
 - assertVisible: Get the best of Pearl
 - tapOn:
     id: e2e-onboarding-continue-free

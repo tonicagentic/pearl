@@ -13,7 +13,7 @@ Manual verification for preview Web + iOS preview binary (runtime `0.1.10`, OTA 
 ## First-run onboarding
 
 - [ ] **Web**: a new account sees the focus picker; Continue or Not now persists through `/api/onboarding` and does not reappear after reload or on another device.
-- [ ] **Mobile**: the signed-out screen animates the Pearl mark and prompt examples; reduced motion shows a stable frame. After signup, the focus picker can be completed, skipped, retried after failure, or continued offline.
+- [ ] **Mobile**: the signed-out screen animates the Pearl mark and prompt examples; reduced motion shows a stable frame. After signup, entering a name leads straight to the upgrade prompt, which can be accepted or skipped with Continue free.
 - [ ] **Activation handoff**: focus choices rank the shared starter prompts. Selecting one only prefills and focuses the composer; the user can edit it and must explicitly send.
 
 ## Core chat

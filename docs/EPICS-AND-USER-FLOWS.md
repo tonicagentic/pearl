@@ -39,7 +39,7 @@
   - Mobile: `mobile/components/settings/billing-screen.tsx` (Apple StoreKit IAP + spend caps), `usage-screen.tsx`, `billing-gate-screen.tsx`
 - **`[x]` Activation-Led First-Run Onboarding**
   - Web: `components/onboarding/first-run-flow.tsx` + `FirstRunGate` in chat shell
-  - Mobile: `mobile/app/onboarding.tsx` + `mobile/components/onboarding/onboarding-screen.tsx`
+  - Mobile: `mobile/app/onboarding.tsx` + `mobile/components/onboarding/onboarding-screen.tsx` (name → upgrade prompt)
   - Choose or skip focus areas → rank shared starter prompts → prefill an editable first request without auto-sending. Versioned state is persisted server-side across devices.
 
 ---

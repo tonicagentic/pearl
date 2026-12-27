@@ -94,7 +94,7 @@ export default function VerifyEmailScreen() {
           <Button
             label="Back to sign in"
             variant="ghost"
-            onPress={() => router.replace("/sign-in/email")}
+            onPress={() => router.replace("/sign-in/email", { withAnchor: true })}
           />
         </View>
       ) : null}

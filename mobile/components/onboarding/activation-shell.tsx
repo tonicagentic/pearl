@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -14,8 +13,6 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { PearlIcon } from "@/components/pearl-icon";
-import { Text } from "@/components/ui/text";
-import type { OnboardingStep } from "@/lib/onboarding/catalog";
 import {
   usePearlForeground,
   usePearlHairlineBorder,
@@ -23,21 +20,16 @@ import {
 } from "@/src/navigation-theme";
 import {
   ACTIVATION_MOTION,
-  ACTIVATION_PROGRESS,
+  ACTIVATION_STEPS,
+  type ActivationStep,
 } from "@/src/onboarding-motion";
 
 export function ActivationShell({
   step,
-  sceneKey,
-  allowScroll = false,
-  onSkipTour,
   children,
   footer,
 }: {
-  readonly step: OnboardingStep;
-  readonly sceneKey: string;
-  readonly allowScroll?: boolean;
-  readonly onSkipTour?: () => void;
+  readonly step: ActivationStep;
   readonly children: ReactNode;
   readonly footer: ReactNode;
 }) {
@@ -46,9 +38,11 @@ export function ActivationShell({
   const foregroundColor = usePearlForeground();
   const borderColor = usePearlHairlineBorder();
 
+  const stepIndex = ACTIVATION_STEPS.indexOf(step);
+
   const scene = (
     <Animated.View
-      key={sceneKey}
+      key={step}
       testID={`activation-step-${step}`}
       entering={
         reduceMotion
@@ -71,17 +65,17 @@ export function ActivationShell({
         <View style={styles.header}>
           <PearlIcon size={28} color={foregroundColor} />
           <View
-            accessibilityLabel={`Onboarding step ${ACTIVATION_PROGRESS[step] + 1} of 5`}
+            accessibilityLabel={`Onboarding step ${stepIndex + 1} of ${ACTIVATION_STEPS.length}`}
             style={styles.progress}
           >
-            {[0, 1, 2, 3, 4].map((index) => (
+            {ACTIVATION_STEPS.map((segment, index) => (
               <View
-                key={index}
+                key={segment}
                 style={[
                   styles.progressSegment,
                   {
                     backgroundColor:
-                      index <= ACTIVATION_PROGRESS[step]
+                      index <= stepIndex
                         ? foregroundColor
                         : borderColor,
                   },
@@ -89,39 +83,24 @@ export function ActivationShell({
               />
             ))}
           </View>
-          <View style={styles.headerAction}>
-            {onSkipTour ? (
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={onSkipTour}
-                style={({ pressed }) => pressed && styles.pressed}
-              >
-                <Text variant="secondary" tone="muted" weight="medium">
-                  Skip
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
         </View>
 
-        {allowScroll || step === "name" ? (
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={[
-              styles.scrollContent,
-              step === "name" && styles.nameContent,
-            ]}
-            style={styles.flex}
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {scene}
-          </ScrollView>
-        ) : (
-          <View style={styles.fixedContent}>{scene}</View>
-        )}
+        <ScrollView
+          // Start each step at the top instead of keeping the name step's
+          // keyboard-driven scroll offset.
+          key={step}
+          bounces={false}
+          contentContainerStyle={[
+            styles.scrollContent,
+            step === "name" && styles.nameContent,
+          ]}
+          style={styles.flex}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {scene}
+        </ScrollView>
 
         <View style={styles.footer}>{footer}</View>
       </SafeAreaView>
@@ -147,16 +126,6 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 3,
     borderRadius: 2,
-  },
-  headerAction: {
-    width: 52,
-    alignItems: "flex-end",
-  },
-  fixedContent: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 22,
-    paddingVertical: 24,
   },
   scrollContent: {
     flexGrow: 1,
@@ -184,5 +153,4 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     gap: 8,
   },
-  pressed: { opacity: 0.62 },
 });
