@@ -10,6 +10,29 @@ export function gmailConnectionSlug(account: {
   return `gmail_${account.id.replace(/-/g, "").slice(0, 12)}`;
 }
 
+/**
+ * eve connection name for one Google account's Sheets MCP instance.
+ * Connection names allow only lowercase letters, digits, and dashes, up to 64 characters.
+ */
+export function sheetsConnectionSlug(
+  account: { readonly id: string; readonly emailLabel: string | null },
+  taken: ReadonlySet<string> = new Set(),
+): string {
+  const dashed = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const fit = (value: string, max: number) => value.slice(0, max).replace(/-+$/, "");
+  const id = dashed(account.id) || "account";
+  const label = dashed(account.emailLabel ?? "") || id;
+  const name = fit(`sheets-${label}`, 64);
+  if (!taken.has(name)) return name;
+  const suffix = fit(id, 12);
+  let candidate = `${fit(name, 63 - suffix.length)}-${suffix}`;
+  for (let n = 2; taken.has(candidate); n++) {
+    candidate = `${fit(name, 63 - String(n).length)}-${n}`;
+  }
+  return candidate;
+}
+
 /** Connect subject id for a non-legacy mailbox. */
 export function mailboxSubjectId(userId: string, mailboxId: string): string {
   return `${userId}:gmail:${mailboxId}`;

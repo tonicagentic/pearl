@@ -14,7 +14,7 @@ import {
   listGoogleAccounts,
   resolveGoogleAccountToken,
 } from "@/lib/google/accounts";
-import { gmailConnectionSlug } from "@/lib/mail/subjects";
+import { sheetsConnectionSlug } from "@/lib/mail/subjects";
 
 const DEFAULT_SHEETS_MCP_URL = "https://sheetsmcp.googleapis.com/mcp/v1";
 
@@ -55,8 +55,10 @@ export default defineDynamic(async (ctx) => {
     string,
     ReturnType<typeof defineMcpClientConnection>
   > = {};
+  const taken = new Set<string>();
   for (const account of accounts) {
-    const slug = gmailConnectionSlug(account).replace(/^gmail_/, "sheets_");
+    const slug = sheetsConnectionSlug(account, taken);
+    taken.add(slug);
     let grant: ReturnType<typeof resolveGoogleAccountToken> | undefined;
     definitions[slug] = defineMcpClientConnection({
       url: process.env.SHEETS_MCP_URL?.trim() || DEFAULT_SHEETS_MCP_URL,

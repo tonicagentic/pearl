@@ -5,6 +5,7 @@ import {
   connectionSubjectForMailbox,
   connectionSubjectForGoogleAccount,
   gmailConnectionSlug,
+  sheetsConnectionSlug,
   googleWorkspaceSubjectId,
   isLegacyMailboxSubject,
   mailboxSubjectId,
@@ -42,6 +43,28 @@ test("workspace subjects are stable and account-specific", () => {
     googleWorkspaceSubjectId("user_1", "account_1"),
     googleWorkspaceSubjectId("user_1", "account_2"),
   );
+});
+
+test("sheets connection slug is a valid, unique eve connection name", () => {
+  const valid = /^[a-z][a-z0-9-]{0,63}$/;
+  assert.equal(
+    sheetsConnectionSlug({ id: "uuid", emailLabel: "Alex@Work.com" }),
+    "sheets-alex-work-com",
+  );
+  const taken = new Set<string>();
+  const long = `${"a".repeat(80)}@example.com`;
+  for (const account of [
+    { id: "abcdef12-3456-7890", emailLabel: long },
+    { id: "abcdef12-3456-7891", emailLabel: long },
+    { id: "abcdef12-3456-7892", emailLabel: long },
+    { id: "ABC_DEF", emailLabel: null },
+    { id: "___", emailLabel: "@@" },
+  ]) {
+    const slug = sheetsConnectionSlug(account, taken);
+    assert.match(slug, valid);
+    assert.ok(!taken.has(slug));
+    taken.add(slug);
+  }
 });
 
 test("gmail connection slug prefers a sanitized email", () => {
