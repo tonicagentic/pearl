@@ -12,9 +12,9 @@ import {
 /**
  * Lane chosen by the parent model router for this model call.
  * Model selection runs before tools (eve docs: dynamic-configuration
- * execution order), so tools read this for prefill gating.
+ * execution order), so tools read this to choose direct or deferred exposure.
  *
- * null = Auto was not used (pinned model / override) → expose all surfaces.
+ * null = Auto was not used (pinned model / override) → expose all surfaces directly.
  */
 export const pearlLaneState = defineState(
   "pearl.lane",
@@ -29,6 +29,18 @@ export function currentPearlLane(): PearlLane | null {
   return pearlLaneState.get();
 }
 
+/** Every tool stays reachable until the turn budget switches to synthesis. */
+export function toolsAvailable(): boolean {
+  let lane: PearlLane | null = null;
+  try {
+    lane = currentPearlLane();
+  } catch {
+    // Unit tests can invoke dynamic definitions without an eve context.
+  }
+  return !turnBudgetStatus(currentTurnBudget(), lane).synthesize;
+}
+
+/** Whether tools should be listed directly. Otherwise they remain deferred. */
 export function toolSurfaceEnabled(): boolean {
   const lane = currentPearlLane();
   return (

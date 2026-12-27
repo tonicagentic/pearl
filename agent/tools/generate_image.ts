@@ -4,6 +4,7 @@ import {
   imageSurfaceEnabled,
   latestUserHint,
 } from "#lib/lane-state.js";
+import { surfaceTool } from "#lib/tool-exposure.js";
 import { z } from "zod";
 
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
@@ -292,6 +293,5 @@ const tool = defineTool({
   }),
 });
 
-export default defineDynamic(async (ctx) =>
-  imageSurfaceEnabled(latestUserHint(await ctx.messages())) ? tool : null,
-);
+const expose = surfaceTool(tool, imageSurfaceEnabled);
+export default defineDynamic(async (ctx) => expose(latestUserHint(await ctx.messages())));

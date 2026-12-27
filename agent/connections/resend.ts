@@ -3,7 +3,7 @@ import { defineDynamic, defineMcpClientConnection } from "eve/connections";
 
 import { writePrefixApproval } from "../lib/connection-approval.js";
 import { integrationAllowed } from "../lib/gate-integration.js";
-import { toolSurfaceEnabled } from "../lib/lane-state.js";
+import { toolsAvailable } from "../lib/lane-state.js";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 
 const DEFAULT_RESEND_MCP_URL = "https://mcp.resend.com/mcp";
@@ -12,7 +12,7 @@ export default defineDynamic(async (ctx) => {
   const connector = process.env.RESEND_CONNECTOR?.trim();
   if (
     !connector ||
-    !toolSurfaceEnabled() ||
+    !toolsAvailable() ||
     !isBetterAuthUserPrincipal(ctx.session.auth.current) ||
     !(await integrationAllowed(ctx, "resend"))
   ) {

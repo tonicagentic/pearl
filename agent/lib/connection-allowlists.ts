@@ -453,6 +453,7 @@ export const CONNECTION_READONLY_ALLOWLISTS = {
     "list_regions",
     "list_operations",
     "get_operation",
+    "get_organization_spending_limit",
     "get_project_consumption",
     "get_branch_consumption",
     "list_branches",

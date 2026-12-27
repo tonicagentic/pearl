@@ -259,7 +259,9 @@ export function resolveQuickStepPolicy(input: {
   }
   const softToolRounds = Math.min(
     MAX_QUICK_TOOL_ROUNDS,
-    turnBudgetLimits(input.lane).softToolCalls,
+    input.lane === "voice" || input.lane === "think"
+      ? 1
+      : turnBudgetLimits(input.lane).softToolCalls,
   );
   if (input.stepNumber > 0 && input.toolRounds >= softToolRounds) {
     return { toolChoice: "none" as const };

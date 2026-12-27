@@ -3,6 +3,9 @@ import { always } from "eve/tools/approval";
 import { z } from "zod";
 
 import { inlineCodeSession } from "@/agent/lib/code-connection";
+import { toolsAvailable } from "@/agent/lib/lane-state";
+import { deferredTools } from "@/agent/lib/tool-exposure";
+import { codeModeEnabled } from "@/agent/lib/work-mode";
 import { requireCoderUserId } from "@/lib/coder/principal";
 import { codeScopeForTool, getCodeCheckout, verifyCodeWorkspaceOwner } from "@/lib/coder/workspace";
 import { projectRootCommand, repoCommand, repoFile, repoPath, shellInCheckout } from "@/lib/coder/workspace-files";
@@ -206,4 +209,9 @@ const tools = {
   }),
 };
 
-export default defineDynamic(ctx => inlineCodeSession(ctx, "github") ? tools : null);
+const deferred = deferredTools(tools);
+
+export default defineDynamic(ctx => {
+  if (!inlineCodeSession(ctx, "github") || !toolsAvailable()) return null;
+  return codeModeEnabled() ? tools : deferred;
+});

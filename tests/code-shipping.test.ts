@@ -109,7 +109,7 @@ beforeEach((t) => {
   state.fetch = assert.fail;
 });
 
-test("root shipping is private, signed-in, Code-only and rechecks permissions on execution", async () => {
+test("root shipping is private, signed-in, mode-independent and rechecks permissions on execution", async () => {
   const tools = await shipping(ctx);
   assert.deepEqual(Object.keys(tools).sort(), [
     "deploy_vercel", "deployment_logs", "ensure_ship_access", "list_expo_projects", "merge_pr",
@@ -130,14 +130,28 @@ test("root shipping is private, signed-in, Code-only and rechecks permissions on
   assert.equal((await tools.report_handoff.execute({ summary: "Done" }, execution)).status, "ok");
   execution.session.turn.id = "next";
   await assert.rejects(tools.merge_pr.execute({ ...repo, pullNumber: 7 }, execution));
-  for (const override of [{ mode: "auto" }, { inline: false }, { external: true }, { plan: true }]) {
+  for (const override of [{ mode: "auto", inline: false }, { mode: "researcher" }, { mode: "updates" }]) {
+    const profile = state.profile;
+    state.profile = { ...profile, ...override };
+    const discovered = await shipping(ctx);
+    assert.deepEqual(Object.keys(discovered).sort(), Object.keys(tools).sort());
+    for (const tool of Object.values(discovered)) assert.equal(tool.deferred, true);
+    assert.deepEqual(Object.keys(await connectors(ctx)).sort(), ["betterstack", "expo", "neon"]);
+    assert.equal((await discovered.report_handoff.execute({ summary: "Hi" }, ctx)).status, "ok");
+    state.profile = profile;
+  }
+  for (const override of [{ external: true }, { plan: true }]) {
     const profile = state.profile;
     state.profile = { ...profile, ...override };
     assert.equal(await shipping(ctx), null);
-    assert.equal(await connectors(ctx), null);
     await assert.rejects(tools.report_handoff.execute({ summary: "Hi" }, ctx));
     state.profile = profile;
   }
+  state.profile.fileTurnId = "file";
+  state.profile.integrations = [];
+  assert.equal(await shipping(ctx), null);
+  assert.equal(await connectors(ctx), null);
+  delete state.profile.fileTurnId;
   state.profile.integrations = ["github"];
   const limited = await shipping(ctx);
   assert.ok(limited.merge_pr);
@@ -152,7 +166,7 @@ test("root shipping is private, signed-in, Code-only and rechecks permissions on
   assert.ok(await shipping(ctx));
 });
 
-test("MCP keeps original names, filters, approvals and read-only Vercel fallback", async () => {
+test("MCP keeps original names, filters, approvals and read-only Vercel fallback", async (t) => {
   const group = await connectors(ctx);
   assert.deepEqual(Object.keys(group).sort(), ["betterstack", "expo", "neon"]);
   const ship = await vercel(ctx);
@@ -172,9 +186,20 @@ test("MCP keeps original names, filters, approvals and read-only Vercel fallback
   delete process.env.NEON_CONNECTOR;
   assert.deepEqual(Object.keys(await connectors(ctx)), ["expo"]);
   state.profile.integrations = null;
+  state.profile.mode = "auto";
+  state.profile.inline = false;
+  assert.deepEqual((await vercel(ctx)).tools.allow, CONNECTION_VERCEL_ALLOWLIST);
+  process.env.NEON_CONNECTOR = "neon/fixture";
+  const neon = (await connectors(ctx)).neon;
+  assert.ok(neon.tools.allow.includes("get_project_consumption"));
+  assert.equal(await neon.approval.request({ ...ctx, toolName: "neon__get_project_consumption" }), "not-applicable");
+  assert.equal(await neon.approval.request({ ...ctx, turn: { id: "next" }, toolName: "neon__get_project_consumption" }), "denied");
   state.profile.plan = true;
-  assert.equal(await ship.approval.request({ ...ctx, toolName: "vercel__create_deployment" }), "denied");
-  assert.deepEqual((await vercel(ctx)).tools.allow, CONNECTION_READONLY_ALLOWLISTS.vercel);
+  t.mock.method(turnClientIntent, "get", () => ({ mode: "plan" }));
+  assert.equal((await ship.approval.request({ ...ctx, toolName: "vercel__create_deployment" })).type, "denied");
+  assert.ok((await connectors(ctx)).neon);
+  const shared = { ...ctx, conversation: { space: { type: "shared" } } };
+  assert.deepEqual((await vercel(shared)).tools.allow, CONNECTION_READONLY_ALLOWLISTS.vercel);
 });
 
 test("deployment uses the checked-out directory, approval and a temporary firewall lease", async () => {

@@ -1,5 +1,6 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { analysisSurfaceEnabled } from "#lib/lane-state.js";
+import { surfaceTool } from "#lib/tool-exposure.js";
 import { z } from "zod";
 import {
   getAgentAttachmentPage,
@@ -85,7 +86,6 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(() =>
-  analysisSurfaceEnabled() ? tool : null,
-);
+const expose = surfaceTool(tool, analysisSurfaceEnabled);
+export default defineDynamic(() => expose());
 

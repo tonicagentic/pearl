@@ -2,7 +2,9 @@ import { defineDynamic, defineInstructions } from "eve/instructions";
 
 import { requireCoderUserId } from "@/lib/coder/principal";
 import { getCoderSettings } from "@/lib/coder/settings-store";
-import { workProfile } from "../lib/work-mode.ts";
+import { currentToolNames } from "../lib/lane-tools.ts";
+import { specialistToolsEnabled, workProfile } from "../lib/work-mode.ts";
+import { usesCodeTools } from "./lib/specialist-guidance.ts";
 
 /**
  * Inject the user's saved Coder preferences (default repo, PR mode, push
@@ -10,7 +12,8 @@ import { workProfile } from "../lib/work-mode.ts";
  */
 export default defineDynamic(async (ctx) => {
   const profile = workProfile.get();
-  if (!profile || profile.mode !== "coder" || !profile.inline || profile.plan) return null;
+  if (!profile || !specialistToolsEnabled()) return null;
+  if (profile.mode !== "coder" && !usesCodeTools(currentToolNames(await ctx.messages()))) return null;
   const auth = requireCoderUserId(ctx.session.auth.current);
   if ("error" in auth) return null;
 

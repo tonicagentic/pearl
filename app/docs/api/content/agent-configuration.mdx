@@ -45,12 +45,13 @@ ran, especially for Auto or a free account.
 
 ## How tools, skills, and connections are exposed
 
-Pearl does not put every tool in every model prompt. Dynamic definitions can
-show a tool directly, defer it to the catalog, or leave it out. A simple
-greeting can use a small tool surface; a project request, attachment, or
-follow-up to a tool result may need more. Built-in modes such as Code,
-Research, Design, Mail, Updates, and List Builder change instructions and
-tool availability **inside the same session**. The editor and reviewer
+Pearl does not put every tool in every model prompt. Dynamic definitions
+show a tool directly or defer it to the catalog. A simple greeting lists
+fewer tools directly; a project request, attachment, or follow-up to a tool
+result may list more. The remaining tools and connections stay discoverable
+on every turn. Built-in modes such as Code, Research, Design, Mail, Updates,
+and List Builder change instructions and which tools are listed directly
+**inside the same session**. The editor and reviewer
 are separate child sessions used for fresh-context editorial feedback.
 
 - Use a **direct tool** when its schema is already in the model's tool list.

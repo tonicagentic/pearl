@@ -1,5 +1,6 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { toolSurfaceEnabled } from "#lib/lane-state.js";
+import { surfaceTool } from "#lib/tool-exposure.js";
 import { once } from "eve/tools/approval";
 import { z } from "zod";
 import {
@@ -168,7 +169,6 @@ const tool = defineTool({
   }),
 });
 
-export default defineDynamic(() =>
-  toolSurfaceEnabled() ? tool : null,
-);
+const expose = surfaceTool(tool, toolSurfaceEnabled);
+export default defineDynamic(() => expose());
 

@@ -2,23 +2,15 @@ import type { DynamicContext, DynamicToolEntry, ToolContext } from "eve/tools";
 
 import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { integrationAllowed } from "./gate-integration.ts";
-import { latestUserHint, toolSurfaceEnabled } from "./lane-state.ts";
+import { toolsAvailable, toolSurfaceEnabled } from "./lane-state.ts";
 import { isBetterAuthUserPrincipal } from "./user-connection.ts";
 import { workProfile } from "./work-mode.ts";
 
-const cues = {
-  gmail: /\b(?:gmail|mailbox|inbox|e-?mail|mail|drafts?)\b/i,
-  calendar: /\b(?:calendar|meeting|schedule)\b/i,
-  drive: /\b(?:drive|google docs?|google sheets?)\b/i,
-  github: /\b(?:github|repos?|repositories|pull requests?|prs?)\b/i,
-  vercel: /\b(?:vercel|deployments?|deploys?)\b/i,
-};
+type Provider = "gmail" | "calendar" | "drive" | "github" | "vercel";
 
-/** The router opens all lanes on tool follow-ups. Avoid grant lookups for unrelated chat. */
-export async function connectedToolAllowed(ctx: DynamicContext, provider: keyof typeof cues) {
-  if (!toolSurfaceEnabled() && !cues[provider].test(latestUserHint(await ctx.messages()))) {
-    return false;
-  }
+/** Connected tools stay reachable on every lane while the integration is allowed. */
+export async function connectedToolAllowed(ctx: DynamicContext, provider: Provider) {
+  if (!toolsAvailable()) return false;
   return integrationAllowed(ctx, provider);
 }
 
@@ -32,9 +24,9 @@ export function connectedToolExport<T extends DynamicToolEntry>(
     if (!(await connectedToolAllowed(ctx, provider))) return null;
     const profile = ctx.turn ? workProfile.get() : null;
     if (profile?.inline) {
-      if (options.write && (profile.plan || profile.mode === "updates")) return null;
+      if (options.write && profile.plan) return null;
       const direct = (profile.mode === "mail" && provider === "gmail") ||
-        (profile.mode === "updates" && provider !== "drive");
+        (profile.mode === "updates" && provider !== "drive" && !options.write);
       return direct ? tool : deferred;
     }
     return toolSurfaceEnabled() ? tool : deferred;

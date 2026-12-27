@@ -47,16 +47,17 @@ are separate selections, not ways to enable Pearl Code.
 ## Check what Pearl can use
 
 Ordinary chat can use an in-process file sandbox for drafts and
-attachments. Code adds repository tools such as `repo_inspect`,
-`repo_read`, `repo_edit`, and `repo_shell` for inspecting, editing, and
-testing a checkout. Pearl adds Code instructions and applicable saved
-Coder preferences. It can load relevant skills on demand with
+attachments. Code lists repository tools such as `repo_inspect`,
+`repo_read`, `repo_edit`, and `repo_shell` directly for inspecting, editing, and
+testing a checkout. Other work modes can discover the same tools with
+`eve__search`. Pearl adds Code instructions and applicable saved
+Coder preferences in Code mode, or once another mode starts using those tools. It can load relevant skills on demand with
 `eve__skill`, such as `pearl-vercel-stack` for a new app or non-trivial
 feature. A skill supplies guidance, not tools or permissions.
 
 Cloud checkout tools require a private, signed-in, owned chat linked to
 the active eve session and eligible cloud access. Repository access also
-requires the applicable GitHub grant. Pearl checks the Code integration
+requires the applicable GitHub grant. In Code mode, Pearl checks the Code integration
 allowlist, which you can edit through
 [`PATCH /api/builtin-specialists/{slug}/prefs`](/docs/api/reference/agent-directory#op-patch.api.builtin-specialists._7b_slug_7d_.prefs)
 with `slug=coder`. Neither `eveChatId` nor `eveProjectId` grants access.

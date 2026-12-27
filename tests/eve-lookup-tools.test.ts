@@ -16,6 +16,7 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
     state.charges.push(entry);
   };
   export const releaseReservation = async (id) => state.releases.push(id);
+  export const surfaceTool = (tool) => () => tool;
   export const analysisSurfaceEnabled = () => true;
   export const imageSurfaceEnabled = () => true;
   export const latestUserHint = () => "";
@@ -37,7 +38,7 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
   });
 `)}`;
 const mocked = new Set([
-  "@/lib/billing/accounts", "@/lib/billing/ledger", "#lib/lane-state.js", "#lib/turn-context.js",
+  "@/lib/billing/accounts", "@/lib/billing/ledger", "#lib/lane-state.js", "#lib/tool-exposure.js", "#lib/turn-context.js",
   "@/agent/tools/write_file", "@/agent/lib/design-files", "@/lib/agent/persist-agent-file",
   "@/lib/blob/private", "../agent.ts", "ai",
 ]);

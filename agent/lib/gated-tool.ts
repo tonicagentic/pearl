@@ -1,7 +1,7 @@
 import type { AgentIntegrationId } from "@/lib/custom-agents/integrations";
 
 import { integrationAllowed } from "./gate-integration.ts";
-import { toolSurfaceEnabled } from "./lane-state.ts";
+import { toolsAvailable } from "./lane-state.ts";
 
 type DynamicCtx = {
   readonly session: {
@@ -15,13 +15,13 @@ type DynamicCtx = {
   ) => Promise<T>;
 };
 
-/** Expose a tool only when the tools lane is on and the integration is allowed. */
+/** Expose a tool while tools are available and the integration is allowed. */
 export function gatedToolExport<T>(
   connectionId: AgentIntegrationId,
   tool: T,
 ): (ctx: DynamicCtx) => Promise<T | null> {
   return async (ctx) => {
-    if (!toolSurfaceEnabled()) return null;
+    if (!toolsAvailable()) return null;
     if (!(await integrationAllowed(ctx, connectionId))) return null;
     return tool;
   };

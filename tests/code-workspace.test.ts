@@ -157,6 +157,13 @@ beforeEach(t => {
 test("Code tools recheck ownership and provider at execution, even after discovery", async () => {
   const tools = await group(ctx);
   assert.equal(state.options.length, 0);
+  state.profile.mode = "auto";
+  state.profile.inline = false;
+  const discovered = await group(ctx);
+  assert.deepEqual(Object.keys(discovered), Object.keys(tools));
+  for (const tool of Object.values(discovered)) assert.equal(tool.deferred, true);
+  state.profile.mode = "coder";
+  state.profile.inline = true;
   state.profile.plan = true;
   assert.equal(await group(ctx), null);
   for (const tool of Object.values(tools)) {

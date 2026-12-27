@@ -23,20 +23,22 @@ export type TurnBudgetLimits = {
   readonly maxQuestionRounds: number;
 };
 
+// Every lane can reach every tool, so short-chat lanes need the same room
+// to discover a tool with eve__search and then use it.
 const LIMITS: Readonly<Record<PearlLane | "ambiguous", TurnBudgetLimits>> = {
   voice: {
-    softModelCalls: 2,
-    hardModelCalls: 4,
-    softToolCalls: 1,
-    hardToolCalls: 4,
-    maxQuestionRounds: 1,
+    softModelCalls: 4,
+    hardModelCalls: 6,
+    softToolCalls: 4,
+    hardToolCalls: 8,
+    maxQuestionRounds: 2,
   },
   think: {
-    softModelCalls: 2,
-    hardModelCalls: 4,
-    softToolCalls: 1,
-    hardToolCalls: 3,
-    maxQuestionRounds: 1,
+    softModelCalls: 4,
+    hardModelCalls: 6,
+    softToolCalls: 4,
+    hardToolCalls: 8,
+    maxQuestionRounds: 2,
   },
   tools: {
     softModelCalls: 4,

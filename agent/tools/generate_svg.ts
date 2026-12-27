@@ -4,6 +4,7 @@ import {
   imageSurfaceEnabled,
   latestUserHint,
 } from "#lib/lane-state.js";
+import { surfaceTool } from "#lib/tool-exposure.js";
 import { writeFile } from "eve/tools/write_file";
 import { z } from "zod";
 
@@ -183,7 +184,6 @@ const tool = defineTool({
   }),
 });
 
-export default defineDynamic(async (ctx) =>
-  imageSurfaceEnabled(latestUserHint(await ctx.messages())) ? tool : null,
-);
+const expose = surfaceTool(tool, imageSurfaceEnabled);
+export default defineDynamic(async (ctx) => expose(latestUserHint(await ctx.messages())));
 

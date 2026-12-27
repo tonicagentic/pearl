@@ -176,13 +176,18 @@ test("one session follows Research → Code → follow-up, then drops the old ta
   await send("Clean up", { eveWorkMode: "mail", eveAgentMode: "agent", eveEphemeral: "true" });
   assert.ok(mail().apply_mail_batch.approval);
   assert.ok(mail().save_mail_rule.approval);
-  assert.equal(x(), null);
+  assert.notEqual(mail().apply_mail_batch.deferred, true);
+  assert.equal(x().deferred, true);
   await send("Catch me up", { eveWorkMode: "auto" });
-  assert.equal(mail(), null);
+  assert.equal(mail().apply_mail_batch.deferred, true);
   assert.equal(typeof x().execute, "function");
+  assert.notEqual(x().deferred, true);
+  await send("Clean up", { eveWorkMode: "mail", eveAgentMode: "plan", eveEphemeral: "true" });
+  assert.equal(mail(), null);
   await send("Implement it", { eveRemoteAgentId: "connected", eveWorkMode: "coder" });
   assert.equal(specialist(), null);
   assert.equal(codeModeEnabled(), false);
+  assert.equal(mail(), null);
 });
 
 test("integration gates consume the same verified allowlist without a per-provider DB read", async t => {
@@ -226,6 +231,8 @@ test("only current tool names trigger result-specific guidance", () => {
   assert.doesNotMatch(guide, /VercelProject/);
   assert.match(playbooks.relevantGuides("Show it", ["list_vercel_projects"], "auto"), /VercelProject/);
   assert.match(playbooks.relevantGuides("Create a goal", [], "auto"), /GoalDefinition/);
+  assert.match(playbooks.relevantGuides("Show it", ["repo_checkout"], "auto"), /# Code work/);
+  assert.doesNotMatch(playbooks.relevantGuides("Show it", ["repo_checkout"], "coder"), /# Code work/);
 });
 
 test("shopping cues and search_shopping tool load ProductOffers guidance", () => {

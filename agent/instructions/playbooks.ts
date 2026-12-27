@@ -6,6 +6,7 @@ import {
   turnBudgetStatus,
 } from "../lib/turn-budget.ts";
 import { workProfile } from "../lib/work-mode.ts";
+import { specialistGuidance, usesCodeTools } from "./lib/specialist-guidance.ts";
 import type { WorkMode } from "@/lib/work-mode";
 import playbooks from "./lib/playbooks.md?raw";
 import design from "./lib/design.md?raw";
@@ -30,6 +31,7 @@ const deploymentCard =
 
 export function relevantGuides(text: string, tools: readonly string[], mode: WorkMode) {
   const result: string[] = [];
+  if (mode !== "coder" && usesCodeTools(tools)) result.push(`# Code work\n\n${specialistGuidance.coder}`);
   const cues = `${text} ${tools.join(" ").replaceAll("_", " ")}`;
   const add = (name: string, relevant: boolean) => {
     const section = relevant && sections.get(name);

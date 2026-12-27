@@ -2,8 +2,6 @@ import { auto, type DynamicModelContext } from "eve/models";
 import type { JsonObject } from "eve/events";
 
 import { getBillingAccess, type BillingAccess } from "@/lib/billing/accounts";
-import { FILE_TURN_MARKER } from "@/lib/agent-mode-context";
-import { readMarker } from "@/lib/custom-agents/resolve-active";
 import {
   classifyPearlHeuristic,
   type PearlLane,
@@ -513,9 +511,9 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
       )
     : false;
   if (freeTier) {
-    // The scoped document tool needs its turn binding even when model choice
-    // is fixed. Ordinary Free turns must still bypass specialist routing.
-    if (readMarker(messages, FILE_TURN_MARKER)) await resolveWorkProfile(ctx, messages);
+    // Tools read the turn's work profile even when model choice is fixed.
+    // Free turns still bypass specialist model routing.
+    await resolveWorkProfile(ctx, messages);
     const { lane } = turnSignals(messages);
     setPearlLane(lane);
     configureHostedTurnFinish(ctx.turn?.id, lane);

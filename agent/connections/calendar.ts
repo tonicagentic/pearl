@@ -3,7 +3,7 @@ import { defineDynamic, defineMcpClientConnection } from "eve/connections";
 
 import { CONNECTION_READONLY_ALLOWLISTS } from "../lib/connection-allowlists.js";
 import { integrationAllowed } from "../lib/gate-integration.js";
-import { toolSurfaceEnabled } from "../lib/lane-state.js";
+import { toolsAvailable } from "../lib/lane-state.js";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 
 // Legacy Workspace MCP for Calendar. Pearl now uses first-party Calendar REST
@@ -15,7 +15,7 @@ export default defineDynamic(async (ctx) => {
   if (
     process.env.CALENDAR_MCP_ENABLED !== "1" ||
     !connector ||
-    !toolSurfaceEnabled() ||
+    !toolsAvailable() ||
     !isBetterAuthUserPrincipal(ctx.session.auth.current) ||
     !(await integrationAllowed(ctx, "calendar"))
   ) {

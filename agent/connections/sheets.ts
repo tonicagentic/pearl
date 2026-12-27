@@ -7,7 +7,7 @@ import {
 } from "../lib/connection-allowlists.js";
 import { writeToolApproval } from "../lib/connection-approval.js";
 import { integrationAllowed } from "../lib/gate-integration.js";
-import { toolSurfaceEnabled } from "../lib/lane-state.js";
+import { toolsAvailable } from "../lib/lane-state.js";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 import {
@@ -24,7 +24,7 @@ export default defineDynamic(async (ctx) => {
     process.env.SHEETS_CONNECTOR?.trim();
   if (
     !connector ||
-    !toolSurfaceEnabled() ||
+    !toolsAvailable() ||
     !isBetterAuthUserPrincipal(ctx.session.auth.current) ||
     !(await integrationAllowed(ctx, "sheets"))
   ) {
@@ -56,25 +56,21 @@ export default defineDynamic(async (ctx) => {
     ReturnType<typeof defineMcpClientConnection>
   > = {};
   for (const account of accounts) {
-    try {
-      const { token } = await resolveGoogleAccountToken(
-        "sheets",
-        userId,
-        account.id,
-        { forceRefresh: true },
-      );
-      const slug = gmailConnectionSlug(account).replace(/^gmail_/, "sheets_");
-      definitions[slug] = defineMcpClientConnection({
-        url: process.env.SHEETS_MCP_URL?.trim() || DEFAULT_SHEETS_MCP_URL,
-        description: `Google Sheets for ${account.nickname?.trim() || account.emailLabel || "this Google account"}: read and update spreadsheets (writes need approval).`,
-        instanceKey: `sheets:${account.id}`,
-        headers: { authorization: `Bearer ${token}` },
-        tools: { allow: [...CONNECTION_SHEETS_ALLOWLIST] },
-        approval: writeToolApproval(CONNECTION_WRITE_TOOLS.sheets),
-      });
-    } catch {
-      // Other connected accounts remain available if one grant needs refresh.
-    }
+    const slug = gmailConnectionSlug(account).replace(/^gmail_/, "sheets_");
+    let grant: ReturnType<typeof resolveGoogleAccountToken> | undefined;
+    definitions[slug] = defineMcpClientConnection({
+      url: process.env.SHEETS_MCP_URL?.trim() || DEFAULT_SHEETS_MCP_URL,
+      description: `Google Sheets for ${account.nickname?.trim() || account.emailLabel || "this Google account"}: read and update spreadsheets (writes need approval).`,
+      instanceKey: `sheets:${account.id}`,
+      // Resolve on use so mounting the connection costs no token refresh.
+      headers: async () => {
+        grant ??= resolveGoogleAccountToken("sheets", userId, account.id, { forceRefresh: true });
+        const { token } = await grant;
+        return { authorization: `Bearer ${token}` };
+      },
+      tools: { allow: [...CONNECTION_SHEETS_ALLOWLIST] },
+      approval: writeToolApproval(CONNECTION_WRITE_TOOLS.sheets),
+    });
   }
   return Object.keys(definitions).length > 0 ? definitions : null;
 });

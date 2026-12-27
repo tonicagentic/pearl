@@ -87,36 +87,28 @@ test("read integrations respect the specialist allowlist and remain deferred", a
   assert.ok(!schema.safeParse({ owner: "a", repo: "b", path: "../other" }).success);
 });
 
-test("short unrelated chat does not run integration queries; an analysis request can discover email", async (t) => {
-  let lane = "voice";
+test("connected tools stay discoverable on every lane", async (t) => {
+  let lane: "voice" | "think" | "analysis" | "tools" | null = "voice";
   t.mock.method(pearlLaneState, "get", () => lane);
-  const idle = { ...ctx, messages: async () => [{ role: "user", content: "Hi" }], memo: assert.fail };
-  assert.equal(await github(idle), null);
-  assert.equal(await listMail(idle), null);
-  lane = "analysis";
-  assert.equal((await listMail(ctx)).deferred, true);
-});
-
-test("github and vercel connection mounts require explicit cues outside the tools lane", async (t) => {
-  let lane: "voice" | "analysis" | null = "analysis";
-  t.mock.method(pearlLaneState, "get", () => lane);
-
-  const neutral = { ...ctx, messages: async () => [{ role: "user", content: "Summarize this plan" }] };
-  assert.equal(await github(neutral), null);
-  assert.equal(await vercel(neutral), null);
-
-  const githubCue = { ...ctx, messages: async () => [{ role: "user", content: "Check github issue 42" }] };
-  const vercelCue = { ...ctx, messages: async () => [{ role: "user", content: "List vercel deployments" }] };
-  const githubTools = await github(githubCue);
-  const vercelTools = await vercel(vercelCue);
-  assert.ok(githubTools && Object.keys(githubTools).length > 0);
-  assert.ok(vercelTools && Object.keys(vercelTools).length > 0);
-  for (const tool of Object.values(githubTools)) assert.equal(tool.deferred, true);
-  for (const tool of Object.values(vercelTools)) assert.equal(tool.deferred, true);
-
-  lane = null;
-  assert.ok(await github(neutral));
-  assert.ok(await vercel(neutral));
+  const idle = { ...ctx, messages: async () => [{ role: "user", content: "Hi" }] };
+  for (const next of ["voice", "think", "analysis"] as const) {
+    lane = next;
+    assert.equal((await listMail(idle)).deferred, true);
+    for (const group of [github, vercel]) {
+      const tools = await group(idle);
+      assert.ok(tools && Object.keys(tools).length > 0);
+      for (const tool of Object.values(tools)) assert.equal(tool.deferred, true);
+    }
+  }
+  for (const next of ["tools", null] as const) {
+    lane = next;
+    assert.notEqual((await listMail(idle)).deferred, true);
+    assert.ok(await github(idle));
+    assert.ok(await vercel(idle));
+  }
+  t.mock.method(turnBudgetState, "get", () => ({ ...emptyTurnBudget(), modelCalls: 5 }));
+  assert.equal(await github({ ...idle, memo: assert.fail }), null);
+  assert.equal(await listMail({ ...idle, memo: assert.fail }), null);
 });
 
 test("PostHog mounts for lookups, analysis and follow-ups without bypassing its gates", async (t) => {
@@ -139,8 +131,8 @@ test("PostHog mounts for lookups, analysis and follow-ups without bypassing its 
   assert.ok(await check([lookup]));
   assert.ok(await check([analysis]));
   assert.ok(await check([lookup, { role: "assistant", content: "I found a project called Pearl." }, user("And its dashboards?")]));
-  assert.equal(await check([user("Analyze this contract")], { memo: assert.fail }), null);
-  assert.equal(await check([{ role: "assistant", content: "PostHog" }, user("Hi")], { memo: assert.fail }), null);
+  assert.ok(await check([user("Analyze this contract")]));
+  assert.ok(await check([{ role: "assistant", content: "PostHog" }, user("Hi")]));
   assert.equal(await check([analysis], { memo: async () => false }), null);
   assert.equal(await check([lookup], {
     session: { ...ctx.session, auth: { current: { ...principal, issuer: "other" } } },

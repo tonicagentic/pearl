@@ -580,12 +580,12 @@ vercel connect create vercel --name vercel
 # User-scoped Expo MCP (https://mcp.expo.dev/mcp). OAuth issuer is
 # https://mcp.expo.dev, scope mcp:access, redirect
 # https://connect.vercel.com/callback. Dynamic client registration is on the
-# Expo authorization server. Pearl mounts this connection in Code mode;
+# Expo authorization server. Pearl mounts this connection in every work mode;
 # users connect from Profile → Coder → Expo.
 vercel connect create https://mcp.expo.dev/mcp --name pearl-expo
 
 # User-scoped Neon MCP (https://mcp.neon.tech/mcp). OAuth scopes read + write.
-# Pearl mounts this in Code mode; users connect from Profile → Coder → Neon.
+# Pearl mounts this in every work mode; users connect from Profile → Coder → Neon.
 vercel connect create https://mcp.neon.tech/mcp --name pearl-neon
 
 # User-scoped Better Stack MCP (https://mcp.betterstack.com). Managed Connect
@@ -599,7 +599,7 @@ vercel connect create https://mcp.neon.tech/mcp --name pearl-neon
 # register endpoints, scopes read+write) in
 # .secrets/pearl-betterstack-connect-create.json with userAuthorization.enabled
 # and refreshTokens.enabled, defaultResource https://mcp.betterstack.com.
-# Pearl mounts this in Code mode; users connect from Profile → Coder →
+# Pearl mounts this in every work mode; users connect from Profile → Coder →
 # Better Stack.
 vercel connect create https://mcp.betterstack.com --name pearl-betterstack \
   --connector-type oauth --data @.secrets/pearl-betterstack-connect-create.json

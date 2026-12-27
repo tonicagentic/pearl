@@ -1,5 +1,6 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { toolSurfaceEnabled } from "#lib/lane-state.js";
+import { surfaceTool } from "#lib/tool-exposure.js";
 import { z } from "zod";
 import {
   ensureUserForPrincipal,
@@ -108,9 +109,8 @@ const tool = defineTool({
   }),
 });
 
-export default defineDynamic(() =>
-  toolSurfaceEnabled() ? tool : null,
-);
+const expose = surfaceTool(tool, toolSurfaceEnabled);
+export default defineDynamic(() => expose());
 
 
 function* areaPaths(

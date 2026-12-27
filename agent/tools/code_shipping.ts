@@ -12,7 +12,9 @@ import { deploymentIdFromUrl, vercelDashboardUrl, vercelTitle } from "@/lib/watc
 import { buildApprovalCard, scrubSecrets } from "@/lib/workbench/approvals";
 import { inlineCodeSession } from "../lib/code-connection.ts";
 import { integrationAllowed } from "../lib/gate-integration.ts";
-import { assertCodeAccess } from "../lib/work-mode.ts";
+import { toolsAvailable } from "../lib/lane-state.ts";
+import { deferredTools } from "../lib/tool-exposure.ts";
+import { assertCodeAccess, codeModeEnabled } from "../lib/work-mode.ts";
 import deploy, { readVercelProject, type DeployResult } from "../lib/coder/tools/deploy_vercel.ts";
 import logs from "../lib/coder/tools/deployment_logs.ts";
 import preflight from "../lib/coder/tools/ensure_ship_access.ts";
@@ -27,7 +29,7 @@ import env, { envCommandExecutor, envCommandSchema } from "../lib/coder/tools/ru
 type Provider = "github" | "vercel" | "expo";
 
 async function authorize(ctx: ToolContext, provider: Provider) {
-  if (!inlineCodeSession(ctx, provider)) throw new Error("Use a private, signed-in Code turn.");
+  if (!inlineCodeSession(ctx, provider)) throw new Error("Use a private, signed-in turn.");
   await assertCodeAccess(ctx, provider);
 }
 
@@ -182,16 +184,27 @@ const expoTools = {
 };
 const deploymentLogs = guarded(logs, "vercel");
 
+const vercelTools = { deployment_logs: deploymentLogs };
+const deployTools = { deploy_vercel: deployWorkspace, run_with_env: runWithEnv };
+const direct = { github: githubTools, vercel: vercelTools, deploy: deployTools, expo: expoTools };
+const deferred = {
+  github: deferredTools(githubTools),
+  vercel: deferredTools(vercelTools),
+  deploy: deferredTools(deployTools),
+  expo: deferredTools(expoTools),
+};
+
 export default defineDynamic(async (ctx) => {
-  if (!inlineCodeSession(ctx)) return null;
+  if (!inlineCodeSession(ctx) || !toolsAvailable()) return null;
   const allowed = async (provider: Provider) =>
     inlineCodeSession(ctx, provider) && await integrationAllowed(ctx, provider);
   const [github, vercel, expo] = await Promise.all([allowed("github"), allowed("vercel"), allowed("expo")]);
   if (!github && !vercel && !expo) return null;
+  const tools = codeModeEnabled() ? direct : deferred;
   return {
-    ...(github && githubTools),
-    ...(vercel && { deployment_logs: deploymentLogs }),
-    ...(github && vercel && { deploy_vercel: deployWorkspace, run_with_env: runWithEnv }),
-    ...(expo && expoTools),
+    ...(github && tools.github),
+    ...(vercel && tools.vercel),
+    ...(github && vercel && tools.deploy),
+    ...(expo && tools.expo),
   };
 });
