@@ -4,15 +4,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
   BookmarkIcon,
+  CheckIcon,
+  CoinsIcon,
+  CpuIcon,
+  FolderIcon,
   PencilIcon,
   ShareIcon,
+  SparklesIcon,
+  Trash2Icon,
   XIcon,
+  type LucideIcon,
 } from "@/components/ui/icons";
 
 import { IconButton } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icon";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
-import { SectionLabel } from "@/components/ui/section-label";
+import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useActiveChat, useChatList } from "@/src/chat-context";
@@ -31,8 +39,8 @@ function modelLabel(key: string): string {
 }
 
 /**
- * Session details: close, title, rename / pin / share, then the info rows
- * we can fill from the open thread.
+ * Session details: title and close, rename / pin / share, then the open
+ * thread's settings and actions.
  */
 export function SessionDetailsSheet({
   open,
@@ -101,7 +109,7 @@ export function SessionDetailsSheet({
 
   const title = activeTitle.trim() || "New chat";
   const pinned = activeChatId ? isPinned(activeChatId) : false;
-  const runtime =
+  const workMode =
     WORK_MODES.find((mode) => mode.key === activeWorkMode)?.label ?? "Auto";
 
   const saveTitle = () => {
@@ -162,51 +170,56 @@ export function SessionDetailsSheet({
   };
 
   return (
-    <PlatformSheet open={open} onClose={onClose} snapPoints={["half"]}>
-      <View className="pb-2">
-        <IconButton
-          icon={XIcon}
-          iconSize={16}
-          label="Close"
-          onPress={onClose}
-          shape="circle"
-          size="md"
-          variant="muted"
-        />
-        {editing ? (
-          <View className="mt-4">
-            <TextField
-              autoFocus
-              accessibilityLabel="Session title"
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={saveTitle}
-              returnKeyType="done"
-            />
-          </View>
-        ) : (
-          <Text
-            variant="title"
-            className="mt-4 px-6 text-center"
-            numberOfLines={3}
-          >
-            {title}
-          </Text>
-        )}
+    <PlatformSheet open={open} onClose={onClose} fitContent>
+      <View className="gap-4 pt-4">
+        <View className="min-h-9 flex-row items-center gap-3 px-1">
+          {editing ? (
+            <View className="min-w-0 flex-1">
+              <TextField
+                autoFocus
+                accessibilityLabel="Session title"
+                value={draft}
+                onChangeText={setDraft}
+                onSubmitEditing={saveTitle}
+                returnKeyType="done"
+              />
+            </View>
+          ) : (
+            <Text
+              accessibilityRole="header"
+              variant="title"
+              className="min-w-0 flex-1"
+              numberOfLines={2}
+            >
+              {title}
+            </Text>
+          )}
+          <IconButton
+            icon={XIcon}
+            iconSize={16}
+            label="Close"
+            onPress={onClose}
+            shape="circle"
+            size="sm"
+            variant="muted"
+          />
+        </View>
 
-        <View className="mt-6 flex-row items-center justify-center gap-5">
-          <RoundAction
-            icon={PencilIcon}
-            label="Rename"
+        <View className="flex-row gap-2">
+          <QuickAction
+            icon={editing ? CheckIcon : PencilIcon}
+            label={editing ? "Save" : "Rename"}
+            selected={editing}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => {});
               if (editing) saveTitle();
               else setEditing(true);
             }}
           />
-          <RoundAction
+          <QuickAction
             icon={BookmarkIcon}
-            label={pinned ? "Unpin" : "Pin"}
+            label={pinned ? "Pinned" : "Pin"}
+            accessibilityLabel={pinned ? "Unpin" : "Pin"}
             selected={pinned}
             onPress={() => {
               if (!activeChatId) return;
@@ -214,105 +227,101 @@ export function SessionDetailsSheet({
               togglePin(activeChatId);
             }}
           />
-          <RoundAction icon={ShareIcon} label="Share" onPress={shareTitle} />
+          <QuickAction icon={ShareIcon} label="Share" onPress={shareTitle} />
         </View>
 
-        <SectionLabel className="mb-1 mt-8">Info</SectionLabel>
-        <InfoRow label="Model" value={modelLabel(modelKey)} />
-        <InfoRow label="Runtime" value={runtime} />
-        {projectLabel ? <InfoRow label="Project" value={projectLabel} /> : null}
-
-        <View className="mt-4 gap-1">
-          <ActionRow
-            label={projectLabel ? "Change project" : "Add to project"}
+        <SettingsCard>
+          <SettingsRow
+            icon={<RowIcon icon={CpuIcon} />}
+            label="Model"
+            detail={modelLabel(modelKey)}
+            showSeparator
+          />
+          <SettingsRow
+            icon={<RowIcon icon={SparklesIcon} />}
+            label="Work mode"
+            detail={workMode}
+            showSeparator
+          />
+          <SettingsRow
+            icon={<RowIcon icon={FolderIcon} />}
+            label="Project"
+            detail={projectLabel ?? "Add"}
+            accessibilityLabel={
+              projectLabel ? "Change project" : "Add to project"
+            }
             onPress={() => handoff(onChangeProject)}
+            showSeparator
           />
           {projectLabel ? (
-            <ActionRow label="Remove from project" onPress={removeProject} />
+            <SettingsRow
+              icon={<RowIcon icon={XIcon} />}
+              label="Remove from project"
+              trailing={<View />}
+              onPress={removeProject}
+              showSeparator
+            />
           ) : null}
-          <ActionRow
+          <SettingsRow
+            icon={<RowIcon icon={CoinsIcon} />}
             label="View cost"
             onPress={() => handoff(onViewCost)}
           />
-          <ActionRow label="Delete" destructive onPress={confirmDelete} />
-        </View>
+        </SettingsCard>
+
+        <SettingsCard>
+          <SettingsRow
+            icon={<Icon as={Trash2Icon} className="size-5 text-destructive" />}
+            label="Delete"
+            labelDestructive
+            onPress={confirmDelete}
+          />
+        </SettingsCard>
       </View>
     </PlatformSheet>
   );
 }
 
-function RoundAction({
+function RowIcon({ icon }: { readonly icon: LucideIcon }) {
+  return <Icon as={icon} className="size-5 text-foreground" />;
+}
+
+function QuickAction({
   icon,
   label,
+  accessibilityLabel,
   onPress,
   selected = false,
 }: {
-  readonly icon: typeof PencilIcon;
+  readonly icon: LucideIcon;
   readonly label: string;
+  readonly accessibilityLabel?: string;
   readonly onPress: () => void;
   readonly selected?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       onPress={onPress}
       className={
         selected
-          ? "size-14 items-center justify-center rounded-full bg-foreground active:opacity-80"
-          : "bg-muted size-14 items-center justify-center rounded-full active:opacity-80"
+          ? "min-h-16 flex-1 items-center justify-center gap-1.5 rounded-[16px] bg-foreground py-3 active:opacity-80"
+          : "min-h-16 flex-1 items-center justify-center gap-1.5 rounded-[16px] bg-muted py-3 active:opacity-80"
       }
     >
       <Icon
         as={icon}
-        size={20}
+        size={19}
         className={selected ? "text-background" : "text-foreground"}
       />
-    </Pressable>
-  );
-}
-
-function InfoRow({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: string;
-}) {
-  return (
-    <View className="min-h-12 flex-row items-center justify-between gap-4 border-b border-border/70 py-3">
-      <Text variant="body">{label}</Text>
       <Text
-        variant="body"
-        tone="muted"
+        variant="secondary"
+        weight="medium"
+        tone="default"
         numberOfLines={1}
-        className="shrink text-right"
-      >
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-function ActionRow({
-  label,
-  onPress,
-  destructive = false,
-}: {
-  readonly label: string;
-  readonly onPress: () => void;
-  readonly destructive?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      className="min-h-12 justify-center py-3 active:opacity-70"
-    >
-      <Text
-        variant="body"
-        className={destructive ? "text-destructive" : undefined}
+        className={selected ? "text-background" : undefined}
       >
         {label}
       </Text>

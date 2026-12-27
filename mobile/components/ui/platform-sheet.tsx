@@ -1,5 +1,11 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Modal, Platform, ScrollView, View } from "react-native";
+import {
+  Modal,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { BottomSheet, RNHostView } from "@expo/ui";
 import { XIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +28,7 @@ export function PlatformSheet({
   headerBottom,
   snapPoints = ["half"],
   scrollable = true,
+  fitContent = false,
   children,
 }: {
   readonly open: boolean;
@@ -31,15 +38,25 @@ export function PlatformSheet({
   readonly headerBottom?: ReactNode;
   readonly snapPoints?: SheetSnapPoints;
   readonly scrollable?: boolean;
+  /** iOS: size the sheet to its content instead of using `snapPoints`. */
+  readonly fitContent?: boolean;
   readonly children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const fits = fitContent && Platform.OS === "ios";
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
 
   const content = scrollable ? (
     <ScrollView
+      style={
+        fits
+          ? { flexGrow: 0, maxHeight: windowHeight - insets.top - insets.bottom - 48 }
+          : undefined
+      }
+      bounces={fits ? false : undefined}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}
@@ -54,7 +71,8 @@ export function PlatformSheet({
     <View
       style={{
         backgroundColor,
-        paddingBottom: Math.max(insets.bottom, 16),
+        // A fitted iOS sheet already sits above the home indicator.
+        paddingBottom: fits ? 0 : Math.max(insets.bottom, 16),
       }}
       className={Platform.OS === "ios" ? undefined : "flex-1"}
     >
@@ -87,11 +105,13 @@ export function PlatformSheet({
       <BottomSheet
         isPresented={open}
         onDismiss={onClose}
-        snapPoints={snapPoints}
+        snapPoints={fits ? undefined : snapPoints}
         containerColor={backgroundColor}
         contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
       >
-        <RNHostView>{body}</RNHostView>
+        <RNHostView matchContents={fits ? { vertical: true } : undefined}>
+          {body}
+        </RNHostView>
       </BottomSheet>
     );
   }
