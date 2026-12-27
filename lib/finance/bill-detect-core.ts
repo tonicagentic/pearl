@@ -3,6 +3,18 @@ import { advanceBillNextDate } from "@/lib/finance/bill-match-dates";
 
 const MIN_HITS = 3;
 const AMOUNT_BUCKET = 0.05; // ±5% within cluster
+const WEEKLY_MIN_HITS = 5;
+const NOISY_MIN_HITS = 4;
+
+/** Habitual purchases that can look periodic without being obligations. */
+export const EVERYDAY_CATEGORIES = new Set([
+  "coffee", "restaurants", "groceries", "rideshare", "fuel", "public-transit", "parking",
+  "household-supplies", "clothing", "entertainment", "hobbies", "gifts", "trip-food", "travel-activities",
+  "miscellaneous", "uncategorized",
+]);
+
+/** Money moved into savings is not a bill. */
+export const NON_BILL_GROUPS = new Set(["savings-investments", "income"]);
 
 export type DetectedBillCluster = {
   fingerprint: string;
@@ -27,6 +39,8 @@ export type BillDetectTxn = {
   memo: string | null;
   categoryId: string | null;
   billId: string | null;
+  categorySlug?: string | null;
+  groupSlug?: string | null;
 };
 
 function startOfDay(d: Date) {
@@ -100,6 +114,7 @@ export function detectBillClustersFromTxns(
 
   for (const t of txns) {
     if (t.billId || !Number.isFinite(t.amount) || t.amount >= 0) continue;
+    if (t.groupSlug && NON_BILL_GROUPS.has(t.groupSlug)) continue;
     const fp = fingerprintMemo(t.memo);
     if (fp === "unknown" || fp.length < 2) continue;
     const key = JSON.stringify([fp, t.accountId ?? ""]);
@@ -129,6 +144,15 @@ export function detectBillClustersFromTxns(
         .sort((a, b) => a.getTime() - b.getTime());
       const cadence = inferCadence(dates);
       if (!cadence) continue;
+      if (cadence === "weekly" && group.length < WEEKLY_MIN_HITS) continue;
+      // A few matching charges among many unrelated ones is usually coincidence.
+      const first = dates[0]!.getTime();
+      const last = dates[dates.length - 1]!.getTime();
+      const members = new Set(group.map((g) => g.id));
+      const unrelated = rows.filter((r) => !members.has(r.id) &&
+        r.date.getTime() >= first && r.date.getTime() <= last).length;
+      const noisy = unrelated > group.length;
+      if (noisy && group.length < NOISY_MIN_HITS) continue;
 
       const amounts = group.map((g) => Math.abs(g.amount));
       const amount = Math.round(median(amounts) * 100) / 100;
@@ -165,7 +189,9 @@ export function detectBillClustersFromTxns(
       const accountId = seed.accountId ?? "";
       // A plausible median alone can hide missed cycles and one-off purchases.
       const tolerance = cadence === "weekly" ? 1 : cadence === "monthly" ? 3 : 5;
-      const regular = sample.every((row, i) => {
+      const everyday = group.some((g) => g.categorySlug && EVERYDAY_CATEGORIES.has(g.categorySlug)) ||
+        group.every((g) => g.categorySlug === null);
+      const regular = !everyday && !noisy && sample.every((row, i) => {
         const previous = sample[i + 1];
         return Math.abs(-row.amount - amount) <= Math.max(0.01, amount * 0.03) &&
           (!previous || Math.abs(daysBetween(row.date, advanceBillNextDate(previous.date, cadence))) <= tolerance);
@@ -188,6 +214,23 @@ export function detectBillClustersFromTxns(
   }
 
   return out.sort((a, b) => b.hitCount - a.hitCount);
+}
+
+/** Keep the strongest series for each merchant and account. */
+export function strongestPerMerchant<T extends { merchant: string; accountId: string; regular: boolean; hitCount: number; lastSeenAt: Date }>(
+  clusters: readonly T[],
+): T[] {
+  const best = new Map<string, T>();
+  for (const cluster of clusters) {
+    const key = JSON.stringify([cluster.merchant, cluster.accountId]);
+    const prior = best.get(key);
+    const score = (c: T) => [c.regular ? 1 : 0, c.lastSeenAt.getTime(), c.hitCount];
+    const a = score(cluster);
+    const b = prior ? score(prior) : null;
+    const index = b ? a.findIndex((v, i) => v !== b[i]) : 0;
+    if (!b || (index >= 0 && a[index]! > b[index]!)) best.set(key, cluster);
+  }
+  return [...best.values()];
 }
 
 export function parseSampleIds(raw: string | null | undefined): string[] {

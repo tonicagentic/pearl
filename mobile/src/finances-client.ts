@@ -339,6 +339,9 @@ export async function patchFinanceBill(
   }>(response);
 }
 
+type UpcomingWindow = { count: number; total: number; totalLabel: string; unpricedCount?: number;
+  estimatedTotalLabel?: string; estimatedCount?: number; estimatedTotal?: number };
+
 export type PlanSummaryPayload = {
   year: number;
   month: number;
@@ -355,8 +358,13 @@ export type PlanSummaryPayload = {
     amountLabel: string | null;
     href: string;
   }>;
-  upcomingNext30Days: { count: number; total: number; totalLabel: string; estimatedTotalLabel?: string; estimatedCount?: number };
-  upcomingNext90Days: { count: number; total: number; totalLabel: string; estimatedTotalLabel?: string; estimatedCount?: number };
+  upcomingNext30Days: UpcomingWindow;
+  upcomingNext90Days: UpcomingWindow;
+  confirmedUpcoming?: {
+    upcoming: PlanSummaryPayload["upcoming"];
+    upcomingNext30Days: UpcomingWindow;
+    upcomingNext90Days: UpcomingWindow;
+  };
   envelopes: Array<{
     categoryId: string;
     label: string;
@@ -599,8 +607,13 @@ function confirmedRevision(original?: FinancesTransaction) {
   return original.revision;
 }
 
-export async function reviewFinanceTransaction(id: string, reconcile: boolean, original: FinancesTransaction) {
-  return sendTransactionPatch(id, { reconcile, expectedRevision: confirmedRevision(original) });
+export async function reviewFinanceTransaction(
+  id: string,
+  reconcile: boolean,
+  original: FinancesTransaction,
+  edits?: Omit<Parameters<typeof patchFinanceTransaction>[1], "reconcile">,
+) {
+  return sendTransactionPatch(id, { ...edits, reconcile, expectedRevision: confirmedRevision(original) });
 }
 
 async function sendTransactionPatch(id: string, input: object) {

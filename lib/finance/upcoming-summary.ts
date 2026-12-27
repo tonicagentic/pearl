@@ -20,6 +20,7 @@ export function summarizeUpcoming<T extends Upcoming>(items: T[], now: Date, lim
     const missing = rows.length - amounts.length;
     return {
       count: rows.length,
+      unpricedCount: missing,
       total,
       totalLabel: missing ? `${formatReportMoney(total)} + ${missing} unpriced` : formatReportMoney(total),
       estimatedCount: estimates.length,

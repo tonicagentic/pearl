@@ -6,10 +6,16 @@ tags:
 
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/create-finance-group.yaml
-- tapOn: "${E2E_GROUP}"
+- scrollUntilVisible:
+    element: "Rename ${E2E_GROUP}"
+- tapOn: "Rename ${E2E_GROUP}"
+- extendedWaitUntil:
+    visible: "Edit group"
+    timeout: 10000
+- tapOn: "Name"
 - eraseText
 - inputText: "${E2E_GROUP} renamed"
-- tapOn: "Save group name"
+- pressKey: Enter
 - extendedWaitUntil:
     visible: "${E2E_GROUP} renamed"
     timeout: 15000

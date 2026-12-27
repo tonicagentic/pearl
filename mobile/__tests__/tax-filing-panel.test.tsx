@@ -10,8 +10,10 @@ const mockPick = jest.fn();
 const mockDelete = jest.fn();
 const mockWrite = jest.fn();
 const onChange = jest.fn();
+jest.mock("@/components/ui/platform-sheet", () => jest.requireActual("./helpers/platform-sheet"));
 jest.mock("uniwind", () => ({ useCSSVariable: () => "#111111" }));
 jest.mock("@/components/ui/icon", () => ({ Icon: () => null }));
+jest.mock("@/components/ui/icons", () => ({}));
 jest.mock("@/src/network-status", () => ({ useNetworkStatus: () => ({ offline: false }) }));
 jest.mock("@/src/eve-transport", () => ({ AGENT_URL: "https://test.invalid", getAuthCookie: () => "fake" }));
 jest.mock("@/src/session-store", () => ({ sessionInvalid: jest.fn() }));
@@ -49,8 +51,8 @@ afterEach(() => { jest.restoreAllMocks(); });
 
 test("posting is unavailable without review and a missing basis is never silently zero", async () => {
   await mount();
-  expect(screen.queryByText(/Post 1 accepted/)).toBeNull();
-  await fireEvent.press(screen.getByText("Review / edit"));
+  expect(screen.queryByText(/Add 1 accepted/)).toBeNull();
+  await fireEvent.press(screen.getByText("Review"));
   await fireEvent.press(screen.getByText("Save and accept"));
   await screen.findByText(/Enter each amount/);
   expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -66,7 +68,7 @@ test("posting is unavailable without review and a missing basis is never silentl
 test("commit requires explicit posting to the shown entity and year", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   await mount({ ...doc, lines: [{ ...sale, status: "accepted" }] });
-  await fireEvent.press(screen.getByText("Post 1 accepted box"));
+  await fireEvent.press(screen.getByText("Add 1 accepted box to 2025"));
   expect(alert.mock.calls[0][0]).toContain("Home · 2025");
   expect(mockFetch).toHaveBeenCalledTimes(1);
   await act(async () => alert.mock.calls[0][2]?.[1].onPress?.());

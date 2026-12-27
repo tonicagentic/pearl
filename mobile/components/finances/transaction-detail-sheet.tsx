@@ -3,13 +3,15 @@ import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Vi
 import { useQueryClient } from "@tanstack/react-query";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { CheckIcon, ChevronLeftIcon, XIcon } from "@/components/ui/icons";
 import { OfflineBanner } from "@/components/ui/offline-banner";
-import { SettingsCard } from "@/components/ui/settings-card";
-import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
-import { TextField } from "@/components/ui/text-field";
-import { formatReportMoney } from "@/lib/finance/report-policy";
+import { SearchField, TextField } from "@/components/ui/text-field";
+import { billCadences } from "@/lib/finance/bill-input";
+import { cn } from "@/lib/utils";
 import { isTransferCategory } from "@/lib/finance/transaction-edit";
 import { reviewBlocker } from "@/lib/finance/transaction-status";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
@@ -26,25 +28,9 @@ import { HttpError } from "@/src/http";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { patchFinanceRegisters, useFinanceQuery, useFinanceState } from "@/src/offline/finance-query";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
+import { FinanceButton as Button, FINANCE_GUTTER, FinanceCard, FinanceDivider, FinanceRow, FinanceSection, confirmAction, financeDate, humanize, tabular } from "./finance-ui";
 import { ManualTransaction } from "./manual-transaction";
-
-export function transactionTitle(row: FinancesTransaction) {
-  return row.merchant?.name.trim() || row.memo?.trim() || "Transaction";
-}
-
-export function transactionAmount(row: FinancesTransaction) {
-  return row.amountLabel ?? formatReportMoney(row.amount, { signed: true, currency: row.currency });
-}
-
-export function transactionStatus(status: FinancesTransaction["status"]) {
-  switch (status) {
-    case "pending": return "Pending";
-    case "inbox": return "Needs category";
-    case "categorized": return "Ready for review";
-    case "cleared": return "Reviewed";
-    default: return "Unknown";
-  }
-}
+import { transactionAmount, transactionStatus, transactionTitle } from "./transaction-row";
 
 type Props = {
   readonly transaction: FinancesTransaction;
@@ -78,40 +64,31 @@ function SearchableChoices({ title, groups, currentId, onSelect, onBack, error, 
 
   return (
     <>
-      <View className="gap-2 px-4 pb-2">
-        <View className="flex-row items-center justify-between gap-3">
+      <View className="gap-3 px-5 pb-2 pt-4">
+        <View className="flex-row items-center gap-2">
+          <IconButton icon={ChevronLeftIcon} label="Back to transaction" size="sm" shape="circle" onPress={onBack} />
           <Text variant="title" accessibilityRole="header">{title}</Text>
-          <Button label="Back to transaction" size="sm" variant="quiet" onPress={onBack} />
         </View>
-        <TextField autoCorrect={false} autoCapitalize="none" returnKeyType="search"
-          accessibilityLabel={`Search ${title.toLowerCase()} options`} placeholder="Search"
-          value={search} onChangeText={setSearch} />
+        <SearchField returnKeyType="search" accessibilityLabel={`Search ${title.toLowerCase()} options`}
+          placeholder="Search" value={search} onChangeText={setSearch} />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 16, gap: 12 }}>
-        {error ? <Text tone="muted">{error}</Text>
-          : loading ? <Text tone="muted">Loading choices…</Text> : null}
-        {visible.length === 0 && !loading && <Text tone="muted">No matching choices.</Text>}
+        contentContainerStyle={{ padding: FINANCE_GUTTER, paddingTop: 8, gap: 16 }}>
+        {error ? <Text variant="secondary">{error}</Text>
+          : loading ? <Text variant="secondary">Loading…</Text> : null}
+        {visible.length === 0 && !loading && <Text variant="secondary">No matches.</Text>}
         {visible.map((group, i) => (
-          <View key={group.id ?? i} className="gap-1">
-            {group.label && <Text variant="caption" weight="semibold">{group.label}</Text>}
-            <SettingsCard>
+          <View key={group.id ?? i} className="gap-1.5">
+            {group.label && <Text variant="caption" weight="semibold" className="px-1">{group.label}</Text>}
+            <FinanceCard flush>
               {group.options.map((option, index) => (
-                <Pressable key={option.id} accessibilityRole="button"
-                  accessibilityState={{ selected: option.id === currentId }}
+                <FinanceRow key={option.id} divider={index > 0} title={option.label} subtitle={option.detail}
+                  chevron={false} selected={option.id === currentId}
                   accessibilityLabel={option.detail ? `${option.label}, ${option.detail}` : option.label}
-                  className={`min-h-12 flex-row items-center gap-3 px-3.5 py-2 active:bg-muted/80 ${
-                    index < group.options.length - 1 ? "border-b border-border" : ""
-                  }`}
-                  onPress={() => onSelect(option.id)}>
-                  <View className="flex-1">
-                    <Text>{option.label}</Text>
-                    {option.detail && <Text variant="caption">{option.detail}</Text>}
-                  </View>
-                  {option.id === currentId && <Text tone="primary">✓</Text>}
-                </Pressable>
+                  trailing={option.id === currentId ? <Icon as={CheckIcon} size={16} className="text-foreground" /> : undefined}
+                  onPress={() => onSelect(option.id)} />
               ))}
-            </SettingsCard>
+            </FinanceCard>
           </View>
         ))}
       </ScrollView>
@@ -182,14 +159,16 @@ export function TransactionDetailSheet({
   const syncReason = offline ? "Reconnect to review or change merchant defaults."
     : pending ? "Wait for changes to sync before reviewing or setting a default."
     : staleReason || (!row.revision ? "Refresh and reopen this transaction before confirming changes." : null);
-  const reviewReason = conflict || syncReason || (correcting ? "Finish correcting the entry first."
-    : dirty ? "Save changes before reviewing."
+  const categoryChanged = draft.categoryId !== baseline.categoryId;
+  const draftGroup = categoryGroups.find(g => g.categories.some(c => c.id === draft.categoryId));
+  const reviewReason = conflict || syncReason || (correcting ? "Finish editing this transaction first."
+    : dirty && row.status === "cleared" ? "Save changes before undoing the review."
     : row.status !== "cleared" ? reviewBlocker({
       pending: Boolean(row.pending || row.status === "pending"),
       plaidReviewReason: row.plaidReviewReason,
-      categoryId: row.status === "inbox" ? null : row.category?.id ?? null,
-      categorySlug: row.category?.slug ?? null,
-      groupKind: row.category?.groupKind,
+      categoryId: categoryChanged ? draft.categoryId || null : row.status === "inbox" ? null : row.category?.id ?? null,
+      categorySlug: (categoryChanged ? category?.slug : row.category?.slug) ?? null,
+      groupKind: categoryChanged ? draftGroup?.kind : row.category?.groupKind,
       uncategorizedId: null,
     }) : null);
   const saveBlocked = Boolean(busy || conflict || correcting || !dirty ||
@@ -197,12 +176,16 @@ export function TransactionDetailSheet({
   const canCorrect = ready && row.manual && !conflict && !row.pending && !row.plaidReviewReason &&
     !row.reconciledAt && !row.transferPairId && !row.counterpartyAccount && ["income", "expense"].includes(row.type);
 
+  const combined = dirty && row.status !== "cleared";
+
   async function write(kind: "edit" | "review") {
-    if (kind === "edit" ? saveBlocked : busy || reviewReason) return;
+    if (kind === "edit" ? saveBlocked : busy || reviewReason || (combined && saveBlocked)) return;
     setBusy(true);
+    const edits = { ...fields, ...(canLearn && learn && { learnMerchant: true }) };
     try {
       const { item } = kind === "edit"
-        ? await patchFinanceTransaction(row.id, { ...fields, ...(canLearn && learn && { learnMerchant: true }) }, row)
+        ? await patchFinanceTransaction(row.id, edits, row)
+        : combined ? await reviewFinanceTransaction(row.id, true, row, edits)
         : await reviewFinanceTransaction(row.id, row.status !== "cleared", row);
       if (item.localPending) {
         // A projection must not replace the confirmed register cache.
@@ -217,7 +200,7 @@ export function TransactionDetailSheet({
       onConfirmed?.(updated);
       setNotice(remainsInList?.(updated) === false
         ? "Saved. This transaction no longer matches these filters."
-        : kind === "review" ? (updated.status === "cleared" ? "Marked reviewed." : "Review undone.") : "Saved.");
+        : combined && kind === "review" ? "Saved and marked reviewed." : kind === "review" ? (updated.status === "cleared" ? "Marked reviewed." : "Review undone.") : "Saved.");
       void invalidateFinanceQueries(client);
     } catch (cause) {
       if (cause instanceof HttpError && cause.status === 409) {
@@ -237,10 +220,11 @@ export function TransactionDetailSheet({
       query: categories, selected: draft.categoryId,
       groups: [
         { options: [{ id: "", label: "Uncategorized" }] },
-        ...categoryGroups.map(group => ({
+        ...categoryGroups.filter(group => group.kind !== "inbox").map(group => ({
           id: group.id,
           label: group.name,
-          options: group.categories.map(c => ({ id: c.id, label: c.name, detail: c.code ?? undefined })),
+          options: group.categories.filter(c => c.slug !== "uncategorized")
+            .map(c => ({ id: c.id, label: c.name, search: c.code ?? undefined })),
         })),
       ],
     },
@@ -256,7 +240,7 @@ export function TransactionDetailSheet({
       query: bills, selected: draft.billId,
       groups: [{ options: [{ id: "", label: "No bill" },
         ...(bills.data?.bills ?? []).map(b => ({
-          id: b.id, label: b.name, detail: `${b.amountLabel} · ${b.cadence}${b.isActive ? "" : " · inactive"}`,
+          id: b.id, label: b.name, detail: `${b.amountLabel} · ${billCadences.find(c => c.value === b.cadence)?.label ?? humanize(b.cadence)}${b.isActive ? "" : " · Archived"}`,
         })),
       ] }],
     },
@@ -291,16 +275,31 @@ export function TransactionDetailSheet({
 
   const amount = transactionAmount(row);
   const title = transactionTitle(row);
-  const date = new Date(row.date).toLocaleDateString("en-US", {
-    timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric",
-  });
+  const date = financeDate(row.date, { year: true, weekday: true });
   const editAction = (next: Picker) => busy || conflict || correcting ? undefined : () => setPicker(next);
   const currentPicker = picker ? choiceConfig[picker] : null;
+  const requestClose = () => {
+    if (busy) return;
+    if (dirty && !conflict) confirmAction("Discard changes?", "Your edits to this transaction haven’t been saved.", "Discard", onClose);
+    else onClose();
+  };
+  const status = row.localPending ? "Waiting to sync" : transactionStatus(row.status);
+  const tone = row.localPending || row.status === "pending" ? "muted" : row.status === "cleared" ? "success" : "warning";
+  const memo = row.memo?.trim() && row.memo.trim() !== title ? row.memo.trim() : null;
+  const hint = conflict || (offline && !ready ? "Reconnect to edit or review this transaction." : reviewReason);
+  const field = (kind: Picker, value: string | undefined, divider = true) => (
+    <FinanceRow divider={divider} title={kind} value={value ?? "None"} valueTone="muted"
+      accessibilityLabel={kind} accessibilityHint={value} onPress={editAction(kind)} />
+  );
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => {
-      if (!busy) { if (picker) setPicker(null); else onClose(); }
-    }}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!dirty && !busy}
+      onRequestClose={() => {
+        if (busy) return;
+        if (picker) setPicker(null);
+        else if (correcting) setCorrecting(false);
+        else requestClose();
+      }}>
       <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor }}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
           {picker && currentPicker ? (
@@ -309,78 +308,97 @@ export function TransactionDetailSheet({
               loading={currentPicker.query.isFetching && !currentPicker.query.data}
               error={!currentPicker.query.data && (offline ? "Reconnect to load more choices."
                 : currentPicker.query.isError ? "Couldn’t load all choices. Reopen the transaction to retry." : undefined) || undefined} />
+          ) : correcting && canCorrect ? (
+            <>
+              <View className="flex-row items-center gap-2 px-5 pb-2 pt-4">
+                <IconButton icon={ChevronLeftIcon} label="Back to transaction" size="sm" shape="circle"
+                  onPress={() => setCorrecting(false)} />
+                <Text variant="title" accessibilityRole="header">Edit transaction</Text>
+              </View>
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
+                contentContainerStyle={{ padding: FINANCE_GUTTER }}>
+                <ManualTransaction row={row} accounts={accounts.data?.accounts ?? []} groups={categoryGroups} onDone={onClose} />
+              </ScrollView>
+            </>
           ) : (
             <>
-              <View className="flex-row items-center justify-between px-4 pb-1">
-                <Text variant="secondary" weight="semibold">Transaction</Text>
-                <Button label="Close" size="sm" variant="quiet" onPress={onClose} disabled={busy} />
+              <View className="flex-row items-center justify-between px-5 pb-1 pt-4">
+                <Badge label={status} tone={tone} />
+                <IconButton icon={XIcon} label="Close" iconSize={16} size="sm" shape="circle" variant="muted"
+                  onPress={requestClose} disabled={busy} />
               </View>
               <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-                style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding: 16 }}>
+                style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding: FINANCE_GUTTER, paddingTop: 12 }}>
                 <View className="gap-1">
-                  <Text variant="title" accessibilityRole="header">{title}</Text>
-                  <Text variant="display" className={`tabular-nums ${row.amount > 0 ? "text-emerald-600 dark:text-emerald-400" : ""}`}>
-                    {amount}
-                  </Text>
+                  <Text variant="label" weight="semibold" accessibilityRole="header">{title}</Text>
+                  <Text variant="display" weight="semibold" style={tabular}
+                    className={row.amount > 0 ? "text-success" : undefined}>{amount}</Text>
                   <Text variant="secondary">{date}{row.account?.name ? ` · ${row.account.name}` : ""}</Text>
                   {row.balanceAfterLabel && <Text variant="caption">Estimated balance {row.balanceAfterLabel}</Text>}
                 </View>
-                <View className="gap-1.5">
-                  <Text variant="caption" weight="semibold">Classification</Text>
-                  <SettingsCard>
-                    <SettingsRow label="Category" showSeparator onPress={editAction("Category")}
-                      detail={category ? [category.code, category.name].filter(Boolean).join(" · ")
-                        : draft.categoryId ? row.category?.name : "Uncategorized"} />
-                    <SettingsRow label="Merchant" showSeparator onPress={editAction("Merchant")}
-                      detail={merchant?.name ?? (draft.merchantId ? row.merchant?.name : "None")} />
-                    <SettingsRow label="Bill" showSeparator onPress={editAction("Bill")}
-                      detail={bill?.name ?? (draft.billId ? row.bill?.name ?? "Linked bill" : "None")} />
-                    <SettingsRow label="Transfer account" onPress={editAction("Transfer account")}
-                      detail={counterparty?.name ?? (draft.counterpartyAccountId ? row.counterpartyAccount?.name : "None")} />
-                  </SettingsCard>
-                  {row.transferPairId && <Text variant="caption">Removing the transfer account unlinks both sides.</Text>}
+                <View className="gap-2">
+                  <FinanceCard flush>
+                    {field("Category", category && category.slug !== "uncategorized" ? category.name
+                      : draft.categoryId && row.status !== "inbox" ? row.category?.name : "Uncategorized", false)}
+                    {field("Merchant", merchant?.name ?? (draft.merchantId ? row.merchant?.name : "None"))}
+                    {field("Bill", bill?.name ?? (draft.billId ? row.bill?.name ?? "Linked bill" : "None"))}
+                    {field("Transfer account", counterparty?.name ?? (draft.counterpartyAccountId ? row.counterpartyAccount?.name : "None"))}
+                  </FinanceCard>
+                  {row.transferPairId && <Text variant="caption" className="px-1">Removing the transfer account unlinks both sides.</Text>}
                   {canLearn && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: learn }}
                     disabled={busy || Boolean(syncReason && !learn)} onPress={() => setLearn(value => !value)}
-                    className="min-h-11 justify-center py-1">
-                    <Text variant="secondary">{learn ? "☑" : "☐"} Set as the default category for {merchant?.name ?? row.memo}.</Text>
+                    className="min-h-11 flex-row items-center gap-2.5 px-1 py-1">
+                    <View className={cn("size-5 items-center justify-center rounded-md border",
+                      learn ? "border-foreground bg-foreground" : "border-border")}>
+                      {learn ? <Icon as={CheckIcon} size={13} className="text-background" /> : null}
+                    </View>
+                    <Text variant="secondary" tone="default" className="flex-1">
+                      Always use this category for {merchant?.name ?? row.memo}
+                    </Text>
                   </Pressable>}
                 </View>
-                <View className="gap-1.5">
-                  <Text variant="caption" weight="semibold">Details</Text>
-                  <SettingsCard>
-                    <SettingsRow label="Review status" detail={row.localPending ? "Waiting to sync" : transactionStatus(row.status)}
-                      showSeparator={Boolean(row.memo?.trim() && row.memo.trim() !== title || row.contact?.name)} />
-                    {row.memo?.trim() && row.memo.trim() !== title &&
-                      <SettingsRow label="Memo" detail={row.memo.trim()} showSeparator={Boolean(row.contact?.name)} />}
-                    {row.contact?.name && <SettingsRow label="Contact" detail={row.contact.name} />}
-                  </SettingsCard>
-                  <TextField label="Why (optional)" accessibilityLabel="Why (optional)" placeholder="Short note"
-                    value={draft.why} editable={!busy && !correcting && !conflict} multiline
-                    onChangeText={why => setDraft(previous => ({ ...previous, why }))} />
-                </View>
-                {canCorrect && (correcting
-                  ? <ManualTransaction row={row} accounts={accounts.data?.accounts ?? []} groups={categoryGroups} onDone={onClose} />
-                  : <Button label="Correct or delete entry" variant="secondary" disabled={busy} onPress={() => setCorrecting(true)} />)}
+                <TextField label="Note" accessibilityLabel="Note" placeholder="Add a note" size="compact"
+                  value={draft.why} editable={!busy && !correcting && !conflict} multiline
+                  onChangeText={why => setDraft(previous => ({ ...previous, why }))} />
+                {memo || row.contact?.name ? (
+                  <FinanceSection title="Details">
+                    <FinanceCard flush>
+                      {memo && <View className="gap-0.5 px-4 py-3">
+                        <Text variant="caption">Bank description</Text>
+                        <Text variant="detail">{memo}</Text>
+                      </View>}
+                      {memo && row.contact?.name ? <FinanceDivider /> : null}
+                      {row.contact?.name && <FinanceRow title="Contact" value={row.contact.name} valueTone="muted" />}
+                    </FinanceCard>
+                  </FinanceSection>
+                ) : null}
+                {canCorrect && <Button label="Edit or delete transaction" variant="secondary" disabled={busy || dirty}
+                  onPress={() => setCorrecting(true)} />}
               </ScrollView>
-              {(!correcting || !canCorrect) && <View className="gap-2 border-t border-border px-4 pb-2 pt-3">
-                {pending && <OfflineBanner compact />}
+              <View className="gap-2 border-t border-border px-5 pb-2 pt-3">
+                {pending && <OfflineBanner compact className="px-0" />}
                 {notice && !dirty && !conflict && !row.localPending &&
                   <Text variant="caption" accessibilityLiveRegion="polite">{notice}</Text>}
-                <Text variant="caption" tone={conflict ? "destructive" : "muted"}>
-                  {conflict || (offline && !ready ? "Reconnect to edit or review. This register isn’t downloaded."
-                    : reviewReason || "Review doesn’t verify a bank statement.")}
-                </Text>
+                {hint ? <Text variant="caption" tone={conflict ? "destructive" : "muted"}>{hint}</Text> : null}
                 {conflict && <Button label="Discard draft and reload" variant="secondary" disabled={offline}
                   onPress={() => { onClose(); onRefresh(); }} />}
-                <View className="gap-2">
-                  {dirty && <Button label={busy ? "Saving…" : learn && canLearn ? "Save and set default"
-                    : offline || ready ? "Queue edit" : "Save transaction"}
-                    disabled={saveBlocked} onPress={() => void write("edit")} />}
+                {combined ? (
+                  <View className="gap-2">
+                    {!syncReason && !conflict ? (
+                      <Button label="Save and mark reviewed" disabled={Boolean(saveBlocked || reviewReason)}
+                        onPress={() => void write("review")} />
+                    ) : null}
+                    <Button label={busy ? "Saving…" : "Save"} variant={!syncReason && !conflict ? "secondary" : "primary"}
+                      disabled={saveBlocked} onPress={() => void write("edit")} />
+                  </View>
+                ) : dirty ? (
+                  <Button label={busy ? "Saving…" : "Save"} disabled={saveBlocked} onPress={() => void write("edit")} />
+                ) : (
                   <Button label={row.status === "cleared" ? "Undo review" : "Mark reviewed"}
-                    variant={dirty ? "secondary" : "primary"} disabled={Boolean(busy || reviewReason)}
+                    variant={row.status === "cleared" ? "secondary" : "primary"} disabled={Boolean(busy || reviewReason)}
                     onPress={() => void write("review")} />
-                </View>
-              </View>}
+                )}
+              </View>
             </>
           )}
         </KeyboardAvoidingView>

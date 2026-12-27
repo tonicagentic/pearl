@@ -4,18 +4,14 @@ import { useLocalSearchParams } from "expo-router";
 import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
+import { FINANCE_GUTTER, FinanceCard, FinanceHeadline, money } from "@/components/finances/finance-ui";
+import { FINANCES_UNCATEGORIZED_ID } from "@/components/finances/finance-navigation";
 import { FinancesTransactionList } from "@/components/finances/finances-transaction-list";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
-import { OfflineBanner } from "@/components/ui/offline-banner";
-import { formatReportMoney } from "@/lib/finance/report-policy";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { useNetworkStatus } from "@/src/network-status";
-import { Text } from "@/components/ui/text";
 import { fetchMonthSpendSummary } from "@/src/finances-client";
-import {
-  FINANCES_UNCATEGORIZED_ID,
-} from "@/src/spend-sankey";
 import { queryKeys } from "@/src/query-client";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
@@ -33,7 +29,7 @@ function monthLabel(year: number, month: number) {
 function percentLabel(amount: number, total: number) {
   if (amount < 0) return "Net refund";
   if (total <= 0) return null;
-  return `${Math.round((amount / total) * 100)}% of net spend`;
+  return `${Math.round((amount / total) * 100)}% of spending`;
 }
 
 /** Category hub: month total, share of spend, then filtered transactions. */
@@ -52,7 +48,6 @@ export function FinancesCategoryScreen({
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
-  const borderColor = useCSSVariable("--color-border") as string | undefined;
   const headerHeight = useStableHeaderHeight();
 
   const now = new Date();
@@ -77,7 +72,7 @@ export function FinancesCategoryScreen({
         categoryId: null,
         groupId: null,
         name: "Uncategorized",
-        groupName: "Inbox",
+        groupName: "",
         amount: summary.inboxSpent ?? 0,
       };
     }
@@ -89,7 +84,7 @@ export function FinancesCategoryScreen({
   const shareLabel =
     summary && category
       ? isUncategorized
-        ? "Needs review"
+        ? "Choose a category for these transactions"
         : percentLabel(category.amount, summary.totalSpent)
       : null;
 
@@ -111,46 +106,14 @@ export function FinancesCategoryScreen({
   const title = category?.name ?? (isUncategorized ? "Uncategorized" : "Category");
 
   const header = (
-    <View
-      style={{
-        paddingHorizontal: 16,
-        paddingTop: 8,
-        paddingBottom: 16,
-        gap: 6,
-        borderBottomWidth: 1,
-        borderBottomColor: borderColor,
-        marginBottom: 4,
-      }}
-    >
-      <OfflineBanner compact className="px-0" />
+    <View className="gap-2 pt-2">
       {!offline && summaryQuery.isError ? (
         <RetryBanner message="Couldn’t refresh spending." onPress={() => void summaryQuery.refetch()} />
       ) : null}
-      {category?.groupName ? (
-        <Text variant="caption" tone="muted">
-          {category.groupName}
-        </Text>
-      ) : null}
-      <Text variant="secondary" tone="muted">
-        {monthLabel(year, month)} · posted USD only
-      </Text>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: 12,
-        }}
-      >
-        <Text variant="title" weight="semibold">
-          {formatReportMoney(category?.amount ?? 0)}
-        </Text>
-        {shareLabel ? (
-          <Text variant="secondary" tone="muted">
-            {shareLabel}
-          </Text>
-        ) : null}
-      </View>
+      <FinanceCard>
+        <FinanceHeadline label={monthLabel(year, month)} value={money(category?.amount ?? 0)}
+          detail={[category?.groupName, shareLabel].filter(Boolean).join(" · ") || null} />
+      </FinanceCard>
     </View>
   );
 
@@ -160,6 +123,7 @@ export function FinancesCategoryScreen({
         <View
           style={{
             flex: 1,
+            paddingHorizontal: FINANCE_GUTTER,
             alignItems: "center",
             justifyContent: "center",
             backgroundColor,

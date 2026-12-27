@@ -32,7 +32,7 @@ export function FinancesSettingsScreen() {
       : feedCount === 1
         ? "1 connected"
         : `${feedCount} connected`
-    : "Plaid";
+    : undefined;
 
   return (
     <SheetScaffold>
@@ -56,7 +56,7 @@ export function FinancesSettingsScreen() {
         <SettingsRow
           icon={<Icon as={StoreIcon} className="size-5 text-foreground" />}
           label="Merchants"
-          detail="Payees & aliases"
+          detail="Defaults & aliases"
           onPress={() => router.push("/settings/money/merchants")}
           showSeparator
         />

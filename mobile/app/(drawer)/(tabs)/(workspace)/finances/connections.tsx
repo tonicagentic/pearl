@@ -24,11 +24,7 @@ export default function ConnectedBanksRoute() {
           contentInsetAdjustmentBehavior="automatic"
           showsVerticalScrollIndicator={false}
         >
-          <FinancesConnectionsPanel
-            onReconcileAccount={(accountId) =>
-              openFinance("/finances/reconcile", accountId)
-            }
-          />
+          <FinancesConnectionsPanel onOpenAccounts={() => openFinance("/finances/accounts")} />
         </ScrollView>
       </ScreenChrome>
     </RequireSignedIn>

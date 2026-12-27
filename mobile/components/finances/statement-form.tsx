@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 
-import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import {
   parseStatementCents,
   type StatementAction,
@@ -13,46 +13,44 @@ import {
   type StatementLine,
 } from "@/lib/finance/statement-types";
 import { previewCsv } from "@/src/finance-statements";
+import { FinanceButton as Button, AmountRow, ChoiceChips, Disclosure, FinanceDateField, financeDate, money } from "./finance-ui";
 
-export function decimal(cents: number) {
+function decimal(cents: number) {
   const n = Math.abs(cents);
   return `${cents < 0 ? "-" : ""}${Math.floor(n / 100)}.${String(n % 100).padStart(2, "0")}`;
 }
 
-function Field({ label, value, onChange, disabled }: {
+export function statementMoney(cents: number, currency: string) {
+  return money(cents / 100, { currency });
+}
+
+function Field({ label, value, onChange, disabled, integer }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
+  integer?: boolean;
 }) {
   return (
-    <View className="gap-1">
-      <Text variant="secondary">{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        editable={!disabled}
-        autoCorrect={false}
-        keyboardType="numbers-and-punctuation"
-        onChangeText={onChange}
-        className="min-h-11 rounded-xl border border-border px-3 text-foreground"
-      />
-    </View>
+    <TextField label={label} accessibilityLabel={label} size="compact" value={value} editable={!disabled}
+      autoCorrect={false} keyboardType={integer ? "number-pad" : "numbers-and-punctuation"}
+      placeholder={integer ? "0" : "0.00"} onChangeText={onChange} />
   );
 }
 
-export function StatementLines({ rows, liability, indices }: {
+export function StatementLines({ rows, liability, indices, currency = "USD" }: {
   rows: StatementLine[];
   liability: boolean;
   indices?: number[];
+  currency?: string;
 }) {
   const [limit, setLimit] = useState(20);
   return (
     <View className="gap-2">
       {rows.slice(0, limit).map((r, index) => (
-        <Text key={index} variant="secondary">
-          {(indices?.[index] ?? index) + 1}. {r.date} · {decimal(liability ? -r.cents : r.cents)} · {r.memo || "Untitled"}
-        </Text>
+        <AmountRow key={index} label={r.memo || "Untitled"}
+          detail={`#${(indices?.[index] ?? index) + 1} · ${financeDate(r.date)}`}
+          value={statementMoney(liability ? -r.cents : r.cents, currency)} />
       ))}
       {rows.length > limit && (
         <Button label="Show more lines" size="sm" variant="secondary" onPress={() => setLimit(limit + 50)} />
@@ -66,14 +64,13 @@ function dateValid(value: string) {
     new Date(value).toISOString().slice(0, 10) === value;
 }
 
-export function StatementForm({ accountId, currency, liability, current, disabled, onSave, onCancel }: {
+export function StatementForm({ accountId, currency, liability, current, disabled, onSave }: {
   accountId: string;
   currency: string;
   liability: boolean;
   current?: StatementDetail;
   disabled: boolean;
   onSave: (action: StatementAction) => void;
-  onCancel: () => void;
 }) {
   // Keep the original revision while typing; a background refresh must not let
   // this form overwrite changes made on another device.
@@ -121,9 +118,9 @@ export function StatementForm({ accountId, currency, liability, current, disable
   function save() {
     const openingCents = parseStatementCents(opening);
     const endingCents = parseStatementCents(ending);
-    if (!validDates) return setError("Check both dates and their order (YYYY-MM-DD).");
+    if (!validDates) return setError("Choose a start date and an end date on or after it.");
     if (openingCents === null || endingCents === null) return setError("Enter both balances, with up to two decimals.");
-    if (!/^\d+$/.test(count) || Number(count) > 100_000) return setError("Enter the number of posted statement lines.");
+    if (!/^\d+$/.test(count) || Number(count) > 100_000) return setError("Enter the number of transactions on the statement.");
     setError("");
     const terms = { start, end, openingCents, endingCents, lineCount: Number(count) };
     onSave(initial
@@ -132,48 +129,41 @@ export function StatementForm({ accountId, currency, liability, current, disable
   }
 
   return (
-    <View className="gap-3">
-      <Text variant="label" weight="medium">{initial ? "Edit statement" : "New statement"} · {currency}</Text>
-      <Text variant="secondary" tone="muted">
-        Enter both balances and count all posted lines on the statement, including payments, transfers and refunds. Exclude pending holds.
-        {liability ? " Enter amounts owed as positive and credit balances as negative." : ""}
+    <View className="gap-4">
+      <Text variant="secondary">
+        Copy these from your bank statement. Leave out pending transactions.
+        {liability ? " Enter amounts owed as positive numbers and credit balances as negative." : ""}
       </Text>
-      <Field label="From (YYYY-MM-DD)" value={start} onChange={setStart} disabled={busy} />
-      <Field label="Through (YYYY-MM-DD)" value={end} onChange={setEnd} disabled={busy} />
+      <FinanceDateField label="Start date" value={start} onChange={setStart} disabled={busy} />
+      <FinanceDateField label="End date" value={end} onChange={setEnd} disabled={busy} />
       <Field label="Opening balance" value={opening} onChange={setOpening} disabled={busy} />
       <Field label="Ending balance" value={ending} onChange={setEnding} disabled={busy} />
-      <Field label="Posted line count" value={count} onChange={setCount} disabled={busy} />
-      <View className="gap-2 rounded-2xl border border-border p-3">
-        <Text weight="medium">Optional CSV comparison</Text>
-        <Text variant="secondary" tone="muted">
-          Choose a posted-date export in {currency}. Pearl previews it on the server and saves only the parsed lines with the draft. No transactions are imported.
+      <Field integer label="Number of transactions" value={count} onChange={setCount} disabled={busy} />
+      <Disclosure label="Compare with a CSV (optional)" defaultOpen={!!initial?.csv}>
+        <Text variant="caption">
+          Use a {currency} export with posted dates. This only compares lines and won’t import transactions.
         </Text>
         {!rows ? (
           <>
-            <Button
-              variant="quiet"
-              label={positiveSpend ? "Amount: spending is positive" : "Amount: spending is negative"}
-              disabled={busy}
-              onPress={() => setPositiveSpend(!positiveSpend)}
-            />
-            <Text variant="caption">Tap to switch signs. Debit and credit columns use their own signs.</Text>
-            <Button label="Preview CSV" disabled={!validDates || busy} loading={reading} variant="secondary" onPress={chooseCsv} />
-            {!validDates && <Text variant="caption">Enter the period first.</Text>}
+            <ChoiceChips value={positiveSpend ? "positive" : "negative"} disabled={busy}
+              onChange={v => setPositiveSpend(v === "positive")}
+              options={[{ value: "positive", label: "Spending is positive" }, { value: "negative", label: "Spending is negative" }]} />
+            <Button label="Choose CSV" disabled={!validDates || busy} loading={reading} variant="secondary" onPress={chooseCsv} />
+            {!validDates && <Text variant="caption">Choose the statement dates first.</Text>}
           </>
         ) : (
           <>
-            <Text variant="secondary">{rows.length} CSV {rows.length === 1 ? "line" : "lines"} · {liability ? "change in amount owed" : "change in balance"}</Text>
-            <StatementLines rows={rows} liability={liability} />
-            <Button label="Remove CSV" variant="secondary" disabled={busy} onPress={() => { setCsv(null); setRows(null); }} />
+            <Text variant="secondary">{rows.length} CSV {rows.length === 1 ? "line" : "lines"}</Text>
+            <StatementLines rows={rows} liability={liability} currency={currency} />
+            <Button label="Remove CSV" variant="secondary" size="sm" disabled={busy} onPress={() => { setCsv(null); setRows(null); }} />
           </>
         )}
-      </View>
+      </Disclosure>
       {reset && initial.matches.length > 0 && (
-        <Text tone="destructive">Saving these changes resets the draft’s matches. Closed snapshots are kept.</Text>
+        <Text variant="secondary" tone="destructive">Saving these changes clears this draft’s matches.</Text>
       )}
-      {error ? <Text tone="destructive">{error}</Text> : null}
+      {error ? <Text variant="secondary" tone="destructive">{error}</Text> : null}
       <Button label="Save draft" disabled={busy} onPress={save} />
-      <Button label="Cancel" variant="ghost" disabled={reading} onPress={onCancel} />
     </View>
   );
 }

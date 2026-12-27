@@ -226,7 +226,10 @@ function milestoneIndexes(horizon: number, crossoverYearIndex: number | null) {
 
 type ForecastItem = FutureUpcomingItem & { estimated?: boolean; suggestionId?: string };
 type ForecastPayload = Omit<FuturePayload, "upcoming" | "upcomingNext30Days"> &
-  ReturnType<typeof summarizeUpcoming<ForecastItem>>;
+  ReturnType<typeof summarizeUpcoming<ForecastItem>> & {
+    /** Upcoming items without estimated bills. */
+    confirmedUpcoming: ReturnType<typeof summarizeUpcoming<ForecastItem>>;
+  };
 
 export async function buildFuturePayload(
   suggestions = listPendingBillSuggestions(),
@@ -615,6 +618,7 @@ export async function buildFuturePayload(
       suggestedContributionLabel: formatMoney(suggestedContribution),
     },
     ...summarizeUpcoming(upcoming, now),
+    confirmedUpcoming: summarizeUpcoming(upcoming.filter((item) => !item.estimated), now),
     bills: bills.map((b) => {
       const monthly = sumMoney([billMonthlyEquivalent(b.amount, b.cadence)]);
       return {

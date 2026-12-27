@@ -1,14 +1,15 @@
-# Settings → Books → Chart of accounts (Finances hub Accounts redirects here too).
+# Finances hub → Categories.
 appId: com.tonicagentic.pearl
 ---
-- runFlow: open-settings.yaml
+- openLink: pearl:///finances
+- extendedWaitUntil:
+    visible: "Finances options"
+    timeout: 20000
+- tapOn: "Finances options"
+- tapOn: "Categories"
+- extendedWaitUntil:
+    visible: "Categories"
+    timeout: 15000
 - scrollUntilVisible:
-    element: "Books"
-- tapOn: "Books"
-- extendedWaitUntil:
-    visible: "Chart of accounts"
-    timeout: 15000
-- tapOn: "Chart of accounts"
-- extendedWaitUntil:
-    visible: "Add group"
-    timeout: 15000
+    element: "Add group"
+    timeout: 20000

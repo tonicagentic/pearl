@@ -13,6 +13,17 @@ const mockPreview = jest.fn();
 const mockPick = jest.fn();
 const mockDelete = jest.fn();
 let mockOffline = false;
+jest.mock("@/components/ui/platform-sheet", () => jest.requireActual("./helpers/platform-sheet"));
+const mockDays: Date[] = [];
+jest.mock("@expo/ui/community/datetime-picker", () => ({
+  DateTimePicker: ({ onValueChange }: { onValueChange: (event: unknown, date: Date) => void }) => {
+    const ReactNative = jest.requireActual<typeof import("react-native")>("react-native");
+    const ReactLocal = jest.requireActual<typeof import("react")>("react");
+    return ReactLocal.createElement(ReactNative.Pressable, {
+      testID: "date-picker", onPress: () => onValueChange({}, mockDays.shift()!),
+    });
+  },
+}));
 jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: () => mockPick() }));
 jest.mock("expo-file-system", () => ({
@@ -113,7 +124,7 @@ test("all 152 review lines load, with uncategorized rows excluded and skips expl
   expect(mockReview).toHaveBeenCalledWith("card", rows.slice(1).map((r) => r.id));
   await screen.findByText(/Skipped 1\.\s+1 · Already reviewed/);
   await fireEvent.press(screen.getByText("Show skipped transactions"));
-  await screen.findByText(/2026-01-31 · Review 151 · \$1\s+Already reviewed/);
+  await screen.findByText(/Jan 31.* · Review 151 · \$1\s+Already reviewed/);
 }, 20000);
 
 test("queue rows open shared detail, expose all choices, and review against the row revision", async () => {
@@ -125,8 +136,9 @@ test("queue rows open shared detail, expose all choices, and review against the 
   mockPatch.mockResolvedValue({ item: edited });
   mockReviewOne.mockResolvedValue({ item: { ...edited, revision: "reviewed", status: "cleared" } });
   await mount();
-  expect(await screen.findByRole("checkbox", { name: "Select Example for batch review" })).toBeDisabled();
-  await fireEvent.press(screen.getByRole("button", { name: "Open Example" }));
+  const open = await screen.findByRole("button", { name: "Open Example" });
+  expect(screen.queryByRole("checkbox", { name: "Select Example for batch review" })).toBeNull();
+  await fireEvent.press(open);
   expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeDisabled();
   await fireEvent.press(screen.getByRole("button", { name: "Category" }));
   await fireEvent.changeText(screen.getByLabelText("Search category options"), "Category 14");
@@ -134,7 +146,7 @@ test("queue rows open shared detail, expose all choices, and review against the 
   await fireEvent.press(screen.getByRole("button", { name: "Bill" }));
   await fireEvent.changeText(screen.getByLabelText("Search bill options"), "Bill 11");
   await fireEvent.press(await screen.findByRole("button", { name: /^Bill 11,/ }));
-  await fireEvent.press(screen.getByRole("button", { name: "Save transaction" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Save" }));
   expect(mockPatch).toHaveBeenCalledWith("x", { categoryId: "14", billId: "11" }, expect.objectContaining({ revision: "initial" }));
   await screen.findByText("Saved.");
   await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed" }));
@@ -146,8 +158,9 @@ test("queue rows open shared detail, expose all choices, and review against the 
 test("a zero balance difference cannot close unresolved lines; matches save with revision and evidence", async () => {
   await mount();
   await fireEvent.press(screen.getByText("Statements"));
-  await fireEvent.press(await screen.findByText("Resume draft"));
-  await screen.findByText("Difference: 0.00");
+  await fireEvent.press(await screen.findByLabelText(/^Resume draft, /));
+  await screen.findByText("Difference");
+  expect(screen.getByText("2 lines still need matching.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Close statement" })).toBeDisabled();
   await fireEvent.press(screen.getAllByText("Match to statement")[0]);
   expect(mockSave).toHaveBeenCalledWith("card", { action: "match", id: "s", revision: 1, line: posted[0], csvIndex: null });
@@ -159,7 +172,7 @@ test("closing is an explicit confirmation, never automatic", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   await mount();
   await fireEvent.press(screen.getByText("Statements"));
-  await fireEvent.press(await screen.findByText("Resume draft"));
+  await fireEvent.press(await screen.findByLabelText(/^Resume draft, /));
   await fireEvent.press(await screen.findByText("Close statement"));
   expect(alert).toHaveBeenCalled();
   expect(mockSave).not.toHaveBeenCalled();
@@ -172,15 +185,20 @@ test("a card CSV preview is separate from saving the independent balances and li
   await mount();
   await fireEvent.press(screen.getByText("Statements"));
   await fireEvent.press(await screen.findByText("New statement"));
-  await fireEvent.changeText(screen.getByLabelText("From (YYYY-MM-DD)"), "2026-01-01");
-  await fireEvent.changeText(screen.getByLabelText("Through (YYYY-MM-DD)"), "2026-01-31");
-  await fireEvent.press(screen.getByText("Preview CSV"));
+  mockDays.push(new Date(2026, 0, 1, 12), new Date(2026, 0, 31, 12));
+  for (const label of ["Start date", "End date"]) {
+    await fireEvent.press(screen.getByLabelText(`${label}, not set`));
+    await fireEvent.press(screen.getByTestId("date-picker"));
+    await fireEvent.press(screen.getByLabelText(new RegExp(`^${label}, `)));
+  }
+  await fireEvent.press(screen.getByText("Compare with a CSV (optional)"));
+  await fireEvent.press(screen.getByText("Choose CSV"));
   await screen.findByText(/1 CSV line/);
   expect(mockDelete).toHaveBeenCalled();
   expect(mockSave).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText("Opening balance"), "20.10");
   await fireEvent.changeText(screen.getByLabelText("Ending balance"), "25.10");
-  await fireEvent.changeText(screen.getByLabelText("Posted line count"), "1");
+  await fireEvent.changeText(screen.getByLabelText("Number of transactions"), "1");
   await fireEvent.press(screen.getByText("Save draft"));
   await waitFor(() => expect(mockSave).toHaveBeenCalledWith("card", {
     action: "create", terms: { start: draft.start, end: draft.end, openingCents: 2010, endingCents: 2510, lineCount: 1 },
@@ -192,7 +210,7 @@ test("repeat CSV purchases require an explicit choice of line", async () => {
   mockStatement.mockResolvedValue({ ...draft, csv: [posted[0], posted[0]], unmatchedCsv: [0, 1] });
   await mount();
   await fireEvent.press(screen.getByText("Statements"));
-  await fireEvent.press(await screen.findByText("Resume draft"));
+  await fireEvent.press(await screen.findByLabelText(/^Resume draft, /));
   await fireEvent.press(await screen.findByText("Choose from 2 CSV lines"));
   expect(mockSave).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText("Match CSV #2 · Cafe"));
@@ -206,10 +224,11 @@ test("changed closed statement exposes its saved lines without reopening or over
   });
   await mount();
   await fireEvent.press(screen.getByText("Statements"));
-  await fireEvent.press(await screen.findByText("Resume draft"));
+  await fireEvent.press(await screen.findByLabelText(/^Resume draft, /));
   await screen.findByText(/changed after closing/);
   await fireEvent.press(screen.getByText("View snapshot"));
-  expect(screen.getByText(/5\.00 · Cafe/)).toBeTruthy();
+  expect(screen.getByText("Cafe")).toBeTruthy();
+  expect(screen.getByText("$5")).toBeTruthy();
   expect(screen.getByText("Reopen statement")).toBeTruthy();
   expect(screen.queryByText("Edit statement details")).toBeNull();
   expect(mockSave).not.toHaveBeenCalled();
@@ -221,7 +240,7 @@ test("offline statement access never queues a close or creates a draft", async (
   await fireEvent.press(screen.getByText("Statements"));
   await screen.findByText("New statement");
   expect(screen.getByRole("button", { name: "New statement" })).toBeDisabled();
-  await fireEvent.press(screen.getByText("Resume draft"));
+  await fireEvent.press(screen.getByLabelText(/^Resume draft, /));
   await screen.findByText("Close statement");
   expect(screen.getByRole("button", { name: "Close statement" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Edit statement details" })).toBeDisabled();

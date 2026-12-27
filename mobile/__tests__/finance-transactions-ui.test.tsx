@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useState } from "react";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 
 import { RecentTransactionsCard } from "@/components/finances/finances-overview-cards";
 import { FinancesTransactionList, type FinancesTxnListFilters } from "@/components/finances/finances-transaction-list";
 import { TransactionDetailSheet } from "@/components/finances/transaction-detail-sheet";
-import type { FinancesTransaction } from "@/src/finances-client";
+import { ManualTransaction } from "@/components/finances/manual-transaction";
+import type { FinanceAccount, FinancesTransaction } from "@/src/finances-client";
 import { HttpError } from "@/src/http";
 
 const mockRegister = jest.fn();
@@ -14,6 +15,7 @@ const mockEdit = jest.fn();
 const mockReview = jest.fn();
 let mockOffline = false;
 let mockReady = false;
+jest.mock("@/components/ui/platform-sheet", () => jest.requireActual("./helpers/platform-sheet"));
 jest.mock("expo-router", () => ({}));
 jest.mock("@expo/ui/community/datetime-picker", () => ({
   DateTimePicker: ({ onValueChange, testID }: { onValueChange: (event: unknown, date: Date) => void; testID: string }) => {
@@ -101,14 +103,13 @@ beforeEach(() => {
   }));
 });
 
-test("search, removable chips, one-tap needs review and register pagination survive closing detail", async () => {
+test("search, removable chips, one-tap uncategorized and register pagination survive closing detail", async () => {
   const client = provider();
   await render(<QueryClientProvider client={client}><Register initial={{ accountId: "card" }} /></QueryClientProvider>);
   await screen.findByRole("button", { name: "Remove Travel card filter" });
-  await fireEvent.press(screen.getByRole("button", { name: "Needs review" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Uncategorized" }));
   await fireEvent.changeText(screen.getByLabelText("Search transactions"), " coffee ");
   await waitFor(() => expect(mockRegister.mock.lastCall?.[0].toString()).toContain("inboxOnly=1&q=coffee&limit=50"));
-  await screen.findByRole("button", { name: "Remove Search: coffee filter" });
   await fireEvent.press(await screen.findByRole("button", { name: "Load more" }));
   await screen.findByText("Second page");
   const list = screen.getByTestId("transactions-register");
@@ -117,13 +118,14 @@ test("search, removable chips, one-tap needs review and register pagination surv
   await fireEvent.press(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByTestId("transactions-register")).toBe(list);
   expect(screen.getByLabelText("Search transactions")).toHaveDisplayValue(" coffee ");
-  expect(screen.getByRole("button", { name: "Needs review", selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Uncategorized", selected: true })).toBeOnTheScreen();
+  expect(screen.queryByRole("button", { name: "Remove Uncategorized filter" })).toBeNull();
   expect(screen.getByText("Second page")).toBeOnTheScreen();
   expect(mockRegister).toHaveBeenCalledTimes(requests);
-  await fireEvent.press(screen.getByRole("button", { name: "Remove Search: coffee filter" }));
-  expect(screen.getByLabelText("Search transactions")).toHaveDisplayValue("");
+  await fireEvent.changeText(screen.getByLabelText("Search transactions"), "");
+  await waitFor(() => expect(screen.queryByText("Second page")).toBeNull());
   await fireEvent.press(screen.getByRole("button", { name: "Remove Travel card filter" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Remove Needs review filter" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Uncategorized" }));
   await waitFor(() => expect(mockRegister.mock.lastCall?.[0].toString()).toBe("limit=50"));
 });
 
@@ -131,10 +133,11 @@ test("date preset replaces month drilldown; native custom single day applies an 
   await render(<QueryClientProvider client={provider()}>
     <Register initial={{ year: "2026", month: "2" }} />
   </QueryClientProvider>);
-  await fireEvent.press(screen.getByRole("button", { name: "Dates" }));
+  expect(screen.getByText("February 2026")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: /^Dates, / }));
   await fireEvent.press(screen.getByRole("button", { name: "Last month" }));
   await waitFor(() => expect(mockRegister.mock.lastCall?.[0].toString()).toMatch(/^from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-01&limit=50$/));
-  await fireEvent.press(screen.getByRole("button", { name: "Dates" }));
+  await fireEvent.press(screen.getByRole("button", { name: /^Dates, / }));
   await fireEvent.press(screen.getByRole("button", { name: "Custom range" }));
   await fireEvent.press(screen.getByRole("button", { name: "Start date" }));
   await fireEvent.press(screen.getByTestId("transaction-start-date"));
@@ -142,7 +145,8 @@ test("date preset replaces month drilldown; native custom single day applies an 
   await fireEvent.press(screen.getByTestId("transaction-end-date"));
   await fireEvent.press(screen.getByRole("button", { name: "Apply date range" }));
   await waitFor(() => expect(mockRegister.mock.lastCall?.[0].toString()).toBe("from=2026-12-25&to=2026-12-26&limit=50"));
-  await fireEvent.press(screen.getByRole("button", { name: "Remove Dec 25, 2026 filter" }));
+  await fireEvent.press(screen.getByRole("button", { name: /^Dates, Dec 25/ }));
+  await fireEvent.press(screen.getByRole("button", { name: "All dates" }));
   await waitFor(() => expect(mockRegister.mock.lastCall?.[0].toString()).toBe("limit=50"));
 });
 
@@ -152,7 +156,7 @@ test("the Android date dialog closes after selection and applies the same inclus
     await render(<QueryClientProvider client={provider()}>
       <Register initial={{ from: "2026-12-24", to: "2026-12-25" }} />
     </QueryClientProvider>);
-    await fireEvent.press(screen.getByRole("button", { name: "Dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: /^Dates, / }));
     await fireEvent.press(screen.getByRole("button", { name: "Custom range" }));
     await fireEvent.press(screen.getByRole("button", { name: "Start date" }));
     await fireEvent.press(screen.getByTestId("transaction-start-date"));
@@ -192,12 +196,12 @@ test("merchant and transfer searches use a revisioned patch and conflict keeps t
   await fireEvent.press(screen.getByRole("button", { name: "Transfer account" }));
   await fireEvent.changeText(screen.getByLabelText("Search transfer account options"), "Example CU");
   await fireEvent.press(await screen.findByRole("button", { name: "Savings, Example CU" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Save transaction" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Save" }));
   expect(mockEdit).toHaveBeenCalledWith(row.id, {
     merchantId: "other", counterpartyAccountId: "bank", categoryId: "transfers",
   }, expect.objectContaining({ revision: "seen" }));
   await screen.findByText("Transaction changed since opening.");
-  expect(screen.getByRole("button", { name: "Save transaction" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   expect(screen.getByText("Other store")).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole("button", { name: "Discard draft and reload" }));
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -216,12 +220,64 @@ test("offline manual row can correct or queue a note, but cannot review or patch
   await render(<QueryClientProvider client={client}>
     <TransactionDetailSheet transaction={original} onClose={onClose} onRefresh={jest.fn()} />
   </QueryClientProvider>);
-  expect(screen.getByRole("button", { name: "Correct or delete entry" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Edit or delete transaction" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeDisabled();
-  await fireEvent.changeText(screen.getByLabelText("Why (optional)"), "Offline note");
-  await fireEvent.press(screen.getByRole("button", { name: "Queue edit" }));
+  await fireEvent.changeText(screen.getByLabelText("Note"), "Offline note");
+  expect(screen.queryByRole("button", { name: "Save and mark reviewed" })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Save" }));
   expect(mockEdit).toHaveBeenCalledWith(row.id, { why: "Offline note" }, original);
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(client.getQueryData(key)).toEqual({ items: [original] });
   expect(mockReview).not.toHaveBeenCalled();
+});
+
+test("the filter sheet sets account and category", async () => {
+  await render(<QueryClientProvider client={provider()}><Register initial={{ inboxOnly: "1" }} /></QueryClientProvider>);
+  await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+  await fireEvent.press(screen.getByLabelText("Account, All accounts"));
+  await fireEvent.press(await screen.findByRole("radio", { name: "Savings" }));
+  await fireEvent.press(screen.getByLabelText("Category, All categories"));
+  await fireEvent.press(await screen.findByRole("radio", { name: "Coffee shops" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(mockRegister.mock.lastCall?.[0].toString()).toBe("categoryId=cafe&accountId=bank&limit=50"));
+});
+
+test("save and mark reviewed sends the edits and the review together", async () => {
+  mockReview.mockResolvedValue({ item: { ...row, status: "cleared", revision: "next", why: "Team",
+    category: { id: "cafe", name: "Coffee shops", slug: "cafe" } } });
+  await render(<QueryClientProvider client={provider()}>
+    <TransactionDetailSheet transaction={row} onClose={jest.fn()} onRefresh={jest.fn()} />
+  </QueryClientProvider>);
+  await fireEvent.changeText(screen.getByLabelText("Note"), "Team");
+  expect(screen.getByRole("button", { name: "Save and mark reviewed" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Category" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Coffee shops" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Save and mark reviewed" }));
+  expect(mockReview).toHaveBeenCalledWith(row.id, true, row, { categoryId: "cafe", why: "Team" });
+  expect(mockEdit).not.toHaveBeenCalled();
+  await screen.findByText("Saved and marked reviewed.");
+});
+
+test("closing with unsaved edits asks before discarding", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const onClose = jest.fn();
+  await render(<QueryClientProvider client={provider()}>
+    <TransactionDetailSheet transaction={row} onClose={onClose} onRefresh={jest.fn()} />
+  </QueryClientProvider>);
+  await fireEvent.changeText(screen.getByLabelText("Note"), "Draft");
+  await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+  expect(alert.mock.calls[0][0]).toBe("Discard changes?");
+  expect(onClose).not.toHaveBeenCalled();
+  alert.mockRestore();
+});
+
+test("manual entry defaults to the only account once it loads", async () => {
+  const client = provider();
+  const form = (accounts: FinanceAccount[]) => <QueryClientProvider client={client}>
+    <ManualTransaction accounts={accounts} groups={[]} onDone={jest.fn()} />
+  </QueryClientProvider>;
+  const view = await render(form([]));
+  expect(screen.getByLabelText("Account, Choose an account")).toBeOnTheScreen();
+  await view.rerender(form([{ id: "cash", name: "Cash" } as FinanceAccount]));
+  expect(screen.getByLabelText("Account, Cash")).toBeOnTheScreen();
 });

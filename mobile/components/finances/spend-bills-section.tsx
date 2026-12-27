@@ -1,17 +1,21 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { useCSSVariable } from "uniwind";
+import { View } from "react-native";
 
-import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
-import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
+import { TextField } from "@/components/ui/text-field";
 import { billCadences } from "@/lib/finance/bill-input";
+import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
+import { createFinanceBill, patchFinanceBill, type MonthSpendBill, type MonthSpendSummary } from "@/src/finances-client";
 import { useFinanceState } from "@/src/offline/finance-query";
+import { FinanceTargetPicker } from "./finance-target-picker";
 import {
-  createFinanceBill,
-  patchFinanceBill,
-  type MonthSpendSummary,
-} from "@/src/finances-client";
+  FinanceButton as Button, ChoiceChips, FinanceAddRow, FinanceCard, FinanceDateField, FinanceEmpty, FinanceHeadline,
+  FinanceRow, FinanceSection, FinanceSheet, ProgressBar, confirmAction, financeDate, humanize, money,
+} from "./finance-ui";
+
+export function cadenceLabel(cadence: string) {
+  return billCadences.find((c) => c.value === cadence)?.label ?? humanize(cadence);
+}
 
 export function BillFields({
   amount, setAmount, nextDate, setNextDate, cadence, setCadence, categoryId, setCategoryId, options, recurring,
@@ -23,47 +27,30 @@ export function BillFields({
   options: { id: string; label: string }[];
   recurring?: boolean;
 }) {
+  const categories = options.map(({ id, label }) => {
+    const [group, ...rest] = label.split(" · ");
+    return rest.length ? { id, name: rest.join(" · "), groupName: group } : { id, name: label };
+  });
   return <>
-    <TextField label="Amount" size="compact" value={amount} onChangeText={setAmount}
+    <TextField label="Amount" accessibilityLabel="Amount" size="compact" value={amount} onChangeText={setAmount}
       placeholder="0.00" keyboardType="decimal-pad" />
-    <TextField label={recurring ? "Next due" : "Next due (optional)"} size="compact"
-      value={nextDate} onChangeText={setNextDate} placeholder="YYYY-MM-DD" />
-    <Text variant="caption" tone="muted">Frequency</Text>
-    <View className="flex-row flex-wrap gap-2">
-      {billCadences.filter((c) => !recurring || c.value !== "one_time").map((c) => (
-        <Pressable key={c.value} accessibilityRole="radio" accessibilityState={{ checked: cadence === c.value }}
-          className="justify-center rounded-xl border border-border px-3 py-2" onPress={() => setCadence(c.value)}>
-          <Text variant="caption" weight="medium">{cadence === c.value ? "✓ " : ""}{c.label}</Text>
-        </Pressable>
-      ))}
+    <FinanceDateField label={recurring ? "Next due date" : "Next due date (optional)"} value={nextDate}
+      onChange={setNextDate} optional={!recurring} />
+    <View className="gap-1.5">
+      <Text variant="caption" weight="medium" className="px-0.5">Frequency</Text>
+      <ChoiceChips options={billCadences.filter((c) => !recurring || c.value !== "one_time")}
+        value={cadence} onChange={setCadence} />
     </View>
-    <Text variant="caption" tone="muted">Category</Text>
-    <View className="flex-row flex-wrap gap-2">
-      {options.map((c) => (
-        <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: categoryId === c.id }}
-          className="justify-center rounded-xl border border-border px-3 py-2" onPress={() => setCategoryId(c.id)}>
-          <Text variant="caption" weight="medium">{categoryId === c.id ? "✓ " : ""}{c.label}</Text>
-        </Pressable>
-      ))}
-    </View>
+    <FinanceTargetPicker label="Category" options={categories} value={categoryId} onChange={setCategoryId}
+      emptyLabel={recurring ? "No category" : "Choose a category"} allowEmpty={!!recurring} />
   </>;
 }
 
-/** Bills planned vs paid this month under Spend. */
-export function SpendBillsSection({
-  summary,
-  onChanged,
-}: {
+/** Confirmed recurring bills. */
+export function SpendBillsSection({ summary, onChanged }: {
   readonly summary: MonthSpendSummary;
   readonly onChanged: () => void;
 }) {
-  const borderColor = useCSSVariable("--color-border") as string | undefined;
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
   const { offline, ready } = useFinanceState();
   const unavailable = offline && !ready;
   const bills = summary.bills;
@@ -75,43 +62,37 @@ export function SpendBillsSection({
   const [categoryId, setCategoryId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<MonthSpendBill | null>(null);
 
-  function closeForm() {
+  function openForm(bill: MonthSpendBill | null) {
+    setEditing(bill);
+    setName(bill?.name ?? "");
+    setAmount(bill ? String(bill.amount) : "");
+    setCategoryId(bill?.categoryId ?? "");
+    setCadence(bill?.cadence ?? "monthly");
+    setNextDate(bill?.nextDate?.slice(0, 10) ?? "");
     setError(null);
-    setName("");
-    setAmount("");
-    setCategoryId("");
-    setNextDate("");
-    setCadence("monthly");
-    setEditing(null);
-    setShowAdd(false);
+    setOpen(true);
   }
 
-  const onAdd = async () => {
+  const onSave = async () => {
     const trimmed = name.trim();
     const amt = parseDollarInput(amount);
     if (!trimmed || !categoryId || !amt || !validBillDate(nextDate)) {
-      setError("Enter a name, positive amount, category and a valid date or leave the date blank.");
+      setError("Enter a name, an amount, and a category.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const values = {
-        name: trimmed,
-        categoryId,
-        amount: amt,
-        cadence,
-        nextDate: nextDate || null,
-      };
-      if (editing) await patchFinanceBill(editing, values);
+      const values = { name: trimmed, categoryId, amount: amt, cadence, nextDate: nextDate || null };
+      if (editing) await patchFinanceBill(editing.id, values);
       else await createFinanceBill(values);
-      closeForm();
+      setOpen(false);
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save bill.");
+      setError(err instanceof Error ? err.message : "Couldn’t save bill.");
     } finally {
       setBusy(false);
     }
@@ -122,145 +103,60 @@ export function SpendBillsSection({
     setError(null);
     try {
       await patchFinanceBill(id, { isActive: false });
+      setOpen(false);
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not archive bill.");
+      setError(err instanceof Error ? err.message : "Couldn’t archive bill.");
     } finally {
       setBusy(false);
     }
   };
 
-  if (!bills) return <Text variant="secondary" tone="muted">Bill data unavailable.</Text>;
+  if (!bills) return <Text variant="secondary">Bills aren’t available right now.</Text>;
+  const expected = summary.billsMonthlyBurn ?? 0;
+  const paid = summary.billsMonthPaid ?? 0;
 
   return (
-    <View className="border-border/50 bg-card gap-3 rounded-[24px] border p-4">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text variant="label" weight="semibold" className="text-[16px]">
-          Bills
-        </Text>
-        <Text variant="caption" style={{ color: mutedColor }}>
-          {summary.billsMonthPaidLabel ?? "—"} paid ·{" "}
-          {summary.billsMonthlyBurnLabel ?? "—"}/mo
-        </Text>
-      </View>
-
-      {bills.length === 0 ? (
-        <Text variant="secondary" style={{ color: mutedColor }}>
-          No active bills yet. Add rent, subscriptions, and other recurring
-          payments.
-        </Text>
-      ) : (
-        <View style={{ gap: 10 }}>
-          {bills.map((b) => (
-            <View
-              key={b.id}
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
-            >
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text
-                  variant="body"
-                  weight="medium"
-                  style={{ color: foregroundColor }}
-                >
-                  {b.name}
-                </Text>
-                <Text variant="caption" style={{ color: mutedColor }}>
-                  {b.groupName} · {b.categoryName}
-                  {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : " · no due date"}
-                </Text>
-                {"isActive" in b && b.isActive === false ? (
-                  <Text variant="caption" tone="muted">Archived</Text>
-                ) : <View className="flex-row gap-4">
-                  <Pressable disabled={showAdd || busy || unavailable} onPress={() => {
-                    setEditing(b.id);
-                    setName(b.name);
-                    setAmount(String(b.amount));
-                    setCategoryId(b.categoryId);
-                    setCadence(b.cadence);
-                    setNextDate(b.nextDate?.slice(0, 10) ?? "");
-                    setError(null);
-                    setShowAdd(true);
-                  }}>
-                    <Text variant="caption" style={{ color: mutedColor }}>Edit</Text>
-                  </Pressable>
-                  <Pressable
-                  disabled={showAdd || busy || unavailable}
-                  onPress={() => void onArchive(b.id)}
-                >
-                  <Text variant="caption" style={{ color: mutedColor }}>
-                    Archive
-                  </Text>
-                  </Pressable>
-                </View>}
-              </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text
-                  variant="body"
-                  weight="medium"
-                  style={{ color: foregroundColor }}
-                >
-                  {b.monthPaidLabel}
-                </Text>
-                <Text variant="caption" style={{ color: mutedColor }}>
-                  {b.amountLabel} {billCadences.find((c) => c.value === b.cadence)?.label.toLowerCase()}
-                </Text>
-              </View>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {error ? (
-        <Text variant="secondary" style={{ color: "#b91c1c" }}>
-          {error}
-        </Text>
+    <View className="gap-6">
+      {bills.length ? (
+        <FinanceCard>
+          <FinanceHeadline label="Monthly bills" value={money(expected)}
+            detail={`${money(paid)} paid in ${summary.label}`} />
+          {expected > 0 ? <ProgressBar value={Math.min(1, paid / expected)} /> : null}
+        </FinanceCard>
       ) : null}
+      <FinanceSection title="Your bills">
+        <FinanceCard flush>
+          {bills.length === 0 ? (
+            <FinanceEmpty title="No bills yet" detail="Add rent, subscriptions, and other recurring payments." />
+          ) : bills.map((b, i) => {
+            const archived = "isActive" in b && b.isActive === false;
+            return (
+              <FinanceRow key={b.id} divider={i > 0} title={b.name}
+                subtitle={archived ? "Archived" : [b.categoryName, b.nextDate ? `Due ${financeDate(b.nextDate)}` : "No due date"].join(" · ")}
+                value={money(b.amount)}
+                valueDetail={b.monthPaid > 0 ? `${money(b.monthPaid)} paid` : cadenceLabel(b.cadence)}
+                disabled={unavailable} onPress={archived ? undefined : () => openForm(b)} />
+            );
+          })}
+          <FinanceAddRow label="Add bill" divider disabled={unavailable} onPress={() => openForm(null)} />
+        </FinanceCard>
+      </FinanceSection>
 
-      {showAdd ? (
-        <View
-          style={{
-            gap: 8,
-            borderTopWidth: 1,
-            borderTopColor: borderColor,
-            paddingTop: 12,
-          }}
-        >
-          {editing ? <Text variant="caption" tone="muted">Past payments won’t change.</Text> : null}
-          <TextField
-            size="compact"
-            value={name}
-            onChangeText={setName}
-            placeholder="Bill name"
-          />
-          <BillFields amount={amount} setAmount={setAmount} nextDate={nextDate} setNextDate={setNextDate}
-            cadence={cadence} setCadence={setCadence} categoryId={categoryId} setCategoryId={setCategoryId}
-            options={options} />
-          <Pressable
-            onPress={() => void onAdd()}
-            disabled={busy || unavailable}
-            style={{ opacity: busy || unavailable ? 0.45 : 1 }}
-          >
-            <Text variant="body" weight="semibold">
-              {busy ? "Saving…" : "Save bill"}
-            </Text>
-          </Pressable>
-          <Pressable disabled={busy} onPress={closeForm}>
-            <Text variant="secondary" style={{ color: mutedColor }}>
-              Cancel
-            </Text>
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable disabled={unavailable} onPress={() => setShowAdd(true)}>
-          <Text variant="body" weight="medium">
-            Add bill
-          </Text>
-        </Pressable>
-      )}
+      <FinanceSheet open={open} onClose={() => { if (!busy) setOpen(false); }} title={editing ? "Edit bill" : "Add bill"}>
+        {editing ? <Text variant="secondary">Past payments won’t change.</Text> : null}
+        <TextField label="Name" accessibilityLabel="Bill name" size="compact" value={name} onChangeText={setName}
+          placeholder="e.g. Rent" />
+        <BillFields amount={amount} setAmount={setAmount} nextDate={nextDate} setNextDate={setNextDate}
+          cadence={cadence} setCadence={setCadence} categoryId={categoryId} setCategoryId={setCategoryId}
+          options={options} />
+        {error ? <Text variant="secondary" tone="destructive">{error}</Text> : null}
+        <Button label="Save bill" loading={busy} disabled={unavailable} onPress={() => void onSave()} />
+        {editing ? (
+          <Button label="Archive bill" variant="ghost" disabled={busy || unavailable}
+            onPress={() => confirmAction("Archive bill?", editing.name, "Archive", () => void onArchive(editing.id))} />
+        ) : null}
+      </FinanceSheet>
     </View>
   );
 }

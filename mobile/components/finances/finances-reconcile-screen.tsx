@@ -13,7 +13,8 @@ function paramOne(value: string | string[] | undefined): string | undefined {
 
 /** Dedicated Reconcile screen reached from Needs attention, Accounts, or ... menu. */
 export function FinancesReconcileScreen() {
-  const params = useLocalSearchParams<{ accountId?: string | string[] }>();
+  const params = useLocalSearchParams<{ accountId?: string | string[]; tab?: string | string[] }>();
+  const initialTab = paramOne(params.tab) === "statements" ? "statements" : "review";
   const initialAccountId = paramOne(params.accountId) ?? "";
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -30,10 +31,11 @@ export function FinancesReconcileScreen() {
           gap: 12,
         }}
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <OfflineBanner compact className="px-0" />
-        <FinancesReconcilePanel initialAccountId={initialAccountId} />
+        <FinancesReconcilePanel initialAccountId={initialAccountId} initialTab={initialTab} />
       </ScrollView>
     </ScreenChrome>
   );

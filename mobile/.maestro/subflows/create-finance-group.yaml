@@ -1,12 +1,17 @@
-# Finances hub → Accounts → create group ${E2E_GROUP}.
+# Finances hub → Categories → create group ${E2E_GROUP}.
 appId: com.tonicagentic.pearl
 ---
 - runFlow: open-finances-accounts.yaml
-- tapOn: "Group name"
-- inputText: "${E2E_GROUP}"
-- tapOn:
-    text: "Add group"
-    index: 1
+- tapOn: "Add group"
 - extendedWaitUntil:
-    visible: "${E2E_GROUP}"
+    visible: "New group"
+    timeout: 10000
+- tapOn: "Name"
+- inputText: "${E2E_GROUP}"
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible: "New group"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${E2E_GROUP}"
     timeout: 20000

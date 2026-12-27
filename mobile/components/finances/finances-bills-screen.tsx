@@ -1,16 +1,13 @@
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { ActivityIndicator, RefreshControl, ScrollView } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
+import { FINANCE_GUTTER } from "@/components/finances/finance-ui";
 import { FinancesPlanPanel } from "@/components/finances/finances-plan-panel";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
-import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
-import { IconButton } from "@/components/ui/icon-button";
-import { Text } from "@/components/ui/text";
 import { ErrorState } from "@/components/ui/error-state";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
@@ -20,29 +17,18 @@ import { useNetworkStatus } from "@/src/network-status";
 import { fetchMonthSpendSummary } from "@/src/finances-client";
 import { queryKeys } from "@/src/query-client";
 
-const FINANCES_STALE_MS = 5 * 60_000;
+const FINANCES_STALE_MS = 30_000;
 
-/** Dedicated Bills & Plan drill-down screen (recurring bills + 30/90d cash plan). */
+/** Recurring bills, upcoming payments, and suggested bills. */
 export function FinancesBillsScreen() {
   const { offline } = useNetworkStatus();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ year?: string; month?: string }>();
-  const [{ year, month }, setPeriod] = useState(() => {
+  const [refreshing, setRefreshing] = useState(false);
+  const [{ year, month }] = useState(() => {
     const d = new Date();
-    const y = Number(params.year);
-    const m = Number(params.month);
-    return {
-      year: Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : d.getFullYear(),
-      month: Number.isInteger(m) && m >= 1 && m <= 12 ? m : d.getMonth() + 1,
-    };
+    return { year: d.getFullYear(), month: d.getMonth() + 1 };
   });
-  const shiftMonth = (delta: number) => {
-    const d = new Date(year, month - 1 + delta, 1);
-    setPeriod({ year: d.getFullYear(), month: d.getMonth() + 1 });
-  };
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
+  const backgroundColor = useCSSVariable("--color-background") as string | undefined;
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.financesMonth(year, month, undefined),
@@ -52,30 +38,23 @@ export function FinancesBillsScreen() {
   });
 
   return (
-    <ScreenChrome title="Bills & Plan" leading="back">
+    <ScreenChrome title="Bills" leading="back">
       <ScrollView
         style={{ flex: 1, backgroundColor }}
         contentContainerStyle={{
-          paddingHorizontal: 20,
+          paddingHorizontal: FINANCE_GUTTER,
           paddingTop: 8,
           paddingBottom: hubListContentBottom({ withFab: false }),
-          gap: 20,
+          gap: 24,
         }}
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => {
+          setRefreshing(true);
+          void invalidateFinanceQueries(queryClient).finally(() => setRefreshing(false));
+        }} />}
       >
         <OfflineBanner compact className="px-0" />
-        <View className="flex-row items-center justify-between">
-          <IconButton label="Previous month" icon={ChevronLeftIcon} size="sm" onPress={() => shiftMonth(-1)} />
-          <Text variant="label" weight="semibold">
-            {new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-          </Text>
-          <IconButton label="Next month" icon={ChevronRightIcon} size="sm" onPress={() => shiftMonth(1)} />
-        </View>
-        <Text variant="caption" tone="muted">
-          Posted USD payments and spending across all accounts. Upcoming dates and goals are current.
-        </Text>
-
         {summaryQuery.isError && !offline ? (
           <RetryBanner message="Couldn’t refresh bills." onPress={() => void summaryQuery.refetch()} />
         ) : null}
@@ -86,9 +65,7 @@ export function FinancesBillsScreen() {
           />
         ) : offline ? <ErrorState variant="offline" compact /> : summaryQuery.isPending ? <ActivityIndicator /> : null}
 
-        <View className="gap-2">
-          <FinancesPlanPanel year={year} month={month} />
-        </View>
+        <FinancesPlanPanel year={year} month={month} categories={summaryQuery.data?.billCategoryOptions} />
       </ScrollView>
     </ScreenChrome>
   );

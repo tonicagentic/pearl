@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectBillClustersFromTxns } from "../lib/finance/bill-detect-core.ts";
+import { detectBillClustersFromTxns, strongestPerMerchant } from "../lib/finance/bill-detect-core.ts";
 import { coveredByBill, matchSeries, resolveForecast, upcomingBillEstimates } from "../lib/finance/bill-forecast.ts";
 import { validateBillFields, validatePredictionEdit } from "../lib/finance/bill-input.ts";
 import { runBillDetectPass } from "../lib/finance/bill-detect.ts";
@@ -68,6 +68,38 @@ test("estimated subtotals use the entire selected window, not just visible rows"
   assert.equal(result.upcomingNext30Days.estimatedTotal, 10.11);
   assert.equal(result.upcomingNext90Days.estimatedTotal, 25.33);
   assert.equal(result.upcomingNext90Days.total, 55.33);
+  assert.equal(result.upcomingNext30Days.unpricedCount, 0);
+  assert.equal(summarizeUpcoming([{ date: "2026-04-10", amount: null }], today).upcomingNext30Days.unpricedCount, 1);
+});
+
+test("savings are excluded and everyday purchases stay suggestions", () => {
+  const tagged = (categorySlug: string | null, groupSlug = "food") =>
+    detectBillClustersFromTxns(charges().map((t) => ({ ...t, categorySlug, groupSlug })));
+  assert.equal(tagged("retirement", "savings-investments").length, 0);
+  assert.equal(tagged("streaming", "subscriptions")[0]!.regular, true);
+  for (const slug of ["coffee", "restaurants", "groceries", "rideshare", "fuel", null]) {
+    const [cluster] = tagged(slug);
+    assert.equal(resolveForecast(cluster!, empty, today)?.estimated, false);
+  }
+});
+
+test("weekly series and noisy merchants need more history", () => {
+  const weeks = ["03-01", "03-08", "03-15", "03-22", "03-29"];
+  assert.equal(detectBillClustersFromTxns(charges(-10, "bank", weeks.slice(1))).length, 0);
+  assert.equal(detectBillClustersFromTxns(charges(-10, "bank", weeks))[0]!.cadence, "weekly");
+  const noise = [31, 47, 63, 89, 120].map((n, i) => charges(-n, "bank", [`02-${10 + i}`])[0]!);
+  assert.equal(detectBillClustersFromTxns([...charges(), ...noise]).length, 0);
+  const [longer] = detectBillClustersFromTxns([...charges(-10, "bank", ["01-05", "02-05", "03-05", "04-05"]), ...noise]);
+  assert.equal(longer!.hitCount, 4);
+  assert.equal(longer!.regular, false);
+});
+
+test("one suggestion remains for each merchant and account", () => {
+  const clusters = detectBillClustersFromTxns([
+    ...charges(), ...charges(-20, "bank", ["01-05", "02-18", "03-05"]), ...charges(-10, "card"),
+  ]);
+  assert.equal(clusters.length, 3);
+  assert.deepEqual(strongestPerMerchant(clusters).map((c) => [c.accountId, c.amount]).sort(), [["bank", 10], ["card", 10]]);
 });
 
 test("reject invalid confirmed and forecast bill edits", () => {

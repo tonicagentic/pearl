@@ -17,3 +17,34 @@ export function useFinancePush() {
     [],
   );
 }
+
+export const FINANCES_UNCATEGORIZED_ID = "uncategorized";
+
+export function financesCategoryHref(opts: {
+  categoryId: string | null | undefined;
+  year: number;
+  month: number;
+}) {
+  const id =
+    opts.categoryId && opts.categoryId.trim()
+      ? opts.categoryId.trim()
+      : FINANCES_UNCATEGORIZED_ID;
+  const p = new URLSearchParams();
+  p.set("year", String(opts.year));
+  p.set("month", String(opts.month));
+  return `/finances/categories/${encodeURIComponent(id)}?${p.toString()}`;
+}
+
+export function financesGroupHref(opts: {
+  year: number;
+  month: number;
+  groupId?: string | null;
+  groupName?: string | null;
+}) {
+  const p = new URLSearchParams();
+  p.set("year", String(opts.year));
+  p.set("month", String(opts.month));
+  if (opts.groupId) p.set("groupId", opts.groupId);
+  if (opts.groupName) p.set("groupName", opts.groupName);
+  return `/finances/group?${p.toString()}`;
+}

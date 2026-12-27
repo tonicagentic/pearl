@@ -11,6 +11,8 @@ import { queryKeys } from "./query-client";
 // The short window covers bank delays and deferred classification.
 const DELAYS = [3000, 5000, 10000, 20000, 30000];
 const LATE_READ_BACKOFF = 30_000;
+// Read-only follow-ups while a bank is still preparing its history.
+const SLOW_DELAYS = [60_000, 90_000, 120_000, 180_000];
 
 const isImporting = (feed: BankFeed) => feed.status === "importing" || feed.status === "syncing";
 function reclaimAt(feed: BankFeed) {
@@ -30,6 +32,7 @@ export function useBankProgress(feeds: BankFeed[], offline: boolean) {
     let disposed = false;
     let checking = false;
     let step = 0;
+    let slowStep = 0;
     let lateReadFailures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempted = new Set<string>();
@@ -37,10 +40,11 @@ export function useBankProgress(feeds: BankFeed[], offline: boolean) {
     const accounts = () =>
       client.getQueryData<Awaited<ReturnType<typeof fetchFinanceAccounts>>>(queryKeys.financesAccounts);
 
-    async function check(quick: boolean) {
+    async function check(quick: boolean, slow = false) {
       if (!active()) return;
       checking = true;
       if (quick) step++;
+      if (slow) slowStep++;
       const previous = accounts();
       try {
         const next = await client.fetchQuery({
@@ -67,7 +71,7 @@ export function useBankProgress(feeds: BankFeed[], offline: boolean) {
         if (!waiting.length && !recent) step = DELAYS.length;
       } catch {
         // Keep the last good data and allow one backed-off retry of the late read.
-        if (!quick) lateReadFailures++;
+        if (!quick && !slow) lateReadFailures++;
       } finally {
         checking = false;
         schedule();
@@ -84,9 +88,13 @@ export function useBankProgress(feeds: BankFeed[], offline: boolean) {
       if (lateReadFailures >= 2) return;
       const next = Math.min(Infinity, ...(accounts()?.feeds ?? [])
         .filter(f => isImporting(f) && !attempted.has(f.id)).map(reclaimAt));
-      if (Number.isFinite(next)) {
-        const delay = Math.max(next - Date.now(), lateReadFailures ? LATE_READ_BACKOFF : 0);
-        timer = setTimeout(() => void check(false), delay);
+      const waiting = (accounts()?.feeds ?? []).some(f => isBankPending(f) && !isImporting(f));
+      const slowDelay = waiting && slowStep < SLOW_DELAYS.length ? SLOW_DELAYS[slowStep] : Infinity;
+      const leaseDelay = Number.isFinite(next) ? Math.max(next - Date.now(), lateReadFailures ? LATE_READ_BACKOFF : 0) : Infinity;
+      if (slowDelay < leaseDelay) {
+        timer = setTimeout(() => void check(false, true), slowDelay);
+      } else if (Number.isFinite(leaseDelay)) {
+        timer = setTimeout(() => void check(false), leaseDelay);
       }
     }
     schedule();

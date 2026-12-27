@@ -8,6 +8,8 @@ import {
   type FinancesTxnListFilters,
 } from "@/components/finances/finances-transaction-list";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { PlusIcon } from "@/components/ui/icons";
+import { useFinanceState } from "@/src/offline/finance-query";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 function paramOne(value: string | string[] | undefined): string | undefined {
@@ -52,14 +54,19 @@ function TransactionRegister({ initial }: { readonly initial: FinancesTxnListFil
   const backgroundColor = useCSSVariable("--color-background") as string | undefined;
   const [filters, setFilters] = useState(initial);
   const headerHeight = useStableHeaderHeight();
+  const { ready } = useFinanceState();
+  const [adding, setAdding] = useState(false);
 
   return (
-    <ScreenChrome title="Transactions" leading="back">
+    <ScreenChrome title="Transactions" leading="back" actions={[{ label: "Add transaction", systemImage: "plus",
+      icon: PlusIcon, hidden: !ready, onPress: () => setAdding(true) }]}>
       <View style={{ flex: 1, backgroundColor, paddingTop: headerHeight }}>
         <FinancesTransactionList
           filters={filters}
           onFiltersChange={setFilters}
-          contentContainerStyle={{ paddingTop: 8 }}
+          adding={adding}
+          onAdded={() => setAdding(false)}
+          contentContainerStyle={{ paddingTop: 4 }}
         />
       </View>
     </ScreenChrome>

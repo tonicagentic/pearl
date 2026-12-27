@@ -1,27 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
-  LandmarkIcon,
-  PlusIcon,
-} from "@/components/ui/icons";
-import { useCSSVariable } from "uniwind";
+import { LandmarkIcon, PlusIcon, WalletIcon } from "@/components/ui/icons";
 
 import { BankChangeReview } from "./bank-change-review";
-import { Icon } from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
+import { FinanceTargetPicker } from "./finance-target-picker";
+import { FinanceButton as Button, Disclosure, FinanceCard, FinanceDivider, FinanceIcon, FinanceRow, FinanceSection, humanize } from "./finance-ui";
 import { Text } from "@/components/ui/text";
 import { authedJson } from "@/src/http";
 import { useAuth } from "@/src/auth";
@@ -48,41 +34,19 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 
-const CONNECTIONS_STALE_MS = 5 * 60_000;
+const CONNECTIONS_STALE_MS = 30_000;
 
 function needsAttention(feed: BankFeed) {
   const action = plaidRecoveryAction(feed);
   return action === "Reconnect" || action === "Retry sync" || Boolean(feed.newAccountsAvailable);
 }
 
-function ConnectionDisclosure({
-  label,
-  open,
-  onPress,
-}: {
-  label: string;
-  open: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: open }}
-      onPress={onPress}
-      className="min-h-11 flex-row items-center justify-between gap-3 active:opacity-70"
-    >
-      <Text variant="detail" weight="medium" className="flex-1">{label}</Text>
-      <Icon as={open ? ChevronUpIcon : ChevronDownIcon} className="size-4 text-muted-foreground" />
-    </Pressable>
-  );
-}
-
 export function FinancesConnectionsPanel({
-  onReconcileAccount,
+  onOpenAccounts,
   onLinked,
   hideHeader = false,
 }: {
-  readonly onReconcileAccount?: (accountId: string) => void;
+  readonly onOpenAccounts?: () => void;
   /** Advance onboarding after a successful link or retry. */
   readonly onLinked?: () => void;
   readonly hideHeader?: boolean;
@@ -91,17 +55,9 @@ export function FinancesConnectionsPanel({
   const { viewerName } = useAuth();
   const queryClient = useQueryClient();
   const [entityId, setEntityId] = useState("");
-  const [entityPickerOpen, setEntityPickerOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ id: string; message: string } | null>(null);
-  const [expandedFeed, setExpandedFeed] = useState<string | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
-  const [showBankChanges, setShowBankChanges] = useState(false);
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const linkSpinnerColor = useCSSVariable("--color-background") as string | undefined;
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.financesAccounts,
@@ -294,201 +250,89 @@ export function FinancesConnectionsPanel({
     error;
 
   return (
-    <View className="gap-5 pb-4">
+    <View className="gap-6 pb-4">
       {hideHeader ? null : (
-        <Text variant="secondary" tone="muted" className="px-1 text-[14px]">
-          Securely connect banks and cards through Plaid to sync balances and
-          transactions.
+        <Text variant="secondary" className="px-1">
+          Banks connect securely through Plaid so Pearl can keep balances and transactions up to date.
         </Text>
       )}
 
       {showError ? (
-        <View className="rounded-2xl bg-rose-500/10 px-4 py-3">
-          <Text variant="secondary" className="text-rose-600 dark:text-rose-400">
+        <FinanceCard className="items-start gap-2">
+          <Text variant="secondary" tone="destructive">
             {error ??
               queryErrorMessage(
                 accountsQuery.error || entitiesQuery.error,
-                "Could not load connections.",
+                "Couldn’t load connections.",
               )}
           </Text>
-          <Button label="Reload connections" variant="ghost" size="sm"
+          <Button label="Reload connections" variant="secondary" size="sm"
             disabled={offline || busy !== null || accountsFetching || entitiesFetching}
             onPress={() => {
               setError(null);
               void Promise.all([refetchAccounts(), refetchEntities()]);
             }} />
-        </View>
+        </FinanceCard>
       ) : null}
 
+      {accountsQuery.isPending && !accountsQuery.data ? <ActivityIndicator /> : null}
+      {bankChangeCount > 0 ? (
+        <FinanceSection title={`Bank changes to review (${bankChangeCount})`}>
+          <BankChangeReview />
+        </FinanceSection>
+      ) : archived.length > 0 ? <BankChangeReview hideEmpty /> : null}
       {renderFeeds("Needs attention", attentionFeeds)}
-      {(archived.length > 0 || bankChangeCount > 0) ? (
-        <View className="gap-2">
-          <View className="rounded-2xl border border-border/50 bg-card px-4">
-            <ConnectionDisclosure
-              label={`Bank changes to review${bankChangeCount ? ` (${bankChangeCount})` : ""}`}
-              open={showBankChanges}
-              onPress={() => setShowBankChanges((open) => !open)}
-            />
-          </View>
-          {showBankChanges ? <BankChangeReview /> : null}
-        </View>
-      ) : null}
       {renderFeeds(attentionFeeds.length ? "Other connections" : "Your connections", otherFeeds)}
 
-      {/* Primary connect actions */}
-      <View className="gap-2.5">
-        {entities.length > 1 ? entityPicker() : null}
+      <View className="gap-3">
+        {entities.length > 1 ? (
+          <FinanceTargetPicker label="Owner for new accounts" allowEmpty={false} value={selectedEntity}
+            onChange={setEntityId}
+            options={entities.map(e => ({ id: e.id, name: e.name, groupName: humanize(e.taxClass) }))} />
+        ) : null}
         {offline || (selectedEntityObj && entities.length < 2) ? (
-          <Text variant="caption" tone="muted">
+          <Text variant="caption" className="px-1">
             {offline ? "Connect to the internet to manage banks." : `New accounts belong to ${selectedEntityObj?.name}.`}
           </Text>
         ) : null}
         {hideHeader && feeds.some(feed => ["Connected", "Waiting for bank", "Linked"].includes(bankProgress(feed))) && onLinked ? (
-          <Pressable accessibilityRole="button" onPress={onLinked} className="py-3">
-            <Text variant="body" weight="medium">Continue with linked accounts</Text>
-          </Pressable>
+          <Button label="Continue with linked accounts" variant="secondary" onPress={onLinked} />
         ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Link bank"
-          disabled={offline || busy !== null || entitiesQuery.isPending}
-          onPress={() => void onLink()}
-          className="bg-foreground flex-row items-center justify-center gap-2 rounded-full py-3.5 active:opacity-80"
-          style={{ opacity: busy !== null && busy !== "link" ? 0.5 : 1 }}
-        >
-          {busy === "link" ? (
-            <ActivityIndicator size="small" color={linkSpinnerColor} />
-          ) : (
-            <Icon as={PlusIcon} className="text-background size-4" />
-          )}
-          <Text
-            variant="label"
-            weight="semibold"
-            className="text-background text-[15px]"
-          >
-            Link bank
-          </Text>
-        </Pressable>
-
+        <Button label="Link bank" icon={PlusIcon} loading={busy === "link"}
+          disabled={offline || busy !== null || entitiesQuery.isPending} onPress={() => void onLink()} />
         {sandbox ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add sandbox bank"
-            disabled={offline || busy !== null}
-            onPress={() => void onSandbox()}
-            className="border-border/60 bg-card flex-row items-center justify-center gap-2 rounded-full border py-3 active:opacity-75"
-            style={{ opacity: busy !== null && busy !== "sandbox" ? 0.5 : 1 }}
-          >
-            {busy === "sandbox" ? (
-              <ActivityIndicator size="small" color={mutedColor} />
-            ) : null}
-            <Text variant="secondary" weight="medium" tone="default">
-              Add sandbox bank
-            </Text>
-          </Pressable>
+          <Button label="Add sandbox bank" variant="secondary" loading={busy === "sandbox"}
+            disabled={offline || busy !== null} onPress={() => void onSandbox()} />
         ) : null}
       </View>
 
-      {/* Accounts list */}
-      <View className="gap-2">
-        <View className="flex-row items-baseline justify-between px-1">
-          <Text variant="secondary" weight="semibold" tone="muted">
-            Accounts
-          </Text>
-          {accounts.length > 0 ? (
-            <Text variant="caption" tone="muted">
-              {accounts.length}
-            </Text>
-          ) : null}
-        </View>
-
-        <View className="border-border/50 bg-card overflow-hidden rounded-[20px] border">
-          {accountsQuery.isPending && !accountsQuery.data ? (
-            <View className="items-center py-6">
-              <ActivityIndicator color={mutedColor} />
-            </View>
-          ) : accounts.length === 0 ? (
-            <View className="px-4 py-5">
-              <Text variant="secondary" tone="muted">
-                No accounts connected yet.
-              </Text>
-            </View>
-          ) : (
-            accounts.map((a, index) => (
-              <View key={a.id}>
-                {index > 0 ? (
-                  <View
-                    className="bg-border/60 mx-4"
-                    style={{ height: StyleSheet.hairlineWidth }}
-                  />
-                ) : null}
-                <Pressable
-                  accessibilityRole={onReconcileAccount ? "button" : undefined}
-                  disabled={!onReconcileAccount}
-                  onPress={() => onReconcileAccount?.(a.id)}
-                  className="flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
-                >
-                  <View className="min-w-0 flex-1 gap-0.5">
-                    <Text
-                      variant="body"
-                      weight="medium"
-                      numberOfLines={1}
-                      className="text-[15px] leading-[20px]"
-                    >
-                      {a.name}
-                    </Text>
-                    <Text variant="caption" tone="muted" numberOfLines={1}>
-                      {a.institutionName ?? a.sourceLabel}
-                      {a.needsReconcile
-                        ? ` · ${a.unclearedCount} uncleared`
-                        : ""}
-                    </Text>
-                  </View>
-                  <Text
-                    variant="body"
-                    weight="semibold"
-                    className="shrink-0 text-[15px]"
-                  >
-                    {a.balanceLabel}
-                  </Text>
-                  {onReconcileAccount ? (
-                    <Icon as={ChevronRightIcon} className="size-4 text-muted-foreground" />
-                  ) : null}
-                </Pressable>
-              </View>
-            ))
-          )}
-        </View>
-      </View>
+      {onOpenAccounts && accounts.length > 0 ? (
+        <FinanceCard flush>
+          <FinanceRow title="View accounts" leading={<FinanceIcon icon={WalletIcon} />}
+            subtitle={`${accounts.length} ${accounts.length === 1 ? "account" : "accounts"}`} onPress={onOpenAccounts} />
+        </FinanceCard>
+      ) : null}
 
       {archived.length > 0 && (
-        <View className="gap-2">
-          <View className="rounded-2xl border border-border/50 bg-card px-4">
-            <ConnectionDisclosure
-              label={`Archived accounts (${archived.length})`}
-              open={showArchived}
-              onPress={() => setShowArchived((open) => !open)}
-            />
-          </View>
-          {showArchived ? (
-            <View className="gap-2">
-              <Text variant="caption" tone="muted" className="px-1">
-                History stays in reports. To reconnect, select all accounts from the original connection.
-              </Text>
-              {archived.map((a) => (
-                <View key={a.id} className="gap-2 rounded-2xl border border-border/50 bg-card p-4">
-                  <Text weight="medium">{a.name} · {a.entityName}</Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    <Button label="Relink bank" size="sm" variant="secondary" disabled={offline || busy !== null}
-                      onPress={() => void onLink(undefined, a)} />
-                    <Button label="Delete archive…" size="sm" variant="ghost" disabled={offline || busy !== null}
-                      onPress={() => deleteArchive(a.id, `${a.name} · ${a.entityName}`)} />
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </View>
+        <Disclosure label={`Archived accounts (${archived.length})`}>
+          <Text variant="caption" className="px-1">
+            History stays in reports. To reconnect, select all accounts from the original connection.
+          </Text>
+          {archived.map((a) => (
+            <FinanceCard key={a.id} className="gap-2">
+              <View>
+                <Text variant="detail" weight="medium">{a.name}</Text>
+                <Text variant="caption">{a.entityName}</Text>
+              </View>
+              <View className="flex-row flex-wrap gap-2">
+                <Button label="Relink bank" size="sm" variant="secondary" disabled={offline || busy !== null}
+                  onPress={() => void onLink(undefined, a)} />
+                <Button label="Delete archive…" size="sm" variant="ghost" disabled={offline || busy !== null}
+                  onPress={() => deleteArchive(a.id, `${a.name} · ${a.entityName}`)} />
+              </View>
+            </FinanceCard>
+          ))}
+        </Disclosure>
       )}
     </View>
   );
@@ -496,52 +340,27 @@ export function FinancesConnectionsPanel({
   function renderFeeds(title: string, rows: BankFeed[]) {
     if (!rows.length) return null;
     return (
-      <View className="gap-2">
-        <Text accessibilityRole="header" variant="secondary" weight="semibold" tone="muted" className="px-1">
-          {title}
-        </Text>
-        <View className="overflow-hidden rounded-[20px] border border-border/50 bg-card">
+      <FinanceSection title={title}>
+        <FinanceCard flush>
           {rows.map((feed, index) => {
             const state = bankProgress(feed);
             const action = plaidRecoveryAction(feed);
             const editing = action === "Reconnect" ||
               (action !== "Retry sync" && state !== "Importing" && Boolean(feed.newAccountsAvailable));
             const label = editing && action !== "Reconnect" ? "Choose accounts" : action;
-            const expanded = expandedFeed === feed.id;
             return (
               <View key={feed.id}>
-                {index > 0 ? <View className="mx-4 bg-border/60" style={{ height: StyleSheet.hairlineWidth }} /> : null}
-                <View className="gap-2 px-4 pt-4 pb-1">
+                {index > 0 ? <FinanceDivider /> : null}
+                <View className="gap-3 p-4">
                   <View className="flex-row items-center gap-3">
-                    <View className="size-9 shrink-0 items-center justify-center rounded-full bg-muted">
-                      <Icon as={LandmarkIcon} className="size-4 text-foreground" />
-                    </View>
+                    <FinanceIcon icon={LandmarkIcon} tone={needsAttention(feed) ? "warning" : "muted"} />
                     <View className="min-w-0 flex-1 gap-0.5">
-                      <Text variant="body" weight="semibold">{feed.institutionName}</Text>
-                      <Text variant="caption" tone={needsAttention(feed) ? "default" : "muted"}>
+                      <Text variant="detail" weight="semibold" numberOfLines={1}>{feed.institutionName}</Text>
+                      <Text variant="secondary" tone={needsAttention(feed) ? "default" : "muted"}>
                         {state} · {feed.accountCount} {feed.accountCount === 1 ? "account" : "accounts"}
                       </Text>
                     </View>
-                  </View>
-                  <View className="gap-1">
-                    <Text variant="caption" tone="muted">
-                      Last checked by bank: {bankTimestamp(feed.lastSuccessfulUpdate)}
-                    </Text>
-                    <Text variant="caption" tone="muted">
-                      Last imported by Pearl: {feed.lastSyncedAt ? bankTimestamp(feed.lastSyncedAt) : "Not yet"}
-                    </Text>
-                    {feed.newAccountsAvailable ? <Text variant="caption" weight="medium">New accounts available</Text> : null}
-                    {feed.reviewCount ? (
-                      <Text variant="caption" weight="medium">
-                        {feed.reviewCount} bank {feed.reviewCount === 1 ? "change" : "changes"} to review
-                      </Text>
-                    ) : null}
-                    {notice?.id === feed.id ? (
-                      <Text accessibilityLiveRegion="polite" variant="caption" tone="muted">{notice.message}</Text>
-                    ) : null}
-                  </View>
-                  <View className="items-start">
-                    <Button
+                    <Button size="sm"
                       label={busy === `sync:${feed.id}` ? "Checking…" : label}
                       accessibilityLabel={`${label} for ${feed.institutionName}`}
                       variant="secondary"
@@ -549,33 +368,41 @@ export function FinancesConnectionsPanel({
                       onPress={() => void (editing ? onLink(feed.id) : onSync(feed.id, action !== "Check status"))}
                     />
                   </View>
-                  <View className="border-t border-border/50">
-                    <ConnectionDisclosure
-                      label={`Manage ${feed.institutionName}`}
-                      open={expanded}
-                      onPress={() => setExpandedFeed(expanded ? null : feed.id)}
-                    />
-                    {expanded ? (
-                      <View className="flex-row flex-wrap gap-2 pb-3">
-                        {action !== "Reconnect" && !editing ? (
-                          <Button label="Manage accounts" size="sm" variant="secondary"
-                            disabled={offline || busy !== null || state === "Importing"}
-                            onPress={() => void onLink(feed.id)} />
-                        ) : null}
-                        <Button label={busy === `remove:${feed.id}` ? "Disconnecting…" : "Disconnect…"}
-                          accessibilityLabel={`Disconnect ${feed.institutionName}`}
-                          size="sm" variant="ghost"
-                          disabled={offline || busy !== null || !accountsQuery.data?.archivedAccounts}
-                          onPress={() => disconnect(feed)} />
-                      </View>
+                  <View className="gap-0.5">
+                    <Text variant="caption">Last checked by bank: {bankTimestamp(feed.lastSuccessfulUpdate)}</Text>
+                    <Text variant="caption">
+                      Last imported by Pearl: {feed.lastSyncedAt ? bankTimestamp(feed.lastSyncedAt) : "Not yet"}
+                    </Text>
+                    {feed.newAccountsAvailable ? <Text variant="caption" weight="medium" tone="default">New accounts available</Text> : null}
+                    {feed.reviewCount ? (
+                      <Text variant="caption" weight="medium" tone="default">
+                        {feed.reviewCount} bank {feed.reviewCount === 1 ? "change" : "changes"} to review
+                      </Text>
+                    ) : null}
+                    {notice?.id === feed.id ? (
+                      <Text accessibilityLiveRegion="polite" variant="caption">{notice.message}</Text>
                     ) : null}
                   </View>
+                  <Disclosure label={`Manage ${feed.institutionName}`}>
+                    <View className="flex-row flex-wrap gap-2">
+                      {action !== "Reconnect" && !editing ? (
+                        <Button label="Manage accounts" size="sm" variant="secondary"
+                          disabled={offline || busy !== null || state === "Importing"}
+                          onPress={() => void onLink(feed.id)} />
+                      ) : null}
+                      <Button label={busy === `remove:${feed.id}` ? "Disconnecting…" : "Disconnect…"}
+                        accessibilityLabel={`Disconnect ${feed.institutionName}`}
+                        size="sm" variant="ghost"
+                        disabled={offline || busy !== null || !accountsQuery.data?.archivedAccounts}
+                        onPress={() => disconnect(feed)} />
+                    </View>
+                  </Disclosure>
                 </View>
               </View>
             );
           })}
-        </View>
-      </View>
+        </FinanceCard>
+      </FinanceSection>
     );
   }
 
@@ -599,78 +426,6 @@ export function FinancesConnectionsPanel({
             .finally(() => setBusy(null));
         } },
       ],
-    );
-  }
-
-  function entityPicker() {
-    return (
-        <View className="gap-2">
-          <Text
-            variant="secondary"
-            weight="semibold"
-            tone="muted"
-            className="px-1"
-          >
-            Tax entity for new links
-          </Text>
-          <View className="border-border/50 bg-card overflow-hidden rounded-[20px] border">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Choose tax entity for new links"
-              onPress={() => setEntityPickerOpen((open) => !open)}
-              className="flex-row items-center justify-between gap-3 px-4 py-3.5 active:bg-muted/50"
-            >
-              <View className="min-w-0 flex-1">
-                <Text variant="body" weight="medium" numberOfLines={1}>
-                  {selectedEntityObj
-                    ? `${selectedEntityObj.name} (${selectedEntityObj.taxClass})`
-                    : "Default entity"}
-                </Text>
-              </View>
-              <Icon
-                as={entityPickerOpen ? ChevronUpIcon : ChevronDownIcon}
-                className="text-muted-foreground size-4 shrink-0"
-              />
-            </Pressable>
-
-            {entityPickerOpen
-              ? entities.map((e) => {
-                  const isSelected = selectedEntity === e.id;
-                  return (
-                    <View key={e.id}>
-                      <View
-                        className="bg-border/60 mx-4"
-                        style={{ height: StyleSheet.hairlineWidth }}
-                      />
-                      <Pressable
-                        onPress={() => {
-                          setEntityId(e.id);
-                          setEntityPickerOpen(false);
-                        }}
-                        className="flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
-                      >
-                        <Text
-                          variant="secondary"
-                          tone="default"
-                          weight={isSelected ? "semibold" : "regular"}
-                          numberOfLines={1}
-                          className="flex-1"
-                        >
-                          {e.name} ({e.taxClass})
-                        </Text>
-                        {isSelected ? (
-                          <Icon
-                            as={CheckIcon}
-                            className="text-primary size-4 shrink-0"
-                          />
-                        ) : null}
-                      </Pressable>
-                    </View>
-                  );
-                })
-              : null}
-          </View>
-        </View>
     );
   }
 }

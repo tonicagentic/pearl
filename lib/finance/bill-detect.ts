@@ -1,6 +1,7 @@
 import {
   detectBillClustersFromTxns,
   parseSampleIds,
+  strongestPerMerchant,
   type DetectedBillCluster,
   type BillDetectTxn,
 } from "@/lib/finance/bill-detect-core";
@@ -40,6 +41,7 @@ export async function scanBillSeries(opts?: { lookbackMonths?: number; now?: Dat
         memo: true,
         categoryId: true,
         billId: true,
+        category: { select: { slug: true, group: { select: { slug: true } } } },
       },
       orderBy: [{ date: "desc" }, { id: "desc" }],
       take: 5000,
@@ -61,7 +63,10 @@ export async function scanBillSeries(opts?: { lookbackMonths?: number; now?: Dat
     payments.set(merchant, matches);
   }
   const byId = new Map(txns.map((t) => [t.id, t]));
-  const series = detectBillClustersFromTxns(txns).flatMap((cluster) => {
+  const clusters = detectBillClustersFromTxns(txns.map(({ category, ...txn }) => ({
+    ...txn, categorySlug: category === null ? null : category?.slug, groupSlug: category?.group?.slug,
+  })));
+  const series = strongestPerMerchant(clusters).flatMap((cluster) => {
     const row = matchSeries(cluster, existingSuggestions);
     if (row && row.status !== "pending") return [];
     const forecast = resolveForecast(cluster, row ?? {

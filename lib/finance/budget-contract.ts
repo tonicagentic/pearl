@@ -1,4 +1,4 @@
-import { formatReportMoney, reportMonth } from "./report-policy";
+import { formatReportMoney, reportMonth, sumMoney } from "./report-policy";
 import type { FinanceIncomeSource } from "./db/schema/finance";
 
 export type BudgetMonth = { year: number; month: number };
@@ -94,6 +94,39 @@ export function budgetSections(data: BudgetSummary) {
     category: categories.get(suggestion.categoryId)!,
   }));
   return { active, unused, suggestions };
+}
+
+export function hasBudgetTarget(row: Pick<BudgetRow, "cashPlan" | "reviewed">) {
+  return row.cashPlan > 0 || row.reviewed;
+}
+
+export function groupBudgetRows(rows: readonly BudgetRow[]) {
+  const groups = new Map<string, BudgetRow[]>();
+  for (const row of rows) {
+    const list = groups.get(row.groupName);
+    if (list) list.push(row);
+    else groups.set(row.groupName, [row]);
+  }
+  return [...groups].map(([name, items]) => ({
+    name,
+    rows: items,
+    planned: sumMoney(items.map(r => r.cashPlan)),
+    actual: sumMoney(items.map(r => r.actual)),
+  }));
+}
+
+/** Over/left only counts categories that have a target. */
+export function budgetTargets(data: Pick<BudgetSummary, "rows">) {
+  const targeted = data.rows.filter(hasBudgetTarget);
+  const untargeted = data.rows.filter(r => !hasBudgetTarget(r) && (r.actual !== 0 || r.archived));
+  const unused = data.rows.filter(r => !hasBudgetTarget(r) && r.actual === 0 && !r.archived);
+  const planned = sumMoney(targeted.map(r => r.cashPlan));
+  const actual = sumMoney(targeted.map(r => r.actual));
+  return {
+    targeted, untargeted, unused, planned, actual,
+    remaining: sumMoney([planned, -actual]),
+    untargetedActual: sumMoney(untargeted.map(r => r.actual)),
+  };
 }
 
 export function budgetTransactionsQuery(

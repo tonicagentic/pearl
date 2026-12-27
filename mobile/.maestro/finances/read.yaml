@@ -8,5 +8,5 @@ tags:
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Finances"
 - extendedWaitUntil:
-    visible: 'Finances|Spend|This month|Income|Accounts'
+    visible: 'Finances options|Overview|Spending|Connect.*'
     timeout: 20000

@@ -89,8 +89,10 @@ test("late webhook catch-up is foreground only, bounded, and never requests anot
   await hook.rerender({ offline: true });
   AppState.currentState = "active";
   await hook.rerender({ offline: false });
-  await act(async () => jest.advanceTimersByTimeAsync(180_000));
+  await act(async () => jest.advanceTimersByTimeAsync(70_000));
   expect(mockAccounts).toHaveBeenCalledTimes(5);
+  await act(async () => jest.advanceTimersByTimeAsync(900_000));
+  expect(mockAccounts).toHaveBeenCalledTimes(9);
   expect(mockCatchUp.mock.calls).toEqual([["sample", false], ["sample", false]]);
   await hook.unmount();
 });

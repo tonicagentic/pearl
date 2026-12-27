@@ -1,27 +1,44 @@
 import { useState } from "react";
-import { TextInput, View } from "react-native";
-import { Button } from "@/components/ui/button";
+import { View } from "react-native";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import type { Fields, Line } from "@/src/finance-tax-documents";
+import { FinanceTargetPicker } from "./finance-target-picker";
+import { FinanceButton as Button, ChoiceChips, FinanceDateField, financeDate, humanize, money as formatMoney } from "./finance-ui";
 
 const boxes = {
-  w2_wages: "W-2 wages · 1",
-  schedule_c: "1099-NEC · 1",
+  w2_wages: "W-2 wages (box 1)",
+  schedule_c: "1099-NEC (box 1)",
   interest: "Interest",
   tax_exempt: "Tax-exempt interest",
-  ordinary_dividends: "Total dividends · 1a",
-  qualified_dividend: "Qualified · 1b",
+  ordinary_dividends: "Total dividends (box 1a)",
+  qualified_dividend: "Qualified dividends (box 1b)",
   capital_gain: "1099-B sale",
-  federal: "Federal withheld",
-  CA: "CA withheld",
-  NY: "NY withheld",
-  CO: "CO withheld",
-  NYC: "NYC withheld",
+  federal: "Federal withholding",
+  CA: "CA withholding",
+  NY: "NY withholding",
+  CO: "CO withholding",
+  NYC: "NYC withholding",
 } as const;
 type Box = keyof typeof boxes;
 
+const statuses: Record<string, [string, BadgeTone]> = {
+  pending: ["Needs review", "warning"],
+  accepted: ["Accepted", "success"],
+  rejected: ["Excluded", "muted"],
+  committed: ["Added", "success"],
+  ready: ["Draft", "warning"],
+  failed: ["Couldn’t read", "destructive"],
+};
+
+export function TaxStatus({ status }: { status: string }) {
+  const [label, tone] = statuses[status] ?? [humanize(status), "muted"];
+  return <Badge label={label} tone={tone} className="self-center" />;
+}
+
 export function dollars(value: number | null) {
-  return value == null ? "missing" : `$${value.toFixed(2)}`;
+  return value == null ? "Missing" : formatMoney(value);
 }
 
 function boxOf(line?: Line): Box | null {
@@ -31,14 +48,22 @@ function boxOf(line?: Line): Box | null {
 
 export function BoxSummary({ line }: { line: Line }) {
   const box = boxOf(line);
+  const details = [
+    line.sourceBox,
+    box ? boxes[box] : "Choose a box",
+    line.date ? financeDate(line.date, { year: true }) : null,
+    box === "capital_gain"
+      ? `${line.term ? `${humanize(line.term)} term` : "Holding period missing"} · Proceeds ${dollars(line.proceeds)} · Basis ${dollars(line.basis)}`
+      : dollars(line.amount),
+    box === "w2_wages" ? `Box 3 ${dollars(line.ssWages)} · Box 5 ${dollars(line.medicareWages)}` : null,
+  ].filter(Boolean);
   return (
     <View className="gap-1">
-      <Text weight="medium">{line.label || line.sourceBox} · {line.status}</Text>
-      <Text variant="secondary" tone="muted">
-        {line.sourceBox ? `${line.sourceBox} · ` : ""}{box ? boxes[box] : "Choose a box"} · {line.date ? `${line.date} · ` : ""}
-        {box === "capital_gain" ? `${line.term ?? "Term missing"} · proceeds ${dollars(line.proceeds)} · basis ${dollars(line.basis)}` : dollars(line.amount)}
-        {box === "w2_wages" && ` · Box 3 ${dollars(line.ssWages)} · Box 5 ${dollars(line.medicareWages)}`}
-      </Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text variant="detail" weight="medium" className="flex-1">{line.label || line.sourceBox}</Text>
+        <TaxStatus status={line.status} />
+      </View>
+      <Text variant="secondary">{details.join(" · ")}</Text>
     </View>
   );
 }
@@ -47,12 +72,8 @@ export function TaxField({ label, value, change, numeric = false }: {
   label: string; value: string; change: (s: string) => void; numeric?: boolean;
 }) {
   return (
-    <View className="gap-1">
-      <Text variant="secondary">{label}</Text>
-      <TextInput accessibilityLabel={label} value={value} onChangeText={change} autoCorrect={false}
-        keyboardType={numeric ? "decimal-pad" : "default"}
-        className="min-h-11 rounded-xl border border-border px-3 text-foreground" />
-    </View>
+    <TextField label={label} accessibilityLabel={label} size="compact" value={value} onChangeText={change}
+      autoCorrect={false} placeholder={numeric ? "0.00" : undefined} keyboardType={numeric ? "decimal-pad" : "default"} />
   );
 }
 
@@ -61,8 +82,8 @@ function money(raw: string) {
   return Number(raw);
 }
 
-export function TaxBoxEditor({ line, busy, save, cancel }: {
-  line?: Line; busy: boolean; save: (fields: Fields) => void; cancel: () => void;
+export function TaxBoxEditor({ line, busy, save }: {
+  line?: Line; busy: boolean; save: (fields: Fields) => void;
 }) {
   const [box, setBox] = useState<Box | null>(boxOf(line));
   const [label, setLabel] = useState(line?.label ?? "");
@@ -72,7 +93,7 @@ export function TaxBoxEditor({ line, busy, save, cancel }: {
   const [proceeds, setProceeds] = useState(line?.proceeds?.toFixed(2) ?? "");
   const [basis, setBasis] = useState(line?.basis?.toFixed(2) ?? "");
   const [term, setTerm] = useState(line?.term ?? null);
-  const [date, setDate] = useState(line?.date ?? "");
+  const [date, setDate] = useState(line?.date?.slice(0, 10) ?? "");
   const [error, setError] = useState("");
   const sale = box === "capital_gain";
   function accept() {
@@ -93,39 +114,34 @@ export function TaxBoxEditor({ line, busy, save, cancel }: {
     }
   }
   return (
-    <View className="gap-3">
-      <Text weight="medium">{line ? "Check against the original" : "Add a box"}</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {(Object.keys(boxes) as Box[]).map((key) => (
-          <Button key={key} size="sm" label={boxes[key]} variant={box === key ? "primary" : "secondary"}
-            accessibilityState={{ selected: box === key }} onPress={() => setBox(key)} />
-        ))}
-      </View>
-      <TaxField label="Label (optional)" value={label} change={setLabel} />
+    <>
+      {line ? <Text variant="secondary">Check these values against the original form.</Text> : null}
+      <FinanceTargetPicker label="Box" value={box ?? ""} onChange={(next) => setBox(next as Box)} allowEmpty={false}
+        emptyLabel="Choose a box" options={(Object.keys(boxes) as Box[]).map((id) => ({ id, name: boxes[id] }))} />
       {sale ? (
         <>
-          <Text variant="secondary" tone="muted">Use one total per term. Check adjustments with your accountant. Never assume zero basis.</Text>
+          <Text variant="caption">Use one total for each holding period. Only enter a cost basis you’ve confirmed.</Text>
           <TaxField label="Proceeds" value={proceeds} change={setProceeds} numeric />
           <TaxField label="Verified cost basis" value={basis} change={setBasis} numeric />
-          <View className="flex-row gap-2">
-            {(["short", "long"] as const).map((key) => (
-              <Button key={key} size="sm" label={`${key} term`} variant={term === key ? "primary" : "secondary"} onPress={() => setTerm(key)} />
-            ))}
+          <View className="gap-1.5">
+            <Text variant="caption" weight="medium" className="px-0.5">Holding period</Text>
+            <ChoiceChips label="Holding period" value={term} onChange={setTerm}
+              options={[{ value: "short" as const, label: "Short term" }, { value: "long" as const, label: "Long term" }]} />
           </View>
         </>
-      ) : <TaxField label="Amount (USD)" value={amount} change={setAmount} numeric />}
+      ) : <TaxField label="Amount" value={amount} change={setAmount} numeric />}
       {box === "w2_wages" && (
         <>
-          <TaxField label="Social Security wages · 3" value={ss} change={setSs} numeric />
-          <TaxField label="Medicare wages · 5" value={medicare} change={setMedicare} numeric />
-          <Text variant="secondary">Add federal, state and local income tax withheld as separate boxes. Exclude payroll taxes.</Text>
+          <TaxField label="Social Security wages (box 3)" value={ss} change={setSs} numeric />
+          <TaxField label="Medicare wages (box 5)" value={medicare} change={setMedicare} numeric />
+          <Text variant="caption">Add income tax withholding as separate boxes. Leave out payroll taxes.</Text>
         </>
       )}
-      {box === "schedule_c" && <Text variant="secondary">Enter gross receipts once. Review deductions under Schedule C after posting.</Text>}
-      {(sale || date !== "") && <TaxField label="Date (YYYY-MM-DD, optional)" value={date} change={setDate} />}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      {box === "schedule_c" && <Text variant="caption">Enter gross receipts once. Add business expenses in Inputs after adding this form.</Text>}
+      {(sale || date !== "") && <FinanceDateField label="Date (optional)" value={date} onChange={setDate} optional />}
+      <TaxField label="Label (optional)" value={label} change={setLabel} />
+      {error ? <Text variant="secondary" tone="destructive" accessibilityRole="alert">{error}</Text> : null}
       <Button disabled={busy} label="Save and accept" onPress={accept} />
-      <Button disabled={busy} label="Cancel" variant="ghost" onPress={cancel} />
-    </View>
+    </>
   );
 }

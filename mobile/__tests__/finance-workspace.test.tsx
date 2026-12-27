@@ -18,6 +18,7 @@ const mockRemove = jest.fn();
 const mockSync = jest.fn();
 const mockSummary = jest.fn();
 const mockEntities = [{ id: "me", name: "Home", taxClass: "individual" }, { id: "llc", name: "Studio", taxClass: "disregarded" }];
+jest.mock("@/components/ui/platform-sheet", () => jest.requireActual("./helpers/platform-sheet"));
 jest.mock("expo-router", () => ({
   router: { push: (href: string) => mockPush(href) },
   usePathname: () => "/more/finances/spend",
@@ -80,7 +81,7 @@ test("a net-zero group keeps both cents and refunds, and drilldowns retain the r
       { ...group, categoryId: "market", name: "Market", amount: 1.12 },
     ],
   }} />);
-  expect(screen.getByLabelText("Food, $0")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Food, $0"));
   expect(screen.getByLabelText("Market, $1.12")).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Cafe, -$1.12"));
   expect(mockPush).toHaveBeenCalledWith("/finances/categories/cafe?year=2026&month=1&accountId=card&entityId=me");
@@ -94,9 +95,9 @@ test("January debit is not credited before confirmation and matches the previous
     payments: [{ id: "voucher", date: "2026-01-13", jurisdiction: "federal", amount: 350, transactionId: null }],
   });
   await render(<QueryClientProvider client={client()}><MoneyTaxesScreen /></QueryClientProvider>);
-  await screen.findByText(/Studio · IRS/);
-  await fireEvent.press(screen.getByText("Federal"));
-  await fireEvent.press(screen.getByText(/Match existing federal entry/));
+  await screen.findByText(/Studio$/);
+  await fireEvent.press(screen.getByLabelText("Paid to: Federal"));
+  await fireEvent.press(screen.getByText(/Match to Federal payment/));
   expect(mockHttp).toHaveBeenCalledTimes(1);
   expect(confirm.mock.calls[0][1]).toContain("tax year 2025");
   await act(async () => confirm.mock.calls[0][2]?.[1]?.onPress?.());
@@ -107,9 +108,9 @@ test("January debit is not credited before confirmation and matches the previous
     },
   }));
   mockHttp.mockResolvedValue({ candidates: [], payments: [] });
-  await fireEvent.press(screen.getByText("Next"));
+  await fireEvent.press(screen.getByLabelText("Next year"));
   await screen.findByText("No estimates recorded for 2026.");
-  expect(screen.queryByText(/Studio · IRS/)).toBeNull();
+  expect(screen.queryByText(/Studio$/)).toBeNull();
   expect(mockHttp).toHaveBeenCalledWith("/api/v1/tax/events?year=2026");
 });
 
@@ -119,11 +120,12 @@ test("Link cancel, OAuth return, owner choice and status check preserve the inte
   const onLinked = jest.fn();
   await render(<QueryClientProvider client={client()}><FinancesConnectionsPanel onLinked={onLinked} /></QueryClientProvider>);
   await screen.findByText(/Waiting for bank/);
+  expect(screen.queryByText(/Bank changes to review/)).toBeNull();
   expect(mockToken).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByLabelText("Link bank"));
   expect(mockExchange).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByLabelText("Choose tax entity for new links"));
-  await fireEvent.press(screen.getByText("Studio (disregarded)"));
+  await fireEvent.press(screen.getByLabelText(/^Owner for new accounts/));
+  await fireEvent.press(screen.getByRole("radio", { name: "Studio" }));
   await fireEvent.press(screen.getByLabelText("Link bank"));
   await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(1));
   expect(mockExchange).toHaveBeenCalledWith(expect.objectContaining({ entityId: "llc", publicToken: "test-public" }));
@@ -151,7 +153,7 @@ test("banks needing action appear first with separate bank and import timestamps
   expect(mockSync).toHaveBeenCalledWith("retry", true);
 });
 
-test("reconnect uses Link for the affected bank and bank changes load when expanded", async () => {
+test("reconnect uses Link for the affected bank and bank changes appear when present", async () => {
   const reconnect = { ...feed, status: "login_required", reviewCount: 1 };
   mockAccounts.mockResolvedValue({ accounts: [], archivedAccounts: [], feeds: [reconnect] });
   mockOpen.mockImplementationOnce(({ onExit }) => onExit());
@@ -160,8 +162,7 @@ test("reconnect uses Link for the affected bank and bank changes load when expan
   await fireEvent.press(await screen.findByLabelText("Reconnect for Sample"));
   expect(mockToken).toHaveBeenCalledWith("bank");
   expect(mockSync).not.toHaveBeenCalled();
-  expect(mockHttp).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByRole("button", { name: "Bank changes to review (1)" }));
+  expect(screen.getByText("Bank changes to review (1)")).toBeTruthy();
   await screen.findByText("No bank changes to review.");
   expect(mockHttp).toHaveBeenCalledWith("/api/v1/plaid/reviews?cursor=");
 });

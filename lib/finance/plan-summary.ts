@@ -31,6 +31,7 @@ export type PlanSummaryPayload = {
     ReturnType<typeof buildFuturePayload>
   >["upcomingNext30Days"];
   upcomingNext90Days: Awaited<ReturnType<typeof buildFuturePayload>>["upcomingNext90Days"];
+  confirmedUpcoming: Awaited<ReturnType<typeof buildFuturePayload>>["confirmedUpcoming"];
   envelopes: PlanEnvelopeRow[];
   envelopeTotals: {
     planned: number;
@@ -102,6 +103,7 @@ export async function buildPlanSummaryPayload(opts?: {
     upcoming: future.upcoming,
     upcomingNext30Days: future.upcomingNext30Days,
     upcomingNext90Days: future.upcomingNext90Days,
+    confirmedUpcoming: future.confirmedUpcoming,
     ...planActuals(lifestyle, goals),
     goals: goals.map((goal) => ({
       ...goal,

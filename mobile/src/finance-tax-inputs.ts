@@ -11,9 +11,9 @@ export const totals = {
   withholdingLocalYtd: "Local withholding",
 };
 export const incomeKinds = {
-  w2_wages: "W-2 wages", schedule_c: "Schedule C", interest: "Interest",
+  w2_wages: "W-2 wages", schedule_c: "Self-employment (Schedule C)", interest: "Interest",
   ordinary_dividends: "Nonqualified dividends", qualified_dividend: "Qualified dividends",
-  tax_exempt: "Tax-exempt interest", rental: "Net rental", k1_ordinary: "K-1 ordinary",
+  tax_exempt: "Tax-exempt interest", rental: "Rental income", k1_ordinary: "K-1 income",
 };
 
 export type YearSetup = Record<keyof typeof situations, boolean | null> & Record<keyof typeof totals, number> & {

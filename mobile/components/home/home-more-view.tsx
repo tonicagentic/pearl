@@ -33,7 +33,7 @@ import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { BOTTOM_CHROME_FADE } from "@/components/navigation/native-tab-layout";
 import { tabOwnedHref } from "@/src/tab-owned-href";
-const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
+const FINANCES_PREFETCH_STALE_MS = 30_000;
 
 type WorkspaceTileKey =
   | "library"

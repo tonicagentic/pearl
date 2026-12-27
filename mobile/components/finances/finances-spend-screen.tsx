@@ -2,20 +2,15 @@ import { useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ListFilterIcon,
-  XIcon,
-} from "@/components/ui/icons";
+import { ListFilterIcon, ReceiptIcon, XIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {
-  FinancesOverviewSkeleton,
-  SpendBreakdownCard,
-} from "@/components/finances/finances-overview-cards";
+  FINANCE_GUTTER, FinanceCard, FinanceHeadline, FinanceIcon, FinanceRow, FinanceSection, PeriodStepper, money,
+} from "@/components/finances/finance-ui";
+import { FinancesOverviewSkeleton } from "@/components/finances/finances-overview-cards";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
-import { useFinancePush } from "@/components/finances/finance-navigation";
+import { financesCategoryHref, useFinancePush } from "@/components/finances/finance-navigation";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import {
   ScreenChrome,
@@ -23,7 +18,6 @@ import {
 } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
-import { IconButton } from "@/components/ui/icon-button";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
@@ -32,13 +26,12 @@ import {
   fetchMonthSpendSummary,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
-import { financesCategoryHref } from "@/src/spend-sankey";
 import {
   queryErrorMessage,
   queryKeys,
 } from "@/src/query-client";
 
-const FINANCES_STALE_MS = 5 * 60_000;
+const FINANCES_STALE_MS = 30_000;
 
 function paramOne(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -106,7 +99,7 @@ export function FinancesSpendScreen() {
     if (!spendingAccounts.length && !accountId) return [];
     const items = [
       {
-        label: entityId ? "All accounts for this entity" : "All spending",
+        label: entityId ? "All accounts for this entity" : "All accounts",
         isOn: !accountId,
         onPress: () => setAccountId(""),
       },
@@ -177,7 +170,7 @@ export function FinancesSpendScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor }}
         contentContainerStyle={{
-          paddingHorizontal: 20,
+          paddingHorizontal: FINANCE_GUTTER,
           paddingTop: 8,
           paddingBottom: hubListContentBottom({ withFab: false }),
           gap: 16,
@@ -187,24 +180,9 @@ export function FinancesSpendScreen() {
       >
         <OfflineBanner compact className="px-0" />
 
-        {/* Single-row month stepper */}
-        <View className="flex-row items-center justify-between">
-          <IconButton
-            icon={ChevronLeftIcon}
-            label="Previous month"
-            onPress={() => setYm((cur) => shiftMonth(cur.year, cur.month, -1))}
-            size="sm"
-          />
-          <Text variant="label" weight="semibold" className="text-[16px]">
-            {monthTitle(ym.year, ym.month)}
-          </Text>
-          <IconButton
-            icon={ChevronRightIcon}
-            label="Next month"
-            onPress={() => setYm((cur) => shiftMonth(cur.year, cur.month, 1))}
-            size="sm"
-          />
-        </View>
+        <PeriodStepper label={monthTitle(ym.year, ym.month)}
+          onPrevious={() => setYm((cur) => shiftMonth(cur.year, cur.month, -1))}
+          onNext={() => setYm((cur) => shiftMonth(cur.year, cur.month, 1))} />
 
         {entityId ? (
           <Text variant="caption" tone="muted">{spendingAccounts[0]?.entityName ?? "Filtered entity"}</Text>
@@ -235,43 +213,28 @@ export function FinancesSpendScreen() {
           <RetryBanner message="Couldn’t load account filters." onPress={() => void accountsQuery.refetch()} />
         ) : null}
         {summary ? (
-          <View className="gap-5">
+          <View className="gap-6">
             {showError ? (
               <RetryBanner message="Couldn’t refresh spending." onPress={() => void summaryQuery.refetch()} />
             ) : null}
-            <Text variant="caption" tone="muted">
-              Posted USD lifestyle purchases, net of refunds. Transfers, taxes and Inbox are excluded.
-            </Text>
+            <FinanceCard>
+              <FinanceHeadline label="Total spent" value={money(summary.totalSpent)}
+                detail="Excludes transfers, taxes, and uncategorized transactions." />
+            </FinanceCard>
             {summary.inboxSpent ? (
-              <Pressable accessibilityRole="button" onPress={() =>
-                openFinance(financesCategoryHref({ ...ym, categoryId: null }), accountId, entityId)
-              }>
-                <Text variant="secondary">{summary.inboxSpentLabel} in Inbox · Review</Text>
-              </Pressable>
+              <FinanceCard flush>
+                <FinanceRow title="Uncategorized" subtitle="Choose categories to include this spending"
+                  value={money(summary.inboxSpent)}
+                  onPress={() => openFinance(financesCategoryHref({ ...ym, categoryId: null }), accountId, entityId)} />
+              </FinanceCard>
             ) : null}
-            <SpendBreakdownCard summary={summary} accountId={accountId} entityId={entityId} />
-            <SpendCategoryList summary={summary} accountId={accountId} entityId={entityId} />
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="View posted spending for this month"
-              onPress={openMonthTransactions}
-              className="border-border/60 bg-card flex-row items-center justify-between rounded-[20px] border px-4 py-3.5 active:opacity-80"
-            >
-              <View className="flex-row items-center gap-2.5">
-                <Icon
-                  as={ListFilterIcon}
-                  className="text-muted-foreground size-4"
-                />
-                <Text variant="body" weight="medium" className="text-[15px]">
-                  View spending transactions
-                </Text>
-              </View>
-              <Icon
-                as={ChevronRightIcon}
-                className="text-muted-foreground/60 size-4"
-              />
-            </Pressable>
+            <FinanceSection title="Breakdown">
+              <SpendCategoryList summary={summary} accountId={accountId} entityId={entityId} />
+            </FinanceSection>
+            <FinanceCard flush>
+              <FinanceRow title="View all spending" leading={<FinanceIcon icon={ReceiptIcon} />}
+                accessibilityLabel="View spending transactions" onPress={openMonthTransactions} />
+            </FinanceCard>
           </View>
         ) : showOfflineEmpty ? (
           <ErrorState variant="offline" compact />

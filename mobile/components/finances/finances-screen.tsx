@@ -6,19 +6,16 @@ import { useCSSVariable } from "uniwind";
 
 import { FinancesHubBody } from "@/components/finances/finances-hub-body";
 import { useFinancePush } from "@/components/finances/finance-navigation";
-import { type FinancesTab } from "@/components/finances/finances-subnav";
 import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 
-/** Finances hub: Overview | Taxes with contextual drill-downs and ... menu. */
+/** Finances hub with its options menu. */
 export function FinancesScreen({
-  initialTab = "overview",
   leading = "drawer",
   onBack,
 }: {
-  readonly initialTab?: FinancesTab;
   readonly leading?: "drawer" | "back";
   readonly onBack?: () => void;
 } = {}) {
@@ -52,7 +49,7 @@ export function FinancesScreen({
               router.push("/settings/money/chart-of-accounts" as never),
           },
           {
-            label: "Finances settings",
+            label: "Settings",
             systemImage: "gearshape",
             onPress: () => router.push("/settings/money" as never),
           },
@@ -70,7 +67,7 @@ export function FinancesScreen({
       actions={actions}
     >
       <View style={{ flex: 1, backgroundColor }}>
-        <FinancesHubBody scrollable initialTab={initialTab} />
+        <FinancesHubBody />
       </View>
     </ScreenChrome>
   );

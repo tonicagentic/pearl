@@ -2,30 +2,40 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFinancePush } from "@/components/finances/finance-navigation";
-import { ExpectedIncomeCard, LeftToSpendCard } from "@/components/finances/finances-budget-cash-flow";
-import { Button } from "@/components/ui/button";
+import { BudgetCashFlow } from "@/components/finances/finances-budget-cash-flow";
+import { FinancesGoalsSection } from "@/components/finances/finances-goals-section";
 import { ErrorState } from "@/components/ui/error-state";
-import { IconButton } from "@/components/ui/icon-button";
-import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
+import { Icon } from "@/components/ui/icon";
+import { CheckIcon } from "@/components/ui/icons";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import {
-  budgetBalance, budgetMonthLabel, budgetSections, budgetTransactionsQuery, shiftBudgetMonth,
-  type BudgetChange, type BudgetMonth, type BudgetRow,
+  budgetBalance, budgetMonthLabel, budgetSections, budgetTargets, budgetTransactionsQuery, groupBudgetRows,
+  hasBudgetTarget, shiftBudgetMonth, type BudgetChange, type BudgetMonth, type BudgetRow,
 } from "@/lib/finance/budget-contract";
-import { formatReportMoney as money, parseDollarInput } from "@/lib/finance/report-policy";
+import { parseDollarInput } from "@/lib/finance/report-policy";
+import { cn } from "@/lib/utils";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { fetchBudget, saveBudget } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryErrorMessage } from "@/src/query-client";
+import {
+  FinanceButton as Button, Disclosure, FinanceAddRow, FinanceCard, FinanceDivider, FinanceEmpty, FinanceHeadline, FinanceRow,
+  FinanceSection, FinanceSheet, PeriodStepper, ProgressBar, money, tabular,
+} from "./finance-ui";
 
 type BudgetPanelProps = BudgetMonth & {
   onMonthChange: (period: BudgetMonth) => void;
 };
 
 export function FinancesBudgetPanel(props: BudgetPanelProps) {
-  return <MonthBudgetPanel key={`${props.year}-${props.month}`} {...props} />;
+  return (
+    <View className="gap-6">
+      <MonthBudgetPanel key={`${props.year}-${props.month}`} {...props} />
+      <FinancesGoalsSection />
+    </View>
+  );
 }
 
 function MonthBudgetPanel({ year, month, onMonthChange }: BudgetPanelProps) {
@@ -36,9 +46,9 @@ function MonthBudgetPanel({ year, month, onMonthChange }: BudgetPanelProps) {
   const queryKey = ["finances-budget", year, month];
   const query = useQuery({ queryKey, queryFn: () => fetchBudget(year, month), enabled: !offline });
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState("");
+  const [editing, setEditing] = useState<BudgetRow | null>(null);
   const [draft, setDraft] = useState("");
-  const [expanded, setExpanded] = useState<boolean>();
+  const [picking, setPicking] = useState(false);
   const [preview, setPreview] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const disabled = busy || offline;
@@ -48,8 +58,6 @@ function MonthBudgetPanel({ year, month, onMonthChange }: BudgetPanelProps) {
   const data = query.data;
   const now = new Date();
   const currentMonth = year === now.getUTCFullYear() && month === now.getUTCMonth() + 1;
-  const sections = data && budgetSections(data);
-  const showUnused = expanded ?? !sections?.active.length;
   const register = (filter?: Parameters<typeof budgetTransactionsQuery>[1]) =>
     openFinance(`/finances/transactions?${budgetTransactionsQuery(period, filter)}`);
 
@@ -59,7 +67,7 @@ function MonthBudgetPanel({ year, month, onMonthChange }: BudgetPanelProps) {
     try {
       const summary = await saveBudget(change);
       client.setQueryData(queryKey, summary);
-      setEditing("");
+      setEditing(null);
       setPreview(false);
       setSelected([]);
       void invalidateFinanceQueries(client);
@@ -74,134 +82,199 @@ function MonthBudgetPanel({ year, month, onMonthChange }: BudgetPanelProps) {
     }
   }
 
-  function row(r: BudgetRow) {
+  function edit(r: BudgetRow) {
+    setPicking(false);
+    setEditing(r);
+    setDraft(hasBudgetTarget(r) ? String(r.cashPlan) : "");
+  }
+
+  const stepper = (
+    <PeriodStepper label={budgetMonthLabel(period)} previousDisabled={busy || prev.year < 2000}
+      nextDisabled={busy || next.year > 2100} onPrevious={() => onMonthChange(prev)} onNext={() => onMonthChange(next)} />
+  );
+  const error = query.isError && !offline ? (
+    <RetryBanner message="Couldn’t load budget." onPress={() => void query.refetch()} />
+  ) : null;
+  if (!data) {
     return (
-      <View key={r.categoryId} className="border-border gap-2 border-t py-3">
-        <View className="flex-row items-center justify-between gap-3">
-          <Pressable
-            accessibilityRole="link" accessibilityLabel={`View ${r.name} transactions, ${money(r.actual)}`}
-            className="flex-1 gap-1 active:opacity-70" onPress={() => register({ categoryId: r.categoryId })}
-          >
-            <Text variant="body" weight="medium">{r.name}{r.archived ? " · Archived" : ""}</Text>
-            <Text variant="caption" tone="muted">{r.groupName} · {money(r.actual)} spent</Text>
-          </Pressable>
-          <Pressable
-            className="min-h-11 items-end justify-center gap-1 active:opacity-70"
-            accessibilityRole="button" accessibilityLabel={`Edit ${r.name} target, ${money(r.cashPlan)}`}
-            disabled={disabled || r.archived}
-            onPress={() => {
-              setEditing(r.categoryId);
-              setDraft(r.cashPlan || r.reviewed ? String(r.cashPlan) : "");
-              setPreview(false);
-            }}
-          >
-            <Text variant="body" className={r.archived ? "" : "underline"}>
-              {r.cashPlan || r.reviewed || r.archived ? `${money(r.cashPlan)} target` : "Set target"}
-            </Text>
-            {r.cashPlan || r.actual || r.reviewed ? (
-              <Text variant="caption" className={r.remaining < 0 ? "text-destructive" : "text-muted-foreground"}>
-                {budgetBalance(r.remaining)}
-              </Text>
-            ) : null}
-          </Pressable>
-        </View>
-        {editing === r.categoryId ? (
-          <View className="flex-row items-center gap-2">
-            <TextField autoFocus size="compact" containerClassName="flex-1" placeholder="0.00"
-              accessibilityLabel={`${r.name} target in dollars`} keyboardType="decimal-pad"
-              value={draft} onChangeText={setDraft} editable={!disabled}
-              error={draft && target == null ? "Enter dollars and cents." : null} />
-            <Button label="Save" size="sm" disabled={disabled || target == null}
-              onPress={() => {
-                if (target != null) void save({ ...period, action: "set_target", categoryId: r.categoryId, cashPlan: target });
-              }} />
-            <Button label="Cancel" size="sm" variant="ghost" disabled={busy} onPress={() => setEditing("")} />
-          </View>
-        ) : null}
+      <View className="gap-4">
+        {stepper}
+        {error}
+        {offline ? <ErrorState variant="offline" compact /> : query.isPending ? <ActivityIndicator /> : null}
       </View>
     );
   }
 
-  return (
-    <View className="gap-4">
-      <View className="flex-row items-center justify-between">
-        <IconButton icon={ChevronLeftIcon} label="Previous month" size="sm"
-          disabled={busy || prev.year < 2000} onPress={() => onMonthChange(prev)} />
-        <Text variant="label" weight="semibold">{budgetMonthLabel(period)}</Text>
-        <IconButton icon={ChevronRightIcon} label="Next month" size="sm"
-          disabled={busy || next.year > 2100} onPress={() => onMonthChange(next)} />
+  const totals = budgetTargets(data);
+  const { suggestions } = budgetSections(data);
+  const addable = data.rows.filter(r => !hasBudgetTarget(r) && !r.archived);
+  const openSuggestions = () => { setSelected([]); setPreview(true); };
+  const addTarget = () => addable.length ? setPicking(true) : openFinance("/settings/money/chart-of-accounts");
+  const excess = data.cashFlow?.categoryTargetExcess ? (
+    <Text variant="secondary" tone="destructive">
+      Remaining targets exceed what’s available by {money(data.cashFlow.categoryTargetExcess)}.
+    </Text>
+  ) : null;
+
+  const groups = (rows: BudgetRow[]) => groupBudgetRows(rows).map(group => (
+    <View key={group.name} className="gap-1.5">
+      <View className="flex-row items-center justify-between gap-3 px-1">
+        <Text variant="caption" weight="semibold">{group.name}</Text>
+        {group.rows.length > 1 ? <Text variant="caption" style={tabular}>
+          {hasBudgetTarget(group.rows[0]) ? `${money(group.actual)} of ${money(group.planned)}` : money(group.actual)}
+        </Text> : null}
       </View>
-      {query.isError && !offline ? (
-        <RetryBanner message="Couldn’t load budget." onPress={() => void query.refetch()} />
-      ) : null}
-      {!data || !sections ? (
-        offline ? <ErrorState variant="offline" compact /> : query.isPending ? <ActivityIndicator /> : null
-      ) : (
-        <>
-          {data.cashFlow ? (
-            <>
-              <ExpectedIncomeCard flow={data.cashFlow} disabled={disabled} busy={busy}
-                onSave={input => save({ ...period, ...input, action: "set_forecast" })} />
-              <LeftToSpendCard flow={data.cashFlow} currentMonth={currentMonth}
-                onTaxSetup={year <= now.getUTCFullYear() + 1
-                  ? () => openFinance(`/settings/money/taxes?year=${year}&section=inputs`) : undefined} />
-            </>
-          ) : null}
-          <View className="gap-2 rounded-2xl border border-border p-4">
-            <Text variant="label" weight="semibold">Category targets</Text>
-            <Text variant="title" className={data.remaining < 0 ? "text-destructive" : ""}>{budgetBalance(data.remaining)}</Text>
-            <Pressable accessibilityRole="link" onPress={() => register()} hitSlop={6}>
-              <Text variant="body">{money(data.actual)} spent · {money(data.planned)} targeted</Text>
+      <FinanceCard flush>
+        {group.rows.map((r, i) => hasBudgetTarget(r) ? (
+          <View key={r.categoryId}>
+            {i > 0 ? <FinanceDivider /> : null}
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`${r.name}, ${money(r.actual)} of ${money(r.cashPlan)}, ${budgetBalance(r.remaining)}`}
+              onPress={() => edit(r)} className="gap-2 px-4 py-3.5 active:bg-muted/60">
+              <View className="flex-row items-center justify-between gap-3">
+                <Text variant="detail" weight="medium" className="min-w-0 flex-1" numberOfLines={1}>
+                  {r.name}{r.archived ? " (archived)" : ""}
+                </Text>
+                <Text variant="secondary" weight="medium" tone={r.remaining < 0 ? "destructive" : "default"} style={tabular}>
+                  {budgetBalance(r.remaining)}
+                </Text>
+              </View>
+              <ProgressBar value={r.cashPlan > 0 ? r.actual / r.cashPlan : r.actual > 0 ? 2 : 0} />
+              <Text variant="caption" style={tabular}>{money(r.actual)} of {money(r.cashPlan)}</Text>
             </Pressable>
-            <Text variant="caption" tone="muted">All accounts · posted USD, net of refunds</Text>
-            {data.cashFlow?.categoryTargetExcess ? (
-              <Text variant="secondary" className="text-destructive">
-                Remaining targets exceed what’s available by {money(data.cashFlow.categoryTargetExcess)}.
-              </Text>
-            ) : null}
           </View>
-          <Pressable accessibilityRole="link" onPress={() => register({ inboxOnly: "1" })} hitSlop={6}>
-            <Text variant="secondary" tone="muted">Inbox · {money(data.inboxSpent)} outside category targets</Text>
-          </Pressable>
-          <Button variant="ghost" size="sm" disabled={busy}
-            label={preview ? "Close suggestions" : `Review suggestions (${sections.suggestions.length})`}
-            onPress={() => { setPreview(!preview); setSelected([]); setEditing(""); }} />
-          {preview ? (
-            <View className="gap-3">
-              <Text variant="caption" tone="muted">
-                {sections.suggestions.length ? "Median net spend over the previous three months. Only selected targets will change."
-                  : "No different targets with spending history in all three previous months."}
-              </Text>
-              {sections.suggestions.map(({ category: r, suggestion: s }) => {
-                const checked = selected.includes(r.categoryId);
-                return (
-                  <Pressable key={r.categoryId} accessibilityRole="checkbox" accessibilityState={{ checked }}
-                    disabled={disabled} className="min-h-11 flex-row items-center gap-2 active:opacity-70"
-                    onPress={() => setSelected(checked ? selected.filter(id => id !== r.categoryId) : [...selected, r.categoryId])}>
-                    <Text variant="body">{checked ? "☑" : "☐"}</Text>
-                    <Text variant="body" className="flex-1">{r.name}{r.reviewed ? " · Manual" : ""}</Text>
-                    <Text variant="secondary">{money(s.previousCashPlan)} → {money(s.cashPlan)}</Text>
-                  </Pressable>
-                );
-              })}
-              {sections.suggestions.length ? (
-                <Button label={`Apply selected (${selected.length})`} size="sm" disabled={disabled || !selected.length}
-                  onPress={() => void save({ ...period, action: "apply_median_budget", selected: data.suggestions.filter(s => selected.includes(s.categoryId)) })} />
+        ) : (
+          <FinanceRow key={r.categoryId} divider={i > 0} title={r.name} value={money(r.actual)}
+            valueDetail={r.archived ? "Archived" : "Set target"} onPress={() => edit(r)} />
+        ))}
+      </FinanceCard>
+    </View>
+  ));
+
+  return (
+    <View className="gap-6">
+      {stepper}
+      {error}
+      {data.cashFlow ? (
+        <BudgetCashFlow flow={data.cashFlow} currentMonth={currentMonth} disabled={disabled} busy={busy}
+          onSave={input => save({ ...period, ...input, action: "set_forecast" })}
+          onTaxSetup={year <= now.getUTCFullYear() + 1
+            ? () => openFinance(`/finances/taxes?year=${year}&section=inputs`) : undefined} />
+      ) : null}
+
+      <FinanceSection title="Category targets"
+        action={totals.targeted.length && suggestions.length
+          ? { label: "Suggestions", accessibilityLabel: "Review suggestions", disabled: busy, onPress: openSuggestions }
+          : undefined}>
+        {totals.targeted.length ? (
+          <>
+            <FinanceCard>
+              <FinanceHeadline label={totals.remaining < 0 ? "Over budget" : "Left in budget"}
+                value={money(Math.abs(totals.remaining))} tone={totals.remaining < 0 ? "destructive" : "default"}
+                detail={`${money(totals.actual)} spent of ${money(totals.planned)}`} />
+              <ProgressBar value={totals.planned > 0 ? totals.actual / totals.planned : totals.actual > 0 ? 2 : 0} />
+              {excess}
+            </FinanceCard>
+            <View className="gap-4 pt-1">{groups(totals.targeted)}</View>
+            {addable.length ? (
+              <FinanceCard flush><FinanceAddRow label="Add target" disabled={disabled} onPress={addTarget} /></FinanceCard>
+            ) : null}
+          </>
+        ) : (
+          <FinanceCard flush>
+            <FinanceEmpty title="No targets yet"
+              detail={suggestions.length
+                ? "Pearl can suggest monthly targets based on your recent spending."
+                : "Set monthly spending targets for the categories you want to track."}>
+              {suggestions.length ? (
+                <Button label="Review suggested targets" size="sm" disabled={disabled} onPress={openSuggestions} />
               ) : null}
-            </View>
+              <Button label={addable.length ? "Add a target" : "Add a spending category"} size="sm"
+                variant={suggestions.length ? "secondary" : "primary"} disabled={disabled} onPress={addTarget} />
+            </FinanceEmpty>
+            {excess ? <View className="px-4 pb-4">{excess}</View> : null}
+          </FinanceCard>
+        )}
+      </FinanceSection>
+
+      {totals.untargeted.length || data.inboxSpent ? (
+        <FinanceSection title="Spending without a target">
+          {data.inboxSpent ? (
+            <FinanceCard flush>
+              <FinanceRow title="Uncategorized" subtitle="Transactions that need a category"
+                value={money(data.inboxSpent)} onPress={() => register({ inboxOnly: "1" })} />
+            </FinanceCard>
           ) : null}
-          <View>
-            {sections.active.map(row)}
-            {sections.unused.length ? (
-              <Button variant="ghost" label={`${showUnused ? "Hide" : "Show"} other categories (${sections.unused.length})`}
-                onPress={() => setExpanded(!showUnused)} />
-            ) : null}
-            {showUnused ? sections.unused.map(row) : null}
-            {!data.rows.length ? <Button variant="ghost" label="Add a spending category"
-              onPress={() => openFinance("/settings/money/chart-of-accounts")} /> : null}
-          </View>
-        </>
-      )}
+          {totals.untargeted.length ? (
+            <Disclosure label={`${money(totals.untargetedActual)} in ${totals.untargeted.length} ${totals.untargeted.length === 1 ? "category" : "categories"}`}
+              defaultOpen={!totals.targeted.length}>
+              <View className="gap-4">{groups(totals.untargeted)}</View>
+            </Disclosure>
+          ) : null}
+        </FinanceSection>
+      ) : null}
+
+      <FinanceSheet open={picking || !!editing} onClose={() => { if (!busy) { setPicking(false); setEditing(null); } }}
+        title={editing?.name ?? "Choose a category"}>
+        {editing ? <>
+          <Text variant="secondary">{editing.groupName} · {money(editing.actual)} spent this month</Text>
+          {editing.archived ? null : <>
+            <TextField autoFocus={!hasBudgetTarget(editing)} size="compact" label="Monthly target" placeholder="0.00"
+              accessibilityLabel={`${editing.name} target in dollars`} keyboardType="decimal-pad"
+              value={draft} onChangeText={setDraft} editable={!disabled}
+              error={draft && target == null ? "Enter dollars and cents." : null} />
+            <Button label="Save target" loading={busy} disabled={disabled || target == null}
+              onPress={() => {
+                if (target != null) void save({ ...period, action: "set_target", categoryId: editing.categoryId, cashPlan: target });
+              }} />
+          </>}
+          <Button label="View transactions" variant="secondary" disabled={busy}
+            onPress={() => { setEditing(null); register({ categoryId: editing.categoryId }); }} />
+        </> : groupBudgetRows(addable).map(group => (
+          <FinanceSection key={group.name} title={group.name}>
+            <FinanceCard flush>
+              {group.rows.map((r, i) => (
+                <FinanceRow key={r.categoryId} divider={i > 0} title={r.name}
+                  value={r.actual ? money(r.actual) : undefined} onPress={() => edit(r)} />
+              ))}
+            </FinanceCard>
+          </FinanceSection>
+        ))}
+      </FinanceSheet>
+
+      <FinanceSheet open={preview} onClose={() => { if (!busy) setPreview(false); }} title="Suggested targets">
+        <Text variant="secondary">Based on your typical spending over the last three months. Choose the targets you want to use.</Text>
+        <Button label={selected.length === suggestions.length ? "Clear selection" : "Select all"} size="sm" variant="secondary"
+          disabled={disabled}
+          onPress={() => setSelected(selected.length === suggestions.length ? [] : suggestions.map(s => s.category.categoryId))} />
+        <FinanceCard flush>
+          {suggestions.map(({ category: r, suggestion: s }, i) => {
+            const checked = selected.includes(r.categoryId);
+            return (
+              <View key={r.categoryId}>
+                {i > 0 ? <FinanceDivider /> : null}
+                <Pressable accessibilityRole="checkbox" accessibilityLabel={`${r.name}, ${money(s.cashPlan)}`}
+                  accessibilityState={{ checked, disabled }} disabled={disabled}
+                  className="min-h-[52px] flex-row items-center gap-3 px-4 py-3 active:bg-muted/60"
+                  onPress={() => setSelected(checked ? selected.filter(id => id !== r.categoryId) : [...selected, r.categoryId])}>
+                  <View className={cn("size-5 items-center justify-center rounded-md border",
+                    checked ? "border-foreground bg-foreground" : "border-border")}>
+                    {checked ? <Icon as={CheckIcon} size={13} className="text-background" /> : null}
+                  </View>
+                  <View className="min-w-0 flex-1">
+                    <Text variant="detail" weight="medium" numberOfLines={1}>{r.name}</Text>
+                    <Text variant="caption">{hasBudgetTarget(r) ? `Currently ${money(s.previousCashPlan)}` : r.groupName}</Text>
+                  </View>
+                  <Text variant="detail" weight="medium" style={tabular}>{money(s.cashPlan)}</Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </FinanceCard>
+        <Button label={selected.length ? `Apply ${selected.length} ${selected.length === 1 ? "target" : "targets"}` : "Apply targets"}
+          loading={busy} disabled={disabled || !selected.length}
+          onPress={() => void save({ ...period, action: "apply_median_budget", selected: data.suggestions.filter(s => selected.includes(s.categoryId)) })} />
+      </FinanceSheet>
     </View>
   );
 }

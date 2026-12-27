@@ -8,8 +8,8 @@ tags:
 - extendedWaitUntil:
     visible: "Search transactions"
     timeout: 20000
-- tapOn: "Dates"
-- assertVisible: "Transaction dates"
+- tapOn: "Dates, All dates"
+- assertVisible: "This month"
 - tapOn: "Custom range"
 - tapOn: "Start date"
 - assertVisible:
@@ -17,6 +17,11 @@ tags:
 - scrollUntilVisible:
     element: "Apply date range"
 - tapOn: "Apply date range"
-- assertVisible: "Remove .* filter"
-- tapOn: "Remove .* filter"
-- assertNotVisible: "Remove .* filter"
+- assertNotVisible: "Dates, All dates"
+- tapOn: "Dates, .*"
+- tapOn: "All dates"
+- assertVisible: "Dates, All dates"
+- tapOn: "Filters"
+- assertVisible: "Account, All accounts"
+- assertVisible: "Category, All categories"
+- tapOn: "Done"

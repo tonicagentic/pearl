@@ -192,11 +192,13 @@ export function updateBillReminder(plan: PlanSummaryPayload, before: FinanceBill
     id: key, kind: "bill", title: bill.name, detail: bill.category.name, date: bill.nextDate,
     dateLabel: bill.nextDateLabel, amount: bill.amount, amountLabel: bill.amountLabel, href: "/finances?tab=plan",
   }] : [], now);
-  for (const window of ["upcomingNext30Days", "upcomingNext90Days"] as const) {
-    const total = plan[window];
-    total.count += added[window].count - previous[window].count;
-    total.total = sumMoney([total.total, added[window].total, -previous[window].total]);
-    total.totalLabel = money(total.total) + (total.totalLabel.match(/ \+ \d+ unpriced$/)?.[0] ?? "");
+  for (const summary of plan.confirmedUpcoming ? [plan, plan.confirmedUpcoming] : [plan]) {
+    for (const window of ["upcomingNext30Days", "upcomingNext90Days"] as const) {
+      const total = summary[window];
+      total.count += added[window].count - previous[window].count;
+      total.total = sumMoney([total.total, added[window].total, -previous[window].total]);
+      total.totalLabel = money(total.total) + (total.totalLabel.match(/ \+ \d+ unpriced$/)?.[0] ?? "");
+    }
+    summary.upcoming = summarizeUpcoming([...summary.upcoming.filter(item => item.id !== key), ...added.upcoming], now).upcoming;
   }
-  plan.upcoming = summarizeUpcoming([...plan.upcoming.filter(item => item.id !== key), ...added.upcoming], now).upcoming;
 }

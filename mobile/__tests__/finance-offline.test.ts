@@ -10,7 +10,7 @@ let mockScope: object | undefined;
 let mockCounter = 0;
 const mockGet = jest.fn();
 jest.mock("expo-crypto", () => ({ randomUUID: () => `uuid-${++mockCounter}` }));
-jest.mock("@/src/eve-transport", () => ({}));
+jest.mock("@/src/eve-transport", () => ({ getAuthCookie: () => "token" }));
 jest.mock("@/src/http", () => ({
   ...jest.requireActual("@/src/http"),
   authedJson: (...args: unknown[]) => mockGet(...args),
@@ -60,7 +60,9 @@ function server(path: string) {
     case "health": return { plans: [] };
     case "finances/plan-summary": return { year, month: Number(url.searchParams.get("month")), goals: [],
       envelopes: [], envelopeTotals: { planned: 0 }, upcoming: [],
-      upcomingNext30Days: { count: 0, total: 0, totalLabel: "$0" }, upcomingNext90Days: { count: 0, total: 0, totalLabel: "$0" } };
+      upcomingNext30Days: { count: 0, total: 0, totalLabel: "$0" }, upcomingNext90Days: { count: 0, total: 0, totalLabel: "$0" },
+      confirmedUpcoming: { upcoming: [], upcomingNext30Days: { count: 0, total: 0, totalLabel: "$0" },
+        upcomingNext90Days: { count: 0, total: 0, totalLabel: "$0" } } };
     case "accounts/cash/statements": return { statements: [{ id: "s" }] };
     case "tax/profile": return { profile: {} };
     case "tax/years": return { years: [2020] };
@@ -240,12 +242,30 @@ test("pending bill edits recalculate monthly burn and archive without a request"
   const bill = saveFinance("bill.create", { name: "Membership", categoryId: "food", amount: 60, cadence: "annual",
     nextDate: now.toISOString().slice(0, 10) });
   expect(readSpend().billsMonthlyBurn).toBe(5);
-  expect(plan()).toMatchObject({ upcomingNext30Days: { count: 1, total: 60 } });
+  expect(plan()).toMatchObject({ upcomingNext30Days: { count: 1, total: 60 },
+    confirmedUpcoming: { upcoming: [{ title: "Membership" }], upcomingNext30Days: { count: 1, total: 60 } } });
   saveFinance("bill.patch", { amount: 90, cadence: "quarterly" }, bill.id);
   expect(readSpend().billsMonthlyBurn).toBe(30);
   expect(plan()).toMatchObject({ upcomingNext90Days: { count: 1, total: 90 } });
   saveFinance("bill.patch", { isActive: false }, bill.id);
   expect(readSpend().billsMonthlyBurn).toBe(0);
-  expect(plan()).toMatchObject({ upcomingNext30Days: { count: 0, total: 0 } });
+  expect(plan()).toMatchObject({ upcomingNext30Days: { count: 0, total: 0 },
+    confirmedUpcoming: { upcoming: [], upcomingNext30Days: { count: 0, total: 0 } } });
   expect(mockGet).not.toHaveBeenCalled();
+});
+
+test("combined save and review sends one revisioned patch", async () => {
+  await sync();
+  const original = globalThis.fetch;
+  const send = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ item: older }) }));
+  globalThis.fetch = send as unknown as typeof fetch;
+  try {
+    await reviewFinanceTransaction("old", true, older, { categoryId: "food", why: "Team" });
+    expect(send).toHaveBeenCalledTimes(1);
+    const [, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ categoryId: "food", why: "Team", reconcile: true, expectedRevision: "r" });
+    expect(queuedActions()).toHaveLength(0);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

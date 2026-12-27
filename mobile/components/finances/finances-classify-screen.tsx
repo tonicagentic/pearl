@@ -1,18 +1,17 @@
 import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
+import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
-import { useCSSVariable } from "uniwind";
 
-import { TextField } from "@/components/ui/text-field";
-import { Text } from "@/components/ui/text";
-import { MerchantMark } from "@/components/finances/merchant-mark";
 import { FinanceTargetPicker } from "@/components/finances/finance-target-picker";
+import { MerchantMark } from "@/components/finances/merchant-mark";
+import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { Badge } from "@/components/ui/badge";
+import { ErrorState } from "@/components/ui/error-state";
+import { LoadingCenter } from "@/components/ui/loading-center";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { Text } from "@/components/ui/text";
+import { SearchField, TextField } from "@/components/ui/text-field";
 import { previewRule, type RulePreview } from "@/src/finance-automation";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import {
@@ -27,17 +26,214 @@ import {
   fetchFinanceContacts,
   fetchFinanceMerchants,
   patchFinanceBankRule,
+  patchFinanceContact,
   patchFinanceMerchant,
   reorderFinanceBankRules,
+  type FinanceBankRule,
+  type FinanceContact,
+  type FinanceMerchant,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { queryErrorMessage, queryKeys, showQueryErrorBanner } from "@/src/query-client";
 import {
-  queryErrorMessage,
-  queryKeys,
-  showQueryErrorBanner,
-} from "@/src/query-client";
+  FinanceButton as Button, AmountRow, ChoiceChips, FinanceAddRow, FinanceCard, FinanceEmpty, FinanceRow, FinanceSheet,
+  SegmentedControl, confirmAction, financeDate, humanize, money,
+} from "./finance-ui";
 
 export type ClassifySegment = "merchants" | "contacts" | "rules";
+
+const SEGMENTS = [
+  { value: "merchants", label: "Merchants" },
+  { value: "contacts", label: "Contacts" },
+  { value: "rules", label: "Rules" },
+] as const;
+
+const MATCH_TYPES = [
+  { value: "contains", label: "Contains" },
+  { value: "starts_with", label: "Starts with" },
+  { value: "exact", label: "Exactly matches" },
+];
+
+const matchLabel = (type: string) => MATCH_TYPES.find((m) => m.value === type)?.label ?? humanize(type);
+
+type Editor =
+  | { kind: "merchant"; row?: FinanceMerchant }
+  | { kind: "contact"; row?: FinanceContact }
+  | { kind: "rule"; id?: string };
+
+type Save = (job: () => Promise<unknown>, fallback: string, close?: boolean) => Promise<void>;
+type Option = { id: string; name: string; groupName?: string };
+
+function MerchantForm({ row, contacts, categories, busy, save }: {
+  row?: FinanceMerchant; contacts: Option[]; categories: Option[]; busy: boolean; save: Save;
+}) {
+  const [name, setName] = useState(row?.name ?? "");
+  const [keys, setKeys] = useState(row?.keys.map((k) => k.key).join(", ") ?? "");
+  const [contactId, setContactId] = useState(row?.defaultContactId ?? "");
+  const [categoryId, setCategoryId] = useState(row?.defaultCategoryId ?? "");
+  const input = {
+    name: name.trim(),
+    keys: keys.split(",").map((k) => k.trim()).filter(Boolean),
+    defaultContactId: contactId || null,
+    defaultCategoryId: categoryId || null,
+  };
+  return (
+    <>
+      <TextField label="Name" accessibilityLabel="Name" size="compact" value={name} onChangeText={setName} editable={!busy} />
+      <TextField label="Bank descriptions" accessibilityLabel="Bank descriptions" size="compact" value={keys}
+        onChangeText={setKeys} editable={!busy} autoCapitalize="none" autoCorrect={false}
+        helperText="Text that appears on your statement. Separate several with commas." />
+      <FinanceTargetPicker label="Default category" options={categories} value={categoryId} onChange={setCategoryId}
+        emptyLabel="None" disabled={busy} />
+      <FinanceTargetPicker label="Default contact" options={contacts} value={contactId} onChange={setContactId}
+        emptyLabel="None" disabled={busy} />
+      <Button label={row ? "Save" : "Add merchant"} loading={busy} disabled={!input.name}
+        onPress={() => void save(() => row ? patchFinanceMerchant(row.id, input) : createFinanceMerchant(input),
+          "Couldn’t save merchant.")} />
+      {row ? (
+        <Button label="Delete merchant" variant="ghost" disabled={busy}
+          onPress={() => confirmAction(`Delete ${row.name}?`, undefined, "Delete",
+            () => void save(() => deleteFinanceMerchant(row.id), "Couldn’t delete merchant."))} />
+      ) : null}
+    </>
+  );
+}
+
+function ContactForm({ row, busy, save }: { row?: FinanceContact; busy: boolean; save: Save }) {
+  const [name, setName] = useState(row?.name ?? "");
+  const trimmed = name.trim();
+  return (
+    <>
+      <TextField label="Name" accessibilityLabel="Name" size="compact" value={name} onChangeText={setName}
+        editable={!busy} autoFocus={!row} />
+      <Button label={row ? "Save" : "Add contact"} loading={busy} disabled={!trimmed || trimmed === row?.name}
+        onPress={() => void save(() => row ? patchFinanceContact(row.id, { name: trimmed }) : createFinanceContact({ name: trimmed }),
+          "Couldn’t save contact.")} />
+      {row ? (
+        <Button label="Delete contact" variant="ghost" disabled={busy}
+          onPress={() => confirmAction(`Delete ${row.name}?`, undefined, "Delete",
+            () => void save(() => deleteFinanceContact(row.id), "Couldn’t delete contact."))} />
+      ) : null}
+    </>
+  );
+}
+
+function RuleForm({ contacts, categories, merchants, version, busy, offline, pending, save, onError }: {
+  contacts: Option[]; categories: Option[]; merchants: Option[]; version: string;
+  busy: boolean; offline: boolean; pending: boolean; save: Save; onError: (message: string | null) => void;
+}) {
+  const [name, setName] = useState("");
+  const [pattern, setPattern] = useState("");
+  const [matchType, setMatchType] = useState("contains");
+  const [categoryId, setCategoryId] = useState("");
+  const [contactId, setContactId] = useState("");
+  const [merchantId, setMerchantId] = useState("");
+  const [note, setNote] = useState("");
+  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState<{ key: string; data: RulePreview } | null>(null);
+  const draft = {
+    name: name.trim(), pattern: pattern.trim(), matchType,
+    contactId: contactId || null, categoryId: categoryId || null,
+    merchantId: merchantId || null, why: note.trim() || null,
+  };
+  const key = JSON.stringify([draft, version]);
+  const current = preview?.key === key ? preview.data : null;
+  const valid = !!(draft.name && draft.pattern && (categoryId || contactId || merchantId || draft.why));
+  const later = offline || pending;
+  const working = busy || previewing;
+  const submit = async () => {
+    if (!current && !later) {
+      setPreviewing(true);
+      onError(null);
+      try {
+        setPreview({ key, data: await previewRule(draft) });
+      } catch (err) {
+        onError(err instanceof Error ? err.message : "Couldn’t preview rule.");
+      } finally {
+        setPreviewing(false);
+      }
+      return;
+    }
+    await save(() => createFinanceBankRule({ ...draft, enabled: !later }), "Couldn’t create rule.");
+  };
+  return (
+    <>
+      <TextField label="Rule name" accessibilityLabel="Rule name" size="compact" value={name} onChangeText={setName}
+        editable={!working} />
+      <View className="gap-1.5">
+        <Text variant="caption" weight="medium" className="px-0.5">When the bank description</Text>
+        <ChoiceChips label="Match" options={MATCH_TYPES} value={matchType} onChange={setMatchType} disabled={working} />
+      </View>
+      <TextField label="Text to match" accessibilityLabel="Text to match" size="compact" value={pattern}
+        onChangeText={setPattern} editable={!working} autoCapitalize="none" autoCorrect={false} />
+      <Text variant="secondary">Then set at least one of these on matching uncategorized transactions.</Text>
+      <FinanceTargetPicker label="Category" value={categoryId} onChange={setCategoryId} options={categories} disabled={working} />
+      <FinanceTargetPicker label="Merchant" value={merchantId} onChange={setMerchantId} options={merchants} disabled={working} />
+      <FinanceTargetPicker label="Contact" value={contactId} onChange={setContactId} options={contacts} disabled={working} />
+      <TextField label="Note" accessibilityLabel="Note" size="compact" value={note} onChangeText={setNote}
+        placeholder="Optional" editable={!working} />
+      {later ? <Text variant="secondary">This rule will be saved turned off. Reconnect to preview matches.</Text> : null}
+      {current ? (
+        <FinanceCard className="gap-2">
+          <Text variant="detail" weight="semibold">
+            {current.count === 1 ? "1 matching transaction" : `${current.count} matching transactions`}
+          </Text>
+          <Text variant="caption">
+            Checked {current.checked} uncategorized {current.checked === 1 ? "transaction" : "transactions"}.
+            {current.shadowed ? ` ${current.shadowed} already matched an earlier rule.` : ""}
+          </Text>
+          {current.examples.map((example) => (
+            <AmountRow key={example.id} label={example.memo || example.accountName}
+              detail={`${financeDate(example.date)} · ${example.accountName}`}
+              value={money(example.amount, { currency: example.currency })} />
+          ))}
+        </FinanceCard>
+      ) : null}
+      <Button label={later ? "Save turned off" : current ? "Save and turn on" : "Preview matches"}
+        loading={working} disabled={!valid} onPress={() => void submit()} />
+    </>
+  );
+}
+
+function RuleDetail({ rule, rules, busy, save }: { rule: FinanceBankRule; rules: FinanceBankRule[]; busy: boolean; save: Save }) {
+  const index = rules.findIndex((r) => r.id === rule.id);
+  const move = (delta: number) => {
+    const ids = rules.map((r) => r.id);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+    void save(() => reorderFinanceBankRules(ids), "Couldn’t reorder rules.", false);
+  };
+  return (
+    <>
+      <FinanceCard flush>
+        {[
+          ["Bank description", `${matchLabel(rule.matchType)} “${rule.pattern}”`],
+          ["Category", rule.category?.name],
+          ["Merchant", rule.merchant?.name],
+          ["Contact", rule.contact?.name],
+          ["Note", rule.why],
+          ["Status", rule.enabled ? "On" : "Off"],
+          ["Priority", `${index + 1} of ${rules.length}`],
+        ].filter(([, value]) => value).map(([label, value], i) => (
+          <FinanceRow key={label} divider={i > 0} title={label!} subtitle={value} />
+        ))}
+      </FinanceCard>
+      <Button label={rule.enabled ? "Turn off" : "Turn on"} variant="secondary" disabled={busy}
+        onPress={() => void save(() => patchFinanceBankRule(rule.id, { enabled: !rule.enabled }), "Couldn’t update rule.", false)} />
+      {rules.length > 1 ? (
+        <View className="flex-row gap-2">
+          <Button label="Move up" variant="secondary" size="inline" disabled={busy || index <= 0} onPress={() => move(-1)} />
+          <Button label="Move down" variant="secondary" size="inline" disabled={busy || index >= rules.length - 1}
+            onPress={() => move(1)} />
+        </View>
+      ) : null}
+      <Button label="Delete rule" variant="ghost" disabled={busy}
+        onPress={() => confirmAction(`Delete ${rule.name}?`, undefined, "Delete",
+          () => void save(() => deleteFinanceBankRule(rule.id), "Couldn’t delete rule."))} />
+    </>
+  );
+}
 
 export function FinancesClassifyScreen({
   initialSegment = "merchants",
@@ -49,651 +245,151 @@ export function FinancesClassifyScreen({
   const unavailable = offline && !ready;
   const client = useQueryClient();
   const [segment, setSegment] = useState<ClassifySegment>(initialSegment);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [contactName, setContactName] = useState("");
-  const [merchantName, setMerchantName] = useState("");
-  const [merchantKeys, setMerchantKeys] = useState("");
-  const [merchantContactId, setMerchantContactId] = useState("");
-  const [merchantCategoryId, setMerchantCategoryId] = useState("");
-  const [editingMerchantId, setEditingMerchantId] = useState<string | null>(
-    null,
-  );
-  const [ruleName, setRuleName] = useState("");
-  const [rulePattern, setRulePattern] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [contactId, setContactId] = useState("");
-  const [merchantId, setMerchantId] = useState("");
-  const [why, setWhy] = useState("");
-  const [matchType, setMatchType] = useState("contains");
-  const [preview, setPreview] = useState<{ key: string; data: RulePreview } | null>(null);
 
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
-  const borderColor = useCSSVariable("--color-border") as string | undefined;
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-
-  const contactsQuery = useQuery({
-    queryKey: queryKeys.financesContacts,
-    queryFn: fetchFinanceContacts,
-    staleTime: 30_000,
-  });
-  const merchantsQuery = useQuery({
-    queryKey: queryKeys.financesMerchants,
-    queryFn: fetchFinanceMerchants,
-    staleTime: 30_000,
-  });
-  const rulesQuery = useQuery({
-    queryKey: queryKeys.financesBankRules,
-    queryFn: fetchFinanceBankRules,
-    staleTime: 30_000,
-  });
-  const categoriesQuery = useQuery({
-    queryKey: queryKeys.financesCategories,
-    queryFn: fetchFinanceCategories,
-    staleTime: 60_000,
-  });
+  const contactsQuery = useQuery({ queryKey: queryKeys.financesContacts, queryFn: fetchFinanceContacts, staleTime: 30_000 });
+  const merchantsQuery = useQuery({ queryKey: queryKeys.financesMerchants, queryFn: fetchFinanceMerchants, staleTime: 30_000 });
+  const rulesQuery = useQuery({ queryKey: queryKeys.financesBankRules, queryFn: fetchFinanceBankRules, staleTime: 30_000 });
+  const categoriesQuery = useQuery({ queryKey: queryKeys.financesCategories, queryFn: fetchFinanceCategories, staleTime: 60_000 });
+  const queries = [contactsQuery, merchantsQuery, rulesQuery, categoriesQuery];
 
   const contacts = contactsQuery.data?.contacts ?? [];
   const merchants = merchantsQuery.data?.merchants ?? [];
-  const rules = useMemo(
-    () =>
-      [...(rulesQuery.data?.rules ?? [])].sort(
-        (a, b) => a.sortOrder - b.sortOrder,
-      ),
-    [rulesQuery.data?.rules],
-  );
-  const categories = useMemo(
-    () =>
-      (categoriesQuery.data?.groups ?? []).flatMap((g) =>
-        g.categories.map((c) => ({
-          ...c,
-          groupName: g.name,
-        })),
-      ),
-    [categoriesQuery.data],
-  );
+  const rules = useMemo(() => [...(rulesQuery.data?.rules ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [rulesQuery.data?.rules]);
+  const categories = useMemo(() => (categoriesQuery.data?.groups ?? []).flatMap((g) =>
+    g.categories.filter((c) => c.slug !== "uncategorized").map((c) => ({ id: c.id, name: c.name, groupName: g.name }))),
+  [categoriesQuery.data]);
 
-  const loading =
-    (contactsQuery.isPending && !contactsQuery.data) ||
-    (merchantsQuery.isPending && !merchantsQuery.data) ||
-    (categoriesQuery.isPending && !categoriesQuery.data) ||
-    (rulesQuery.isPending && !rulesQuery.data);
-
-  const loadError = contactsQuery.error ?? merchantsQuery.error ?? rulesQuery.error ?? categoriesQuery.error;
+  const missing = queries.some((q) => !q.data);
+  const loadError = queries.find((q) => q.error)?.error;
   const showError = showQueryErrorBanner(offline, loadError);
-  const draft = {
-    name: ruleName.trim(), pattern: rulePattern.trim(), matchType,
-    contactId: contactId || null, categoryId: categoryId || null,
-    merchantId: merchantId || null, why: why.trim() || null,
-  };
-  const previewKey = JSON.stringify([draft, rulesQuery.dataUpdatedAt, contactsQuery.dataUpdatedAt,
-    merchantsQuery.dataUpdatedAt, categoriesQuery.dataUpdatedAt]);
-  const currentPreview = preview?.key === previewKey ? preview.data : null;
-  const canPreview = !!(draft.name && draft.pattern && (categoryId || contactId || merchantId || draft.why));
+  const refreshAll = () => Promise.all(queries.map((q) => q.refetch()));
+  const version = queries.map((q) => q.dataUpdatedAt).join(":");
 
-  const refreshAll = async () => {
-    await Promise.all([
-      contactsQuery.refetch(),
-      merchantsQuery.refetch(),
-      rulesQuery.refetch(),
-      categoriesQuery.refetch(),
-    ]);
+  const open = (next: Editor | null) => {
+    setError(null);
+    setEditor(next);
   };
-
-  const updateRule = async (save: () => Promise<unknown>) => {
+  const save: Save = async (job, fallback, close = true) => {
+    if (busy || unavailable) return;
     setBusy(true);
     setError(null);
     try {
-      await save();
-      setPreview(null);
+      await job();
+      if (close) setEditor(null);
       await invalidateFinanceQueries(client);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update rule.");
+      setError(err instanceof Error ? err.message : fallback);
     } finally {
       setBusy(false);
     }
   };
 
-  if (loading && !offline && !showError) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor,
-        }}
-      >
-        <ActivityIndicator />
-      </View>
-    );
+  if (missing) {
+    if (showError) {
+      return (
+        <SheetScaffold>
+          <ErrorState title="Couldn’t load this page" message={queryErrorMessage(loadError, "Try again in a moment.")}
+            onRetry={() => void refreshAll()} />
+        </SheetScaffold>
+      );
+    }
+    if (offline) return <SheetScaffold><ErrorState variant="offline" /></SheetScaffold>;
+    return <LoadingCenter />;
   }
 
-  if (showError || (offline && loading)) {
-    return (
-      <View style={{ padding: 16, backgroundColor }}>
-        <Pressable onPress={() => void refreshAll()}>
-          <Text variant="secondary" style={{ color: mutedColor }}>
-            {offline ? "Reconnect to load classifications." : queryErrorMessage(loadError, "Failed to load classify data. Tap to retry.")}
-          </Text>
-        </Pressable>
-      </View>
-    );
-  }
+  const query = search.trim().toLowerCase();
+  const matches = (name: string) => !query || name.toLowerCase().includes(query);
+  const shownMerchants = merchants.filter((m) => matches(m.name));
+  const shownContacts = contacts.filter((c) => matches(c.name));
+  const rule = editor?.kind === "rule" && editor.id ? rules.find((r) => r.id === editor.id) : undefined;
+  const title = !editor ? ""
+    : editor.kind === "merchant" ? (editor.row ? "Edit merchant" : "New merchant")
+    : editor.kind === "contact" ? (editor.row ? "Edit contact" : "New contact")
+    : rule ? rule.name : "New rule";
+  const locked = busy || unavailable;
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      style={{ flex: 1, backgroundColor }}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 12 }}
-    >
-      <Text variant="body" weight="semibold">
-        Classify
-      </Text>
-      <Text variant="secondary" tone="muted">
-        Merchants, contacts (Who), and bank rules for What / optional Why.
-      </Text>
-
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {(
-          [
-            ["merchants", "Merchants"],
-            ["contacts", "Contacts"],
-            ["rules", "Rules"],
-          ] as const
-        ).map(([key, label]) => (
-          <Pressable
-            key={key}
-            onPress={() => setSegment(key)}
-          >
-            <Text
-              variant="secondary"
-              weight="medium"
-              tone={segment === key ? "default" : "muted"}
-            >
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {error ? (
-        <Text variant="secondary" tone="destructive">
-          {error}
-        </Text>
-      ) : null}
-
-      {segment === "contacts" ? (
-        <View style={{ gap: 10 }}>
-          <TextField
-            size="compact"
-            value={contactName}
-            onChangeText={setContactName}
-            placeholder="New contact name"
-          />
-          <Pressable
-            disabled={busy || !contactName.trim()}
-            onPress={() => {
-              void (async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  await createFinanceContact({ name: contactName.trim() });
-                  setContactName("");
-                  await invalidateFinanceQueries(client);
-                } catch (err) {
-                  setError(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not create contact.",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              })();
-            }}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 10,
-              paddingVertical: 10,
-              alignItems: "center",
-            }}
-          >
-            <Text variant="body" weight="medium">
-              Add contact
-            </Text>
-          </Pressable>
-          {contacts.map((c) => (
-            <View
-              key={c.id}
-              style={{
-                borderWidth: 1,
-                borderColor,
-                borderRadius: 10,
-                padding: 12,
-                flexDirection: "row",
-                justifyContent: "space-between",
-                gap: 8,
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text variant="body" weight="medium">
-                  {c.name}
-                </Text>
-                <Text variant="caption" tone="muted">
-                  {c.kind}
-                </Text>
-              </View>
-              <Pressable
-                disabled={busy}
-                onPress={() => {
-                  void (async () => {
-                    setBusy(true);
-                    try {
-                      await deleteFinanceContact(c.id);
-                      await invalidateFinanceQueries(client);
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : "Could not delete contact.");
-                    } finally {
-                      setBusy(false);
-                    }
-                  })();
-                }}
-              >
-                <Text variant="caption" tone="muted">
-                  Delete
-                </Text>
-              </Pressable>
-            </View>
-          ))}
-        </View>
+    <SheetScaffold onRefresh={offline ? undefined : () => void refreshAll()}
+      refreshing={queries.some((q) => q.isRefetching)}>
+      <SegmentedControl options={SEGMENTS} value={segment} onChange={(next) => { setSegment(next); setSearch(""); }} />
+      {showError ? (
+        <RetryBanner message={queryErrorMessage(loadError, "Couldn’t refresh.")} onPress={() => void refreshAll()} />
       ) : null}
 
       {segment === "merchants" ? (
-        <View style={{ gap: 10 }}>
-          <Text variant="caption" tone="muted">
-            {editingMerchantId ? "Edit merchant" : "New merchant"}
-          </Text>
-          <TextField
-            size="compact"
-            value={merchantName}
-            onChangeText={setMerchantName}
-            placeholder="Merchant name"
-          />
-          <TextField
-            size="compact"
-            value={merchantKeys}
-            onChangeText={setMerchantKeys}
-            placeholder="Match keys (comma-separated)"
-          />
-          <Text variant="caption" tone="muted">
-            Default Who
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable
-                onPress={() => setMerchantContactId("")}
-              >
-                <Text variant="caption">None</Text>
-              </Pressable>
-              {contacts.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => setMerchantContactId(c.id)}
-                >
-                  <Text variant="caption">{c.name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </ScrollView>
-          <Text variant="caption" tone="muted">
-            Default What
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable
-                onPress={() => setMerchantCategoryId("")}
-              >
-                <Text variant="caption">None</Text>
-              </Pressable>
-              {categories.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => setMerchantCategoryId(c.id)}
-                >
-                  <Text variant="caption">
-                    {c.groupName} · {c.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </ScrollView>
-          <Pressable
-            disabled={busy || !merchantName.trim()}
-            onPress={() => {
-              void (async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  const keys = merchantKeys
-                    .split(",")
-                    .map((k) => k.trim())
-                    .filter(Boolean);
-                  if (editingMerchantId) {
-                    await patchFinanceMerchant(editingMerchantId, {
-                      name: merchantName.trim(),
-                      keys,
-                      defaultContactId: merchantContactId || null,
-                      defaultCategoryId: merchantCategoryId || null,
-                    });
-                    setEditingMerchantId(null);
-                  } else {
-                    await createFinanceMerchant({
-                      name: merchantName.trim(),
-                      keys,
-                      defaultContactId: merchantContactId || null,
-                      defaultCategoryId: merchantCategoryId || null,
-                    });
-                  }
-                  setMerchantName("");
-                  setMerchantKeys("");
-                  setMerchantContactId("");
-                  setMerchantCategoryId("");
-                  await invalidateFinanceQueries(client);
-                } catch (err) {
-                  setError(
-                    err instanceof Error
-                      ? err.message
-                      : editingMerchantId
-                        ? "Could not update merchant."
-                        : "Could not create merchant.",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              })();
-            }}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 10,
-              paddingVertical: 10,
-              alignItems: "center",
-            }}
-          >
-            <Text variant="body" weight="medium">
-              {editingMerchantId ? "Save merchant" : "Add merchant"}
-            </Text>
-          </Pressable>
-          {editingMerchantId ? (
-            <Pressable
-              onPress={() => {
-                setEditingMerchantId(null);
-                setMerchantName("");
-                setMerchantKeys("");
-                setMerchantContactId("");
-                setMerchantCategoryId("");
-              }}
-            >
-              <Text variant="caption" tone="muted">
-                Cancel edit
-              </Text>
-            </Pressable>
+        <View className="gap-3">
+          <Text variant="secondary" className="px-1">Recognize businesses and set their default category.</Text>
+          {merchants.length > 8 ? (
+            <SearchField placeholder="Search merchants" accessibilityLabel="Search merchants" value={search} onChangeText={setSearch} />
           ) : null}
-          {merchants.map((m) => (
-            <View
-              key={m.id}
-              style={{
-                borderWidth: 1,
-                borderColor,
-                borderRadius: 10,
-                padding: 12,
-                gap: 6,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 8,
-                }}
-              >
-                <View
-                  style={{
-                    flex: 1,
-                    flexDirection: "row",
-                    alignItems: "flex-start",
-                    gap: 10,
-                  }}
-                >
-                  <MerchantMark
-                    domain={m.domain}
-                    categorySlug={m.defaultCategory?.slug}
-                  />
-                  <Text variant="body" weight="medium" style={{ flex: 1 }}>
-                    {m.name}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: "row", gap: 12 }}>
-                  <Pressable
-                    disabled={busy}
-                    onPress={() => {
-                      setEditingMerchantId(m.id);
-                      setMerchantName(m.name);
-                      setMerchantKeys(m.keys.map((k) => k.key).join(", "));
-                      setMerchantContactId(m.defaultContactId ?? "");
-                      setMerchantCategoryId(m.defaultCategoryId ?? "");
-                    }}
-                  >
-                    <Text variant="caption" weight="medium">
-                      Edit
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    disabled={busy}
-                    onPress={() => {
-                      void (async () => {
-                        setBusy(true);
-                        try {
-                          await deleteFinanceMerchant(m.id);
-                          if (editingMerchantId === m.id) {
-                            setEditingMerchantId(null);
-                            setMerchantName("");
-                            setMerchantKeys("");
-                            setMerchantContactId("");
-                            setMerchantCategoryId("");
-                          }
-                          await invalidateFinanceQueries(client);
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : "Could not delete merchant.");
-                        } finally {
-                          setBusy(false);
-                        }
-                      })();
-                    }}
-                  >
-                    <Text variant="caption" tone="muted">
-                      Delete
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-              <Text variant="caption" tone="muted">
-                Who {m.defaultContact?.name ?? "—"} · What{" "}
-                {m.defaultCategory?.name ?? "—"}
-              </Text>
-              <Text variant="caption" tone="muted">
-                Keys:{" "}
-                {m.keys.length ? m.keys.map((k) => k.key).join(", ") : "none"}
-              </Text>
-            </View>
-          ))}
+          <FinanceCard flush>
+            {!merchants.length ? <FinanceEmpty title="No merchants yet" /> : null}
+            {merchants.length && !shownMerchants.length ? <FinanceEmpty title="No matches" /> : null}
+            {shownMerchants.map((m, i) => (
+              <FinanceRow key={m.id} divider={i > 0} title={m.name}
+                leading={<MerchantMark domain={m.domain} categorySlug={m.defaultCategory?.slug} size={32} />}
+                subtitle={[m.defaultCategory?.name ?? "No default category", m.defaultContact?.name].filter(Boolean).join(" · ")}
+                disabled={locked} onPress={() => open({ kind: "merchant", row: m })} />
+            ))}
+            <FinanceAddRow divider label="Add merchant" disabled={locked} onPress={() => open({ kind: "merchant" })} />
+          </FinanceCard>
+        </View>
+      ) : null}
+
+      {segment === "contacts" ? (
+        <View className="gap-3">
+          <Text variant="secondary" className="px-1">People and businesses you pay or get paid by.</Text>
+          {contacts.length > 8 ? (
+            <SearchField placeholder="Search contacts" accessibilityLabel="Search contacts" value={search} onChangeText={setSearch} />
+          ) : null}
+          <FinanceCard flush>
+            {!contacts.length ? <FinanceEmpty title="No contacts yet" /> : null}
+            {contacts.length && !shownContacts.length ? <FinanceEmpty title="No matches" /> : null}
+            {shownContacts.map((c, i) => (
+              <FinanceRow key={c.id} divider={i > 0} title={c.name} subtitle={humanize(c.kind)}
+                disabled={locked} onPress={() => open({ kind: "contact", row: c })} />
+            ))}
+            <FinanceAddRow divider label="Add contact" disabled={locked} onPress={() => open({ kind: "contact" })} />
+          </FinanceCard>
         </View>
       ) : null}
 
       {segment === "rules" ? (
-        <View style={{ gap: 10 }}>
-          <TextField
-            size="compact"
-            value={ruleName}
-            onChangeText={setRuleName}
-            placeholder="Rule name"
-          />
-          <TextField
-            size="compact"
-            value={rulePattern}
-            onChangeText={setRulePattern}
-            placeholder="Memo text"
-          />
-          <FinanceTargetPicker label="Match" value={matchType} onChange={(value) => setMatchType(value || "contains")}
-            options={[{ id: "starts_with", name: "Starts with" }, { id: "exact", name: "Exact" }]}
-            emptyLabel="Contains" />
-          <Text variant="secondary">Choose at least one change. Only untouched, posted inbox entries are eligible.</Text>
-          <FinanceTargetPicker label="Category" value={categoryId} onChange={setCategoryId}
-            options={categories.filter((c) => c.slug !== "uncategorized")} />
-          <FinanceTargetPicker label="Contact" value={contactId} onChange={setContactId} options={contacts} />
-          <FinanceTargetPicker label="Merchant" value={merchantId} onChange={setMerchantId} options={merchants} />
-          <TextField size="compact" value={why} onChangeText={setWhy} placeholder="Why (optional)" />
-          {offline || pending ? <Text variant="secondary">New rules are saved disabled until you enable them. Reconnect to preview matches.</Text> : null}
-          {currentPreview ? (
-            <View className="rounded-xl border border-border p-3" style={{ gap: 6 }}>
-              <Text weight="medium">{currentPreview.count} matches in {currentPreview.checked} eligible entries</Text>
-              <Text variant="detail">
-                {[
-                  categoryId && `Category: ${categories.find((c) => c.id === categoryId)?.name}`,
-                  contactId && `Contact: ${contacts.find((c) => c.id === contactId)?.name}`,
-                  merchantId && `Merchant: ${merchants.find((m) => m.id === merchantId)?.name}`,
-                  draft.why && `Why: ${draft.why}`,
-                ].filter(Boolean).join(" · ")}
-              </Text>
-              <Text variant="secondary">
-                Preview checks up to 500 recent inbox entries. {currentPreview.shadowed} matched an earlier rule.
-                Saving enables this rule for future classification passes.
-              </Text>
-              {currentPreview.examples.map((example) => (
-                <Text key={example.id} variant="secondary" tone="default">
-                  {example.date} · {example.accountName} · {example.memo} · {example.currency} {example.amount.toFixed(2)}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-          <Pressable
-            disabled={busy || unavailable || !canPreview}
-            onPress={() => {
-              void (async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  if (!currentPreview && !offline && !pending) {
-                    setPreview({ key: previewKey, data: await previewRule(draft) });
-                    return;
-                  }
-                  await createFinanceBankRule({ ...draft, enabled: !offline && !pending });
-                  setPreview(null);
-                  setRuleName("");
-                  setRulePattern("");
-                  setMatchType("contains");
-                  setMerchantId("");
-                  setContactId("");
-                  setCategoryId("");
-                  setWhy("");
-                  await invalidateFinanceQueries(client);
-                } catch (err) {
-                  setError(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not create rule.",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              })();
-            }}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 10,
-              paddingVertical: 10,
-              alignItems: "center",
-            }}
-          >
-            <Text variant="body" weight="medium">
-              {busy ? "Working…" : offline || pending ? "Save disabled rule" : currentPreview ? "Save and enable rule" : "Preview rule"}
-            </Text>
-          </Pressable>
-          {rules.map((r, idx) => (
-            <View
-              key={r.id}
-              style={{
-                borderWidth: 1,
-                borderColor,
-                borderRadius: 10,
-                padding: 12,
-                gap: 8,
-              }}
-            >
-              <Text variant="body" weight="medium">
-                {r.name}
-                {!r.enabled ? " (off)" : ""}
-              </Text>
-              <Text variant="caption" tone="muted">
-                {r.matchType} “{r.pattern}” → {[
-                  r.contact && `Contact: ${r.contact.name}`, r.category && `Category: ${r.category.name}`,
-                  r.merchant && `Merchant: ${r.merchant.name}`, r.why && `Why: ${r.why}`,
-                ].filter(Boolean).join(" · ") || "No targets"}
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                <Pressable
-                  disabled={unavailable || busy || idx === 0}
-                  onPress={() => {
-                    const ids = rules.map((x) => x.id);
-                    const i = ids.indexOf(r.id);
-                    if (i <= 0) return;
-                    [ids[i - 1], ids[i]] = [ids[i]!, ids[i - 1]!];
-                    void updateRule(() => reorderFinanceBankRules(ids));
-                  }}
-                >
-                  <Text variant="caption">Up</Text>
-                </Pressable>
-                <Pressable
-                  disabled={unavailable || busy || idx === rules.length - 1}
-                  onPress={() => {
-                    const ids = rules.map((x) => x.id);
-                    const i = ids.indexOf(r.id);
-                    if (i < 0 || i >= ids.length - 1) return;
-                    [ids[i], ids[i + 1]] = [ids[i + 1]!, ids[i]!];
-                    void updateRule(() => reorderFinanceBankRules(ids));
-                  }}
-                >
-                  <Text variant="caption">Down</Text>
-                </Pressable>
-                <Pressable
-                  disabled={busy || unavailable}
-                  onPress={() => void updateRule(() => patchFinanceBankRule(r.id, { enabled: !r.enabled }))}
-                >
-                  <Text variant="caption">
-                    {r.enabled ? "Disable" : "Enable"}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  disabled={busy || unavailable}
-                  onPress={() => void updateRule(() => deleteFinanceBankRule(r.id))}
-                >
-                  <Text variant="caption" tone="muted">
-                    Delete
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ))}
+        <View className="gap-3">
+          <Text variant="secondary" className="px-1">Automatically fill in uncategorized transactions. The first match wins.</Text>
+          <FinanceCard flush>
+            {!rules.length ? <FinanceEmpty title="No rules yet" /> : null}
+            {rules.map((r, i) => (
+              <FinanceRow key={r.id} divider={i > 0} title={r.name}
+                subtitle={`${matchLabel(r.matchType)} “${r.pattern}” → ${[
+                  r.category?.name, r.merchant?.name, r.contact?.name, r.why ? "Note" : null,
+                ].filter(Boolean).join(", ") || "No changes"}`}
+                trailing={r.enabled ? undefined : <Badge label="Off" className="self-center" />}
+                disabled={locked} onPress={() => open({ kind: "rule", id: r.id })} />
+            ))}
+            <FinanceAddRow divider label="Add rule" disabled={locked} onPress={() => open({ kind: "rule" })} />
+          </FinanceCard>
         </View>
       ) : null}
-    </ScrollView>
+
+      <FinanceSheet open={!!editor && (editor.kind !== "rule" || !editor.id || !!rule)}
+        onClose={() => { if (!busy) open(null); }} title={title}>
+        {error ? <Text variant="secondary" tone="destructive" accessibilityRole="alert">{error}</Text> : null}
+        {editor?.kind === "merchant" ? (
+          <MerchantForm row={editor.row} contacts={contacts} categories={categories} busy={locked} save={save} />
+        ) : editor?.kind === "contact" ? (
+          <ContactForm row={editor.row} busy={locked} save={save} />
+        ) : rule ? (
+          <RuleDetail rule={rule} rules={rules} busy={locked} save={save} />
+        ) : editor?.kind === "rule" ? (
+          <RuleForm contacts={contacts} categories={categories} merchants={merchants} version={version}
+            busy={locked} offline={offline} pending={pending} save={save} onError={setError} />
+        ) : null}
+      </FinanceSheet>
+    </SheetScaffold>
   );
 }

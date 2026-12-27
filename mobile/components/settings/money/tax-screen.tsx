@@ -125,7 +125,7 @@ export function MoneyTaxScreen() {
     <SettingsForm>
       <SettingsSection title="Filing">
         <SettingsFormText tone="secondary">
-          Set your current profile here. Confirm each return’s filing status and residence in year setup.
+          These are your defaults. Confirm the filing status and state for each year in Taxes › Inputs.
         </SettingsFormText>
         <SettingsPicker
           label="Filing status"

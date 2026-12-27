@@ -2,14 +2,17 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 import { randomUUID } from "expo-crypto";
-import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   createManualDocument, fetchFilingReview, uploadDocument, updateDocument, shareWorkpapers,
   type FilingDocument, type FilingReview,
 } from "@/src/finance-tax-documents";
-import { BoxSummary, dollars, TaxBoxEditor, TaxField } from "./tax-box-editor";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { FinanceTargetPicker } from "./finance-target-picker";
+import { FinanceButton as Button, FinanceAddRow, FinanceCard, FinanceDivider, FinanceEmpty, FinanceRow, FinanceSection, FinanceSheet } from "./finance-ui";
+import { jurisdictionLabel } from "./finances-tax-summary-sections";
+import { BoxSummary, dollars, TaxBoxEditor, TaxField, TaxStatus } from "./tax-box-editor";
 
 type Props = { year: number; onChange: () => void };
 type Run = (job: () => Promise<void>, refresh?: boolean) => void;
@@ -25,15 +28,8 @@ const privacy = "Pearl stores this file privately and sends its contents to an A
 function Entities({ entities, value, choose, disabled }: {
   entities: FilingReview["entities"]; value: string | null; choose: (id: string) => void; disabled: boolean;
 }) {
-  return (
-    <View className="flex-row flex-wrap gap-2">
-      {entities.map((entity) => (
-        <Button key={entity.id} label={entity.name} size="sm" disabled={disabled}
-          accessibilityState={{ selected: value === entity.id }}
-          variant={value === entity.id ? "primary" : "secondary"} onPress={() => choose(entity.id)} />
-      ))}
-    </View>
-  );
+  return <FinanceTargetPicker label="Recipient" options={entities} value={value ?? ""} onChange={choose}
+    disabled={disabled} allowEmpty={false} emptyLabel="Choose one" />;
 }
 
 function DocumentReview({ doc, entities, busy, connected, run }: {
@@ -45,7 +41,7 @@ function DocumentReview({ doc, entities, busy, connected, run }: {
   const mismatch = doc.detectedYear != null && doc.detectedYear !== doc.year;
   const locked = busy || editing !== null;
   const accepted = doc.lines.filter((line) => line.status === "accepted");
-  const withholding = doc.withholding.map((item) => `${item.code}: ${dollars(item.before)} → ${dollars(item.after)}`).join("\n");
+  const withholding = doc.withholding.map((item) => `${jurisdictionLabel(item.code)}: ${dollars(item.before)} → ${dollars(item.after)}`).join("\n");
   const canCommit = doc.status === "ready" && entity && !mismatch && accepted.length > 0 &&
     !doc.lines.some((line) => line.status === "pending");
   function commit(confirmSeparateIncome: boolean) {
@@ -55,21 +51,29 @@ function DocumentReview({ doc, entities, busy, connected, run }: {
       });
       if (result.confirmSeparateIncome) {
         confirm("Possible duplicate income", `There are already similar ${doc.year} entries. Check manual estimates and other documents. Only continue if these boxes are additional income or sales.`,
-          "Post separately", () => commit(true));
+          "Add separately", () => commit(true));
       }
     });
   }
+  const editingLine = doc.lines.find((line) => line.id === editing);
   return (
-    <View className="gap-3 rounded-2xl border border-border p-3">
-      <Text weight="medium">{kinds[doc.formKind as keyof typeof kinds] ?? "Tax form"} · {doc.payerName || doc.fileName}</Text>
-      <Text variant="secondary" tone="muted">{doc.year} · {entity?.name ?? "Choose entity"} · {doc.status}</Text>
-      {doc.error && doc.status !== "rejected" && <Text accessibilityRole="alert">{doc.error}</Text>}
+    <FinanceCard>
+      <View className="flex-row items-start justify-between gap-3">
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text variant="detail" weight="semibold">{doc.payerName || doc.fileName}</Text>
+          <Text variant="caption">{kinds[doc.formKind as keyof typeof kinds] ?? "Tax form"} · {entity?.name ?? "No recipient"}</Text>
+        </View>
+        <TaxStatus status={doc.status} />
+      </View>
+      {doc.error && doc.status !== "rejected" && <Text variant="secondary" tone="destructive" accessibilityRole="alert">{doc.error}</Text>}
       {posted ? (
         <>
-          {doc.lines.filter((l) => l.status === "committed").map((line) => <BoxSummary key={line.id} line={line} />)}
+          {doc.lines.filter((l) => l.status === "committed").map((line) => (
+            <View key={line.id} className="gap-3"><FinanceDivider inset={0} /><BoxSummary line={line} /></View>
+          ))}
           {connected && doc.canReopen && (
-            <Button disabled={busy} label="Correct posted form" variant="secondary" onPress={() =>
-              confirm("Reopen for correction?", "Pearl will reverse this form’s unchanged postings and restore previous withholding. Review and post the corrected boxes again.",
+            <Button disabled={busy} label="Correct this form" variant="secondary" onPress={() =>
+              confirm("Reopen for correction?", "Pearl will reverse this form’s unchanged entries and restore previous withholding. Review and add the corrected boxes again.",
                 "Reopen", () => run(async () => { await updateDocument(doc, "DELETE", "/commit"); }))} />
           )}
         </>
@@ -79,58 +83,59 @@ function DocumentReview({ doc, entities, busy, connected, run }: {
       ) : (
         <>
           <Entities entities={entities} value={doc.entityId} disabled={locked} choose={(entityId) => {
-            if (entityId !== doc.entityId) confirm("Change entity?", "All boxes will need review again.", "Change", () =>
+            if (entityId !== doc.entityId) confirm("Change recipient?", "All boxes will need review again.", "Change", () =>
               run(async () => { await updateDocument(doc, "PATCH", "", { entityId }); }));
           }} />
           {doc.lines.map((line) => (
-            <View className="gap-2 border-t border-border pt-2" key={line.id}>
+            <View className="gap-3" key={line.id}>
+              <FinanceDivider inset={0} />
               <BoxSummary line={line} />
-              {editing === line.id ? (
-                <TaxBoxEditor busy={busy} line={line} cancel={() => setEditing(null)}
-                  save={(fields) => run(async () => {
-                    await updateDocument(doc, "PATCH", "/lines", { lineId: line.id, ...fields, status: "accepted" });
-                    setEditing(null);
+              <View className="flex-row flex-wrap gap-2">
+                <Button size="sm" variant="secondary" label="Review" disabled={locked || !entity || mismatch} onPress={() => setEditing(line.id)} />
+                {line.status !== "rejected" && (
+                  <Button size="sm" variant="ghost" label="Exclude" disabled={locked || !entity} onPress={() => run(async () => {
+                    await updateDocument(doc, "PATCH", "/lines", { lineId: line.id, status: "rejected" });
                   })} />
-              ) : (
-                <View className="flex-row flex-wrap gap-2">
-                  <Button size="sm" variant="secondary" label="Review / edit" disabled={locked || !entity || mismatch} onPress={() => setEditing(line.id)} />
-                  {line.status !== "rejected" && (
-                    <Button size="sm" variant="ghost" label="Reject" disabled={locked || !entity} onPress={() => run(async () => {
-                      await updateDocument(doc, "PATCH", "/lines", { lineId: line.id, status: "rejected" });
-                    })} />
-                  )}
-                </View>
-              )}
+                )}
+              </View>
             </View>
           ))}
-          {editing === "new" ? (
-            <TaxBoxEditor busy={busy} cancel={() => setEditing(null)} save={(fields) => run(async () => {
-              await updateDocument(doc, "POST", "/lines", { ...fields, status: "accepted" });
-              setEditing(null);
-            })} />
-          ) : (
-            <Button disabled={locked || !entity || mismatch} label="Add box manually" variant="secondary" onPress={() => setEditing("new")} />
-          )}
-          {withholding ? <Text variant="secondary">Replace year withholding with all posted forms, including this one. Manual amounts are not added. Reject boxes if year totals already cover them.{"\n"}{withholding}</Text> : null}
+          <Button disabled={locked || !entity || mismatch} label="Add box" variant="secondary" onPress={() => setEditing("new")} />
+          {withholding ? <Text variant="caption">Adding this form replaces your {doc.year} withholding with the totals from your forms. Exclude withholding boxes that are already counted.{"\n"}{withholding}</Text> : null}
           {connected && canCommit && (
-            <Button disabled={locked} label={`Post ${accepted.length} accepted ${accepted.length === 1 ? "box" : "boxes"}`}
-              onPress={() => confirm(`Post to ${entity.name} · ${doc.year}?`,
-                `Verify the year, amounts and entity against the original. Exclude income already in year setup. This does not file your return.${withholding ? `\nReplace year withholding:\n${withholding}` : ""}`,
-                "Post", () => commit(false))} />
+            <Button disabled={locked} label={`Add ${accepted.length} accepted ${accepted.length === 1 ? "box" : "boxes"} to ${doc.year}`}
+              onPress={() => confirm(`Add to ${entity.name} · ${doc.year}?`,
+                `Check the year, amounts, and recipient against the original. Exclude income you already entered. This doesn’t file your return.${withholding ? `\nReplace year withholding:\n${withholding}` : ""}`,
+                "Add", () => commit(false))} />
           )}
           <View className="flex-row flex-wrap gap-2">
             {connected && !doc.manual && (
-              <Button variant="secondary" size="sm" disabled={locked} label="Retry extraction" onPress={() =>
-                confirm("Replace draft boxes?", `${privacy} A successful retry replaces your unposted edits.`, "Retry", () =>
+              <Button variant="secondary" size="sm" disabled={locked} label="Read file again" onPress={() =>
+                confirm("Replace draft boxes?", `${privacy} A successful retry replaces your draft edits.`, "Retry", () =>
                   run(async () => { await updateDocument(doc, "POST", "/reextract", { extract: true, replaceDraft: true }); }))} />
             )}
-            <Button variant="ghost" size="sm" disabled={locked} label="Reject form" onPress={() =>
-              confirm("Reject this form?", "Keep it out of your totals. This does not delete the original.", "Reject", () =>
+            <Button variant="ghost" size="sm" disabled={locked} label="Discard form" onPress={() =>
+              confirm("Discard this form?", "It stays out of your totals. The original file isn’t deleted.", "Discard", () =>
                 run(async () => { await updateDocument(doc, "DELETE", ""); }))} />
           </View>
+          <FinanceSheet open={editing !== null} onClose={() => { if (!busy) setEditing(null); }}
+            title={editingLine ? "Review box" : "Add box"}>
+            {editingLine ? (
+              <TaxBoxEditor busy={busy} line={editingLine}
+                save={(fields) => run(async () => {
+                  await updateDocument(doc, "PATCH", "/lines", { lineId: editingLine.id, ...fields, status: "accepted" });
+                  setEditing(null);
+                })} />
+            ) : editing === "new" ? (
+              <TaxBoxEditor busy={busy} save={(fields) => run(async () => {
+                await updateDocument(doc, "POST", "/lines", { ...fields, status: "accepted" });
+                setEditing(null);
+              })} />
+            ) : null}
+          </FinanceSheet>
         </>
       )}
-    </View>
+    </FinanceCard>
   );
 }
 
@@ -144,6 +149,7 @@ function FilingYear({ year, onChange }: Props) {
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const [entityId, choose] = useState("");
+  const [adding, setAdding] = useState(false);
   const [manual, setManual] = useState("");
   const [kind, setKind] = useState("");
   const [payer, setPayer] = useState("");
@@ -175,48 +181,64 @@ function FilingYear({ year, onChange }: Props) {
     }
   };
   const data = review.data;
+  const recipient = entityId || (data?.entities.length === 1 ? data.entities[0].id : "");
+  const closeAdd = () => { if (!working) { setAdding(false); setManual(""); } };
   return (
-    <View className="gap-3">
-      <Text weight="medium">{year} filing checklist</Text>
-      {(offline || pending) && <Text>Manual drafts stay on this device until synced. Connect and sync before uploading, posting or exporting.</Text>}
-      {review.isError && <Text accessibilityRole="alert">Could not refresh. Any displayed records may be outdated.</Text>}
-      {(review.isFetching || working) && <ActivityIndicator />}
-      <Button variant="ghost" size="sm" label="Refresh checklist" disabled={offline || working} onPress={() => void review.refetch()} />
-      {message ? <Text accessibilityRole="alert">{message}</Text> : null}
+    <View className="gap-6">
+      {(offline || pending) && <Text variant="secondary">Drafts stay on this device until they sync. Connect and sync before uploading, adding forms, or sharing.</Text>}
+      {review.isError && !offline ? <RetryBanner message="Couldn’t refresh your documents." onPress={() => void review.refetch()} /> : null}
+      {(review.isFetching && !data) || working ? <ActivityIndicator /> : null}
+      {message ? <Text variant="secondary" accessibilityRole="alert">{message}</Text> : null}
       {data && (
         <>
-          {data.checklist.map((item, index) => <Text variant="secondary" key={index}>• {item}</Text>)}
-          <Text variant="secondary" tone="muted">Check all payers, cost basis, deductions and payments. This checklist can’t verify that a return is complete.</Text>
-          <Text weight="medium">Add W-2 or 1099 · choose recipient</Text>
-          <Entities entities={data.entities} value={entityId} choose={choose} disabled={busy} />
-          <Button disabled={busy || !connected || !entityId} label="Upload PDF or CSV" variant="secondary" onPress={() =>
-            confirm(`Extract ${year} boxes?`, `${privacy} Maximum 4 MB.`, "Choose file", () => run(async () => {
-              const result = await uploadDocument(year, entityId);
-              if (result?.duplicate) setMessage("This file is already here. Review the existing form.");
-            }))} />
-          {manual ? (
-            <View className="gap-3">
-              <TaxField label="Employer or payer" value={payer} change={setPayer} />
-              <View className="flex-row flex-wrap gap-2">
-                {Object.entries(kinds).map(([key, name]) => (
-                  <Button key={key} size="sm" label={name} variant={kind === key ? "primary" : "secondary"} onPress={() => setKind(key)} />
-                ))}
-              </View>
-              <Button disabled={busy || !kind || !entityId || !payer.trim()} label="Create draft" onPress={() => run(async () => {
-                await createManualDocument(year, entityId, payer.trim(), kind, manual);
-                setManual(""); setPayer(""); setKind("");
-              })} />
-              <Button variant="ghost" disabled={busy} label="Cancel" onPress={() => setManual("")} />
-            </View>
-          ) : <Button disabled={busy || !entityId} label="Enter form manually" variant="secondary" onPress={() => setManual(randomUUID())} />}
-          {data.documents.map((doc) => (
-            <DocumentReview key={`${doc.id}:${doc.revision}`} doc={doc} entities={data.entities} busy={busy} connected={connected} run={run} />
-          ))}
-          <Text weight="medium">Accountant handoff</Text>
-          <Text variant="secondary" tone="muted">Workpapers only. Draft PDFs require verified year-specific forms and reconciled lines. Pearl doesn’t file or pay taxes.</Text>
-          <Button disabled={busy || !connected} variant="secondary" label="Share private workpapers" onPress={() =>
-            confirm(`Share ${year} workpapers?`, "Contains private payer names, amounts, deductions, payments and unresolved items. Original files are excluded. Choose a trusted recipient or save privately.",
-              "Continue", () => run(() => shareWorkpapers(year), false))} />
+          <FinanceSection title="Checklist" action={{ label: "Refresh", disabled: offline || working, onPress: () => void review.refetch() }}>
+            <FinanceCard className="gap-2">
+              {data.checklist.map((item, index) => <Text variant="secondary" tone="default" key={index}>• {item}</Text>)}
+              <Text variant="caption">Double-check your payers, cost basis, deductions, and payments. This list can’t confirm your return is complete.</Text>
+            </FinanceCard>
+          </FinanceSection>
+          <FinanceSection title="Tax documents">
+            {data.documents.map((doc) => (
+              <DocumentReview key={`${doc.id}:${doc.revision}`} doc={doc} entities={data.entities} busy={busy} connected={connected} run={run} />
+            ))}
+            <FinanceCard flush>
+              {!data.documents.length && <FinanceEmpty title="No documents yet" detail="Add your W-2s and 1099s." />}
+              <FinanceAddRow divider={!data.documents.length} label="Add document" disabled={busy} onPress={() => setAdding(true)} />
+            </FinanceCard>
+          </FinanceSection>
+          <FinanceSection title="Share with an accountant" detail="Pearl doesn’t file returns or pay taxes.">
+            <FinanceCard flush>
+              <FinanceRow title="Share private workpapers" subtitle="A summary of your income, deductions, and payments"
+                disabled={busy || !connected} onPress={() =>
+                  confirm(`Share ${year} workpapers?`, "Contains private payer names, amounts, deductions, payments and unresolved items. Original files are excluded. Choose a trusted recipient or save privately.",
+                    "Continue", () => run(() => shareWorkpapers(year), false))} />
+            </FinanceCard>
+          </FinanceSection>
+          <FinanceSheet open={adding} onClose={closeAdd} title={manual ? "Enter form manually" : "Add document"}>
+            <Entities entities={data.entities} value={recipient} choose={choose} disabled={busy} />
+            {manual ? (
+              <>
+                <FinanceTargetPicker label="Form" value={kind} onChange={setKind} allowEmpty={false} emptyLabel="Choose a form"
+                  options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
+                <TaxField label="Employer or payer" value={payer} change={setPayer} />
+                <Button disabled={busy || !kind || !recipient || !payer.trim()} label="Create draft" onPress={() => run(async () => {
+                  await createManualDocument(year, recipient, payer.trim(), kind, manual);
+                  setManual(""); setPayer(""); setKind(""); setAdding(false);
+                })} />
+                <Button variant="ghost" disabled={busy} label="Back" onPress={() => setManual("")} />
+              </>
+            ) : (
+              <>
+                <Button disabled={busy || !connected || !recipient} label="Upload PDF or CSV" onPress={() =>
+                  confirm(`Read ${year} boxes?`, `${privacy} Maximum 4 MB.`, "Choose file", () => run(async () => {
+                    const result = await uploadDocument(year, recipient);
+                    if (result?.duplicate) setMessage("This file is already here. Review the existing form.");
+                    if (result) setAdding(false);
+                  }))} />
+                <Button disabled={busy || !recipient} label="Enter form manually" variant="secondary" onPress={() => setManual(randomUUID())} />
+              </>
+            )}
+          </FinanceSheet>
         </>
       )}
     </View>

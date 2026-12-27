@@ -6,9 +6,15 @@ tags:
 
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/create-finance-group.yaml
-- tapOn: "New category"
-- inputText: "${E2E_CATEGORY}"
+- scrollUntilVisible:
+    element: "Add category"
 - tapOn: "Add category"
+- extendedWaitUntil:
+    visible: "New category"
+    timeout: 10000
+- tapOn: "Name"
+- inputText: "${E2E_CATEGORY}"
+- pressKey: Enter
 - extendedWaitUntil:
     visible: "${E2E_CATEGORY}"
     timeout: 15000

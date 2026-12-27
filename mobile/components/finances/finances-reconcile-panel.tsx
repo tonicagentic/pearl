@@ -4,9 +4,13 @@ import { useFocusEffect } from "expo-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
 
-import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
+import { Icon } from "@/components/ui/icon";
+import { CheckIcon } from "@/components/ui/icons";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { reviewBlocker } from "@/lib/finance/transaction-status";
+import { cn } from "@/lib/utils";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import {
   fetchFinanceAccounts,
@@ -20,7 +24,12 @@ import { useNetworkStatus } from "@/src/network-status";
 import { queryKeys } from "@/src/query-client";
 import { StatementPanel } from "./statement-panel";
 import { FinanceAutomationReview } from "./finance-automation-review";
-import { TransactionDetailSheet, transactionAmount, transactionTitle } from "./transaction-detail-sheet";
+import { FinanceTargetPicker } from "./finance-target-picker";
+import {
+  FinanceButton as Button, Disclosure, FinanceCard, FinanceDivider, FinanceEmpty, FinanceSection, SegmentedControl, financeDate, tabular,
+} from "./finance-ui";
+import { TransactionDetailSheet } from "./transaction-detail-sheet";
+import { transactionAmount, transactionCategory, transactionTitle } from "./transaction-row";
 
 type ReviewTransaction = FinancesTransaction & Pick<UnclearedItem, "ruleMatch">;
 
@@ -42,7 +51,7 @@ function groupByRule(items: ReviewTransaction[]) {
     const group = groups.get(key);
     if (group) group.rows.push(row);
     else groups.set(key, {
-      title: row.ruleMatch?.name ?? "No matching rule",
+      title: row.ruleMatch ? `Rule: ${row.ruleMatch.name}` : "Other transactions",
       order: row.ruleMatch?.sortOrder ?? Number.MAX_SAFE_INTEGER,
       rows: [row],
     });
@@ -63,7 +72,6 @@ function ReviewQueue({ account }: { account: ReviewAccount }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [skipDetails, setSkipDetails] = useState("");
-  const [showSkipped, setShowSkipped] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<ReviewTransaction | null>(null);
   const queue = useInfiniteQuery({
@@ -105,7 +113,6 @@ function ReviewQueue({ account }: { account: ReviewAccount }) {
     setBusy(true);
     setMessage("");
     setSkipDetails("");
-    setShowSkipped(false);
     setError("");
     try {
       setMessage(await operation());
@@ -126,7 +133,7 @@ function ReviewQueue({ account }: { account: ReviewAccount }) {
         const byId = new Map(items.map(row => [row.id, row]));
         setSkipDetails(skippedRows.map(({ id, reason }) => {
           const row = byId.get(id);
-          return row ? `${row.date.slice(0, 10)} · ${transactionTitle(row)} · ${transactionAmount(row)}\n${reason}` : reason;
+          return row ? `${financeDate(row.date)} · ${transactionTitle(row)} · ${transactionAmount(row)}\n${reason}` : reason;
         }).join("\n\n"));
       }
       const detail = Object.entries(reasons ?? {}).map(([reason, count]) => `${count} · ${reason}`).join("\n");
@@ -140,85 +147,90 @@ function ReviewQueue({ account }: { account: ReviewAccount }) {
     void write(async () => {
       const result = await runFinanceClassify();
       setSelected(new Set());
-      return `Across accounts: categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · transfers ${result.transfers?.pairedCount ?? 0} · reviewed ${result.reconcile.clearedCount}.`;
+      return `Across all accounts: ${result.categorize.appliedCount} of ${result.categorize.inboxCount} categorized, ${result.billMatch?.matchedCount ?? 0} bills matched, ${result.transfers?.pairedCount ?? 0} transfers paired, ${result.reconcile.clearedCount} reviewed.`;
     });
   }
 
   return (
-    <View className="gap-3">
-      <Text tone="muted">Open a posted transaction to edit or review it, or select ready transactions to review together. Review never verifies a statement.</Text>
-      <Button label="Run classify across accounts" variant="secondary" disabled={blocked} onPress={classify} />
-      {message ? <Text>{message}</Text> : null}
-      {skipDetails ? (
-        <Button label={showSkipped ? "Hide skipped transactions" : "Show skipped transactions"}
-          size="sm" variant="quiet" onPress={() => setShowSkipped(value => !value)} />
-      ) : null}
-      {showSkipped && <Text variant="secondary">{skipDetails}</Text>}
-      {(error || queryError) && <Text tone="destructive">{error || queryError?.message}</Text>}
-      {(offline || pending) && <Text tone="muted">You can edit categories and bills. Connect and sync before marking entries reviewed.</Text>}
-      {queryError && <Button label="Retry" variant="secondary" disabled={offline || busy} onPress={() => void invalidateFinanceQueries(client)} />}
-      {(busy || (queue.isFetching && !queue.data)) && <ActivityIndicator />}
-      {queue.data && items.length === 0 && !queue.error && !offline && <Text>No posted transactions awaiting review.</Text>}
-      {items.length > 0 && (
-        <>
-          <Text variant="secondary">Showing {items.length} of {total} · {eligible.length} ready for review</Text>
+    <View className="gap-5">
+      <FinanceCard>
+        <View className="gap-1">
+          <Text variant="title" style={tabular}>{total} to review</Text>
+          <Text variant="secondary">
+            {eligible.length || !items.length ? `${eligible.length} ready` : "Choose categories to get these ready"}{items.length < total ? ` · showing ${items.length}` : ""}
+          </Text>
+        </View>
+        {items.length > 0 && <>
           <View className="flex-row flex-wrap gap-2">
-            <Button
-              label="Select ready transactions"
-              variant="secondary"
-              size="sm"
-              disabled={blocked || !eligible.length}
-              onPress={() => setSelected(new Set(eligible.map((i) => i.id)))}
-            />
-            {selectedIds.length > 0 && (
-              <Button label="Deselect all" variant="quiet" size="sm" disabled={busy} onPress={() => setSelected(new Set())} />
-            )}
+            {eligible.length ? <Button label={selectedIds.length ? "Clear selection" : "Select ready transactions"}
+              variant="secondary" size="sm" disabled={selectedIds.length ? busy : blocked}
+              onPress={() => setSelected(selectedIds.length ? new Set() : new Set(eligible.map((i) => i.id)))} /> : null}
+            <Button label="Auto-categorize" variant={eligible.length ? "ghost" : "secondary"} size="sm" disabled={blocked} onPress={classify} />
           </View>
-          <Button label={`Mark reviewed (${selectedIds.length})`} disabled={blocked || !selectedIds.length} onPress={review} />
-        </>
+          {selectedIds.length > 0 && (
+            <Button label={`Mark reviewed (${selectedIds.length})`} loading={busy} disabled={blocked} onPress={review} />
+          )}
+        </>}
+        {message ? <Text variant="secondary" tone="default">{message}</Text> : null}
+        {skipDetails ? (
+          <Disclosure label="Show skipped transactions"><Text variant="secondary">{skipDetails}</Text></Disclosure>
+        ) : null}
+        {error ? <Text variant="secondary" tone="destructive">{error}</Text> : null}
+        {(offline || pending) && <Text variant="caption">You can edit transactions now. Sync before marking them reviewed.</Text>}
+      </FinanceCard>
+      {queryError && <RetryBanner message={queryError.message} onPress={() => void invalidateFinanceQueries(client)} />}
+      {(busy || (queue.isFetching && !queue.data)) && <ActivityIndicator />}
+      {queue.data && items.length === 0 && !queue.error && !offline && (
+        <FinanceCard flush><FinanceEmpty title="All caught up" detail="No transactions need review in this account." /></FinanceCard>
       )}
       {groups.map((section) => (
-        <View key={section.key} className="gap-2">
-          <Text variant="secondary" weight="medium">{section.title} ({section.rows.length})</Text>
-          {section.rows.map((row) => {
-            const reason = blocker(row);
-            const canReview = !reason;
-            const checked = canReview && selected.has(row.id);
-            const title = transactionTitle(row);
-            return (
-              <View key={row.id} className="flex-row items-start rounded-2xl border border-border">
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityLabel={`Select ${title} for batch review`}
-                  accessibilityState={{ checked, disabled: !canReview || blocked }}
-                  disabled={!canReview || blocked}
-                  className="size-12 items-center justify-center"
-                  onPress={() => setSelected((previous) => {
-                    const next = new Set(previous);
-                    if (checked) next.delete(row.id);
-                    else next.add(row.id);
-                    return next;
-                  })}
-                >
-                  <View className={`size-5 items-center justify-center rounded border ${checked ? "border-primary bg-primary" : "border-border"}`}>
-                    {checked && <Text variant="caption" className="text-primary-foreground">✓</Text>}
+        <FinanceSection key={section.key} title={groups.length === 1 && section.key === "__unmatched__" ? "Transactions" : section.title}
+          detail={groups.length > 1 ? `${section.rows.length} ${section.rows.length === 1 ? "transaction" : "transactions"}` : undefined}>
+          <FinanceCard flush>
+            {section.rows.map((row, i) => {
+              const reason = blocker(row);
+              const canReview = !reason;
+              const checked = canReview && selected.has(row.id);
+              const title = transactionTitle(row);
+              const subtitle = [financeDate(row.date), transactionCategory(row), row.contact?.name].filter(Boolean).join(" · ");
+              return (
+                <View key={row.id}>
+                  {i > 0 ? <FinanceDivider inset={eligible.length ? 48 : 16} /> : null}
+                  <View className="flex-row items-center">
+                    {eligible.length ? <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={`Select ${title} for batch review`}
+                      accessibilityState={{ checked, disabled: !canReview || blocked }}
+                      disabled={!canReview || blocked}
+                      className="h-14 w-12 items-center justify-center"
+                      onPress={() => setSelected((previous) => {
+                        const next = new Set(previous);
+                        if (checked) next.delete(row.id);
+                        else next.add(row.id);
+                        return next;
+                      })}
+                    >
+                      <View className={cn("size-5 items-center justify-center rounded-md border",
+                        checked ? "border-foreground bg-foreground" : "border-border", !canReview && "opacity-40")}>
+                        {checked && <Icon as={CheckIcon} size={13} className="text-background" />}
+                      </View>
+                    </Pressable> : null}
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`}
+                      disabled={busy} onPress={() => setDetail(row)}
+                      className={cn("min-h-14 flex-1 flex-row items-center gap-3 py-3 pr-4 active:opacity-70", !eligible.length && "pl-4")}>
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text variant="detail" weight="medium" numberOfLines={1}>{title}</Text>
+                        <Text variant="secondary" numberOfLines={1}>{subtitle}</Text>
+                        {row.plaidReviewReason && reason ? <Text variant="caption" tone="destructive">{reason}</Text> : null}
+                      </View>
+                      <Text variant="detail" weight="medium" style={tabular}>{transactionAmount(row)}</Text>
+                    </Pressable>
                   </View>
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`}
-                  disabled={busy} onPress={() => setDetail(row)}
-                  className="min-h-12 flex-1 gap-1 py-2.5 pr-3 active:opacity-70">
-                  <Text weight="medium">{title}</Text>
-                  <Text variant="secondary" tone="muted">
-                    {row.date.slice(0, 10)} · {transactionAmount(row)}
-                    {row.contact?.name ? ` · ${row.contact.name}` : ""}
-                    {row.category?.name ? ` · ${row.category.name}` : ""}
-                  </Text>
-                  {reason && <Text variant="secondary">{reason}</Text>}
-                </Pressable>
-              </View>
-            );
-          })}
-        </View>
+                </View>
+              );
+            })}
+          </FinanceCard>
+        </FinanceSection>
       ))}
       {!local && queue.hasNextPage && (
         <Button label={`Load more (${items.length} of ${total})`} variant="secondary" loading={queue.isFetchingNextPage} disabled={blocked} onPress={() => void queue.fetchNextPage()} />
@@ -240,7 +252,11 @@ function ReviewQueue({ account }: { account: ReviewAccount }) {
   );
 }
 
-export function FinancesReconcilePanel({ initialAccountId = "" }: { readonly initialAccountId?: string } = {}) {
+export type ReconcileTab = "review" | "statements";
+
+export function FinancesReconcilePanel({ initialAccountId = "", initialTab = "review" }: {
+  readonly initialAccountId?: string; readonly initialTab?: ReconcileTab;
+} = {}) {
   const { offline } = useNetworkStatus();
   const accounts = useQuery({ queryKey: queryKeys.financesAccounts, queryFn: fetchFinanceAccounts });
   const rows = accounts.data && [
@@ -248,57 +264,47 @@ export function FinancesReconcilePanel({ initialAccountId = "" }: { readonly ini
     ...(accounts.data.archivedAccounts ?? []).map(a => ({ ...a, unclearedCount: null })),
   ];
   return (
-    <View className="gap-3 pb-2">
-      <FinanceAutomationReview />
+    <View className="gap-4 pb-2">
       {accounts.error && (
-        <>
-          <Text tone="destructive">{accounts.error.message}</Text>
-          <Button label="Retry accounts" variant="secondary" disabled={offline} onPress={() => void accounts.refetch()} />
-        </>
+        <RetryBanner message={accounts.error.message} onPress={() => { if (!offline) void accounts.refetch(); }} />
       )}
       {accounts.isFetching && !rows && <ActivityIndicator />}
-      {!offline && !accounts.error && rows?.length === 0 && <Text>No accounts available.</Text>}
-      {offline && !rows && <Text>Reconnect to load accounts.</Text>}
-      {rows && rows.length > 0 && <AccountReview key={initialAccountId} rows={rows} initialAccountId={initialAccountId} />}
+      {!offline && !accounts.error && rows?.length === 0 && (
+        <FinanceCard flush><FinanceEmpty title="No accounts yet" detail="Connect a bank to review transactions." /></FinanceCard>
+      )}
+      {offline && !rows && <ErrorState variant="offline" compact />}
+      {rows && rows.length > 0 && <AccountReview key={`${initialAccountId}:${initialTab}`} rows={rows}
+        initialAccountId={initialAccountId} initialTab={initialTab} />}
     </View>
   );
 }
 
 type ReviewAccount = { id: string; name: string; type?: string; entityName: string; unclearedCount: number | null };
 
-function AccountReview({ rows, initialAccountId }: { rows: ReviewAccount[]; initialAccountId: string }) {
+function AccountReview({ rows, initialAccountId, initialTab }: {
+  rows: ReviewAccount[]; initialAccountId: string; initialTab: ReconcileTab;
+}) {
   const [accountId, setAccountId] = useState(() =>
     initialAccountId || (rows.find((a) => (a.unclearedCount ?? 0) > 0)?.id ?? rows[0].id));
-  const [statements, setStatements] = useState(false);
+  const [tab, setTab] = useState<ReconcileTab>(initialTab);
   const account = rows.find((a) => a.id === accountId);
+  const archived = account?.unclearedCount === null;
   return (
-    <View className="gap-3">
-      {!account && <Text>Select an available account.</Text>}
-      {rows.map((a) => (
-        <Pressable
-          key={a.id}
-          accessibilityRole="button"
-          accessibilityState={{ selected: a.id === accountId }}
-          onPress={() => setAccountId(a.id)}
-          className="rounded-xl border border-border px-3 py-2"
-        >
-          <Text weight={a.id === accountId ? "medium" : "regular"}>{a.id === accountId ? "✓ " : ""}{a.name}</Text>
-          <Text variant="caption">{a.entityName} · {a.unclearedCount === null ? "Archived · statements" : `${a.unclearedCount} awaiting review`}</Text>
-        </Pressable>
-      ))}
-      {account?.unclearedCount === null ? (
-        <StatementPanel key={accountId} accountId={accountId} />
-      ) : account && (
-        <>
-          <View className="flex-row flex-wrap gap-2">
-            <Button label="Review transactions" size="inline" variant={statements ? "secondary" : "primary"} onPress={() => setStatements(false)} />
-            <Button label="Statements" size="inline" variant={statements ? "primary" : "secondary"} onPress={() => setStatements(true)} />
-          </View>
-          {statements
-            ? <StatementPanel key={accountId} accountId={accountId} />
-            : <ReviewQueue key={accountId} account={account} />}
-        </>
-      )}
+    <View className="gap-4">
+      <SegmentedControl value={tab} onChange={setTab}
+        options={[{ value: "review", label: "Review" }, { value: "statements", label: "Statements" }]} />
+      <FinanceTargetPicker label="Account" allowEmpty={false} emptyLabel="Choose an account" value={accountId}
+        onChange={setAccountId}
+        options={rows.map(a => ({ id: a.id, name: a.name,
+          groupName: a.unclearedCount === null ? "Archived" : `${a.unclearedCount} to review · ${a.entityName}` }))} />
+      {account && (tab === "statements"
+        ? <StatementPanel key={accountId} accountId={accountId} />
+        : archived
+          ? <FinanceCard flush><FinanceEmpty title="Archived account" detail="Only statements are available for archived accounts.">
+              <Button label="Open statements" size="sm" variant="secondary" onPress={() => setTab("statements")} />
+            </FinanceEmpty></FinanceCard>
+          : <ReviewQueue key={accountId} account={account} />)}
+      {tab === "review" && <FinanceAutomationReview />}
     </View>
   );
 }

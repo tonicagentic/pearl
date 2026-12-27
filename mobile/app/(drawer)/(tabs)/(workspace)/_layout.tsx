@@ -79,13 +79,14 @@ export default function WorkspaceStackLayout() {
       <Stack.Screen name="businesses/[id]" options={{ title: "Business" }} />
       <Stack.Screen name="finances/index" options={{ title: "Finances" }} />
       <Stack.Screen name="finances/spend" options={{ title: "Spending" }} />
-      <Stack.Screen name="finances/bills" options={{ title: "Bills & Plan" }} />
+      <Stack.Screen name="finances/bills" options={{ title: "Bills" }} />
       <Stack.Screen name="finances/reconcile" options={{ title: "Review & statements" }} />
       <Stack.Screen name="finances/transactions" options={{ title: "Transactions" }} />
       <Stack.Screen name="finances/categories/[id]" options={{ title: "Category" }} />
       <Stack.Screen name="finances/group" options={{ title: "Group" }} />
       <Stack.Screen name="finances/accounts" options={{ title: "Accounts" }} />
       <Stack.Screen name="finances/connections" options={{ title: "Connected banks" }} />
+      <Stack.Screen name="finances/taxes" options={{ title: "Taxes" }} />
       <Stack.Screen name="history/index" options={{ title: "History" }} />
       <Stack.Screen name="agent-directory/index" options={{ title: "Templates" }} />
       <Stack.Screen name="agent-directory/[slug]" options={{ title: "Agent" }} />
@@ -163,7 +164,7 @@ export default function WorkspaceStackLayout() {
       />
       <Stack.Screen
         name="more/finances/bills"
-        options={{ title: "Bills & Plan" }}
+        options={{ title: "Bills" }}
       />
       <Stack.Screen
         name="more/finances/accounts"

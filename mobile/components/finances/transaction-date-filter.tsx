@@ -1,13 +1,11 @@
 import { createElement, useState } from "react";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { Modal, Platform, ScrollView, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Platform, View } from "react-native";
 
-import { Button } from "@/components/ui/button";
-import { SettingsCard } from "@/components/ui/settings-card";
-import { SettingsRow } from "@/components/ui/settings-row";
-import { Text } from "@/components/ui/text";
+import { Icon } from "@/components/ui/icon";
+import { CheckIcon } from "@/components/ui/icons";
 import { reportMonth, validBillDate } from "@/lib/finance/report-policy";
+import { FinanceButton as Button, FinanceCard, FinanceRow, FinanceSheet, financeDate } from "./finance-ui";
 
 export type TransactionDateBounds = { from?: string; to?: string; year?: string; month?: string };
 
@@ -40,7 +38,7 @@ function dateBounds(value: TransactionDateBounds) {
 }
 
 function dateLabel(key: string) {
-  return dayDate(key).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return financeDate(key);
 }
 
 export function transactionDateLabel(value: TransactionDateBounds) {
@@ -49,7 +47,14 @@ export function transactionDateLabel(value: TransactionDateBounds) {
   if (!from) return to ? `Through ${dateLabel(shiftDay(to, -1))}` : undefined;
   if (!to) return `From ${dateLabel(from)}`;
   const last = shiftDay(to, -1);
-  return from === last ? dateLabel(from) : `${dateLabel(from)} – ${dateLabel(last)}`;
+  const start = dayDate(from);
+  const month = monthBounds(start.getFullYear(), start.getMonth() + 1);
+  if (month.from === from && month.to === to) {
+    return start.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  }
+  if (from === last) return dateLabel(from);
+  const year = from.slice(0, 4) !== last.slice(0, 4) ? true : "auto";
+  return `${financeDate(from, { year })} – ${financeDate(last, { year })}`;
 }
 
 export function TransactionDateFilter({ value, onChange, onClose }: {
@@ -88,55 +93,50 @@ export function TransactionDateFilter({ value, onChange, onClose }: {
     { label: "Last 30 days", bounds: { from: shiftDay(todayKey, -29), to: shiftDay(todayKey, 1) } },
   ];
 
+  const check = <Icon as={CheckIcon} size={16} className="text-foreground" />;
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView edges={["top", "bottom"]} className="flex-1 bg-background">
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-          <View className="flex-row items-center justify-between">
-            <Text variant="title" accessibilityRole="header">Transaction dates</Text>
-            <Button label="Cancel" size="sm" variant="quiet" onPress={onClose} />
-          </View>
-          <SettingsCard>
-            {options.map(option => <SettingsRow key={option.label} label={option.label} showSeparator
-              onPress={() => apply(option.bounds)} />)}
-            <SettingsRow label="Custom range" onPress={() => setCustom(true)} />
-          </SettingsCard>
-          {custom && (
-            <View className="gap-3">
-              <Text variant="secondary">Choose the first and last day to include.</Text>
-              {Platform.OS === "web" ? (
-                <View className="gap-2">
-                  {(["start", "end"] as const).map(which => <View key={which}>
-                    <Text>{which === "start" ? "Start date" : "End date"}</Text>
-                    {createElement("input", {
-                      type: "date", "aria-label": which === "start" ? "Start date" : "End date",
-                      value: which === "start" ? start : end,
-                      onChange: event => { if (event.currentTarget.value) changeDay(which, event.currentTarget.value); },
-                    })}
-                  </View>)}
-                </View>
-              ) : (
-                <>
-                  <SettingsCard>
-                    <SettingsRow label="Start date" detail={dateLabel(start)} showSeparator onPress={() => setActive("start")} />
-                    <SettingsRow label="End date" detail={dateLabel(end)} onPress={() => setActive("end")} />
-                  </SettingsCard>
-                  {active && <DateTimePicker key={active} value={dayDate(active === "start" ? start : end)}
-                    testID={`transaction-${active}-date`}
-                    mode="date" display={Platform.OS === "ios" ? "inline" : "default"} presentation="dialog"
-                    onDismiss={() => setActive(null)}
-                    onValueChange={(_event, date) => {
-                      changeDay(active, dayKey(date));
-                      if (Platform.OS === "android") setActive(null);
-                    }} />}
-                </>
-              )}
-              <Button label="Apply date range" disabled={start > end}
-                onPress={() => apply({ from: start, to: shiftDay(end, 1) })} />
+    <FinanceSheet open onClose={onClose} title="Dates">
+      <FinanceCard flush>
+        {options.map((option, i) => {
+          const next: TransactionDateBounds = option.bounds;
+          const active = next.from === bounds.from && next.to === bounds.to;
+          return <FinanceRow key={option.label} divider={i > 0} title={option.label} accessibilityLabel={option.label}
+            chevron={false} selected={active} trailing={active ? check : undefined} onPress={() => apply(option.bounds)} />;
+        })}
+        <FinanceRow divider title="Custom range" accessibilityLabel="Custom range" onPress={() => setCustom(!custom)} />
+      </FinanceCard>
+      {custom && (
+        <View className="gap-3">
+          {Platform.OS === "web" ? (
+            <View className="gap-2">
+              {(["start", "end"] as const).map(which => createElement("input", {
+                key: which, type: "date", "aria-label": which === "start" ? "Start date" : "End date",
+                value: which === "start" ? start : end,
+                onChange: event => { if (event.currentTarget.value) changeDay(which, event.currentTarget.value); },
+              }))}
             </View>
+          ) : (
+            <>
+              <FinanceCard flush>
+                <FinanceRow title="Start date" accessibilityLabel="Start date" value={financeDate(start, { year: true })}
+                  chevron={false} selected={active === "start"} onPress={() => setActive(active === "start" ? null : "start")} />
+                <FinanceRow divider title="End date" accessibilityLabel="End date" value={financeDate(end, { year: true })}
+                  chevron={false} selected={active === "end"} onPress={() => setActive(active === "end" ? null : "end")} />
+              </FinanceCard>
+              {active && <DateTimePicker key={active} value={dayDate(active === "start" ? start : end)}
+                testID={`transaction-${active}-date`}
+                mode="date" display={Platform.OS === "ios" ? "inline" : "default"} presentation="dialog"
+                onDismiss={() => setActive(null)}
+                onValueChange={(_event, date) => {
+                  changeDay(active, dayKey(date));
+                  if (Platform.OS === "android") setActive(null);
+                }} />}
+            </>
           )}
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
+          <Button label="Apply date range" disabled={start > end}
+            onPress={() => apply({ from: start, to: shiftDay(end, 1) })} />
+        </View>
+      )}
+    </FinanceSheet>
   );
 }
