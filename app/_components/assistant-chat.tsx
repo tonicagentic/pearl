@@ -3,9 +3,11 @@
 import {
   useEveAgentRuntime,
   useEveError,
+  useEveEvents,
   useEveSession,
 } from "@assistant-ui/eve";
 import { isEveSessionInactive } from "@/lib/chat/eve-session-recovery";
+import { EMPTY_REPLY_NOTICE, latestEmptyReply } from "@/lib/chat/empty-turn";
 import { createStreamWriter } from "@/lib/chat/stream-writer";
 import { createReconnectController, isTransportError } from "@/lib/chat/session-reconnect";
 import { mergeTranscript } from "@/lib/chat/transcript";
@@ -24,6 +26,7 @@ import {
   CompositeAttachmentAdapter,
   SimpleImageAttachmentAdapter,
   SimpleTextAttachmentAdapter,
+  useAuiState,
   type AttachmentAdapter,
   type CompleteAttachment,
   type PendingAttachment,
@@ -1275,7 +1278,7 @@ function AssistantChatSurfaceInner({
         </div>
 
         {boundChatId && writer.bound ? <WebAttentionHeartbeat chatId={boundChatId} /> : null}
-        <EveErrorToast prewarmError={prewarmError.current} />
+        <EveErrorToast prewarmError={prewarmError.current} hasClientError={toastError !== null} />
       </ChatQuotesProvider>
       </CanvasProvider>
       </ComposerWorkModeContext.Provider>
@@ -2047,28 +2050,33 @@ function CanvasLayout({
   );
 }
 
-function EveErrorToast({ prewarmError }: { prewarmError?: Error }) {
+function EveErrorToast({
+  prewarmError,
+  hasClientError,
+}: {
+  prewarmError?: Error;
+  hasClientError: boolean;
+}) {
   const eveError = useEveError();
-  const [dismissed, setDismissed] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDismissed(null);
-  }, [eveError]);
-
-  // Dead-session recovery remounts silently — don't flash the inactive error.
-  if (eveError === prewarmError || isEveSessionInactive(eveError) || isTransportError(eveError)) {
-    return null;
-  }
-
-  const message = eveError?.message ?? null;
-
-  if (!message || dismissed === message) {
-    return null;
-  }
-
-  return (
-    <ErrorToast message={message} onDismiss={() => setDismissed(message)} />
+  const events = useEveEvents();
+  const sessionId = useEveSession()?.sessionId;
+  const reading = useAuiState((s) => s.thread.isRunning || s.thread.isLoading);
+  const [dismissedError, setDismissedError] = useState<Error>();
+  const [dismissedEmpty, setDismissedEmpty] = useState<string>();
+  const emptyTurn = useMemo(
+    () => !eveError && !hasClientError && sessionId && !reading ? latestEmptyReply(events) : undefined,
+    [eveError, events, hasClientError, reading, sessionId],
   );
+  if (hasClientError) return null;
+  if (eveError) {
+    // Dead-session recovery remounts silently — don't flash the inactive error.
+    if (eveError === dismissedError || eveError === prewarmError ||
+        isEveSessionInactive(eveError) || isTransportError(eveError)) return null;
+    return <ErrorToast message={eveError.message} onDismiss={() => setDismissedError(eveError)} />;
+  }
+  const emptyKey = emptyTurn ? `${sessionId}:${emptyTurn}` : undefined;
+  if (!emptyKey || emptyKey === dismissedEmpty) return null;
+  return <ErrorToast message={EMPTY_REPLY_NOTICE} onDismiss={() => setDismissedEmpty(emptyKey)} />;
 }
 
 const WEB_ATTENTION_HEARTBEAT_MS = 10_000;

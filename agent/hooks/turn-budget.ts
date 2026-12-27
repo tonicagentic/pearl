@@ -1,8 +1,15 @@
 import { defineHook } from "eve/hooks";
+import { call } from "eve/events";
 
+import {
+  configureHostedTurnFinish, hasHostedTurnFinish, recordHostedDeliverable,
+  rejectHostedTool, startHostedTurnFinish,
+} from "@/agent/lib/hosted-turn-finish";
 import { currentPearlLane } from "@/agent/lib/lane-state";
+import { hasVisibleToolDeliverable } from "@/lib/chat/visible-tool-deliverable";
 import {
   turnBudgetStatus,
+  turnBudgetLimits,
   updateTurnBudget,
 } from "@/agent/lib/turn-budget";
 
@@ -26,17 +33,23 @@ function requestedToolName(data: unknown): string | null {
 
 export default defineHook({
   events: {
-    async "turn.started"(event) {
+    async "turn.started"(event, ctx) {
       updateTurnBudget({
         type: "turn_started",
         turnId: event.data.turnId,
       });
+      startHostedTurnFinish(event.data.turnId, ctx);
     },
 
     async "model.requested"(_event, ctx) {
       const state = updateTurnBudget({ type: "model_requested" });
-      const status = turnBudgetStatus(state, currentPearlLane());
-      if (status.hardStop) {
+      const lane = currentPearlLane();
+      configureHostedTurnFinish(state.turnId, lane);
+      const stop = hasHostedTurnFinish(state.turnId)
+        // A rejected tool must not consume the reserved model step.
+        ? state.modelCalls > turnBudgetLimits(lane).hardModelCalls
+        : turnBudgetStatus(state, lane).hardStop;
+      if (stop) {
         ctx.cancel(
           "Stopped this turn after its model-call budget was exhausted. Start a new turn with narrower scope to continue.",
         );
@@ -52,9 +65,18 @@ export default defineHook({
       });
       const status = turnBudgetStatus(state, currentPearlLane());
       if (status.hardStop) {
+        if (rejectHostedTool(event.data.callId, "The tool budget is exhausted. Use the results already gathered.")) return;
         ctx.cancel(
           "Stopped this turn after its tool budget was exhausted. Reuse the evidence already gathered or continue with narrower scope.",
         );
+      }
+    },
+
+    "call.settled"(event, ctx) {
+      if (event.data.outcome !== "completed") return;
+      const observed = call(ctx.view, event.data.callId);
+      if (observed && hasHostedTurnFinish(observed.turnId ?? null) && hasVisibleToolDeliverable(observed)) {
+        recordHostedDeliverable(observed.turnId);
       }
     },
   },

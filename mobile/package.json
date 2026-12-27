@@ -129,6 +129,7 @@
       "**/__tests__/**/*.(test|spec).(ts|tsx)"
     ],
     "moduleNameMapper": {
+      "^eve/events$": "<rootDir>/node_modules/eve/dist/src/public/events/index.js",
       "^lucide-react-native$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js",
       "^@/lib/(.*)$": "<rootDir>/../lib/$1",
       "^@/(.*)$": "<rootDir>/$1"

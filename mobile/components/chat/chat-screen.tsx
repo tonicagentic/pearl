@@ -429,18 +429,12 @@ export function ChatScreen({
     sendBlocked: Boolean(gate.block),
     connectionError,
     persistenceError,
-    sendError: (sendError?.store === store ? sendError.message : null) ?? emptyReplyError,
+    sendError: sendError?.store === store ? sendError.message : null,
+    emptyReply: Boolean(emptyReplyError),
     canResend,
     sendPreparing,
     replyVisible: isRunning || awaitingReply,
-    // An idle transcript that still ends on the user has the same gap when
-    // the cancel event is no longer the tail, or the log was not replayed.
-    silentCancel:
-      silentCancelledTurn({ events, messages }) ||
-      (status === "idle" &&
-        !isRunning &&
-        !awaitingReply &&
-        messages.at(-1)?.role === "user"),
+    silentCancel: silentCancelledTurn({ events, messages }),
     cancellation: cancellationNotice(events),
     capReachedText: usageCapReachedText(billingQuery.data),
     tokenPassCapacityText,

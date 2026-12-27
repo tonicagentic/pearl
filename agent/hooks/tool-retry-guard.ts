@@ -1,5 +1,6 @@
 import { defineHook } from "eve/hooks";
 import { defineState } from "eve/context";
+import { rejectHostedTool } from "@/agent/lib/hosted-turn-finish";
 
 import {
   classifyFailureClass,
@@ -163,9 +164,8 @@ export default defineHook({
       // Repeated discovery calls with the same query add cost without adding
       // evidence. Ask the model to reuse the previous result.
       if (toolName === "eve__search" && (state.seenByKey[key] ?? 0) > 0) {
-        ctx.cancel(
-          "Avoid repeating eve__search with the same query in this turn. Reuse prior discovery output or change the query.",
-        );
+        const reason = "This query already ran in this turn. Reuse the prior discovery output.";
+        if (!rejectHostedTool(callId, reason)) ctx.cancel(reason);
         return;
       }
 
@@ -175,9 +175,8 @@ export default defineHook({
         shouldSuppressRepeatedMcpRead(toolName) &&
         (state.completedByKey[key] ?? 0) > 0
       ) {
-        ctx.cancel(
-          `Avoid repeating ${toolName} with identical input after a successful result in this turn. Reuse prior output or change inputs.`,
-        );
+        const reason = `${toolName} already succeeded with identical input in this turn. Reuse its output.`;
+        if (!rejectHostedTool(callId, reason)) ctx.cancel(reason);
         return;
       }
 
@@ -192,9 +191,8 @@ export default defineHook({
         });
         if (!allowRetry) {
           const why = prior.message ?? `previous ${prior.failureClass} failure`;
-          ctx.cancel(
-            `Stopping repeated ${toolName} retry with identical input (${why}). Change inputs or gather new evidence first.`,
-          );
+          const reason = `Stopped a repeated ${toolName} retry with identical input (${why}).`;
+          if (!rejectHostedTool(callId, reason)) ctx.cancel(reason);
           return;
         }
       }

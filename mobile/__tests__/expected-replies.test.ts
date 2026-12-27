@@ -10,26 +10,41 @@ jest.mock("eve/events", () => ({
   turn: (view: any, id: string) => view.turns[id],
   activeTurn: (view: any) => Object.values(view.turns).find((turn: any) => turn.status !== "settled"),
   session: (view: any) => view.session,
+  emptySessionView: () => ({}),
+  foldEvents: (_initial: unknown, events: any[]) => events.at(-1)?.testView,
+  conversation: (view: any) => Object.values(view.turns),
+  calls: () => [],
+  openInteractions: () => [],
+  parts: (view: any, { turnId }: { turnId: string }) =>
+    view.states[turnId] === "answered" ? [{ phase: "reply", kind: "text", value: "answer" }] : [],
 }));
 
 function snapshot(states: Record<string, "queued" | "running" | "empty" | "answered">, status = "idle") {
+  const view = {
+    session: { status: "active" },
+    states,
+    deliveries: Object.fromEntries(Object.entries(states).map(([id, state]) => [id, {
+      status: state === "queued" ? "admitted" : "consumed",
+      parts: [{ kind: "text", text: "question" }],
+      principal: { type: "user", id: "viewer" },
+      source: { channel: "channel:eve" },
+      ...(state === "queued" ? {} : { turnId: id }),
+    }])),
+    turns: Object.fromEntries(Object.entries(states).filter(([, state]) => state !== "queued").map(([id, state]) => [id, {
+      turnId: id, status: state === "running" ? "running" : "settled", outcome: "completed",
+    }])),
+  };
   return {
     session: { sessionId: "session", streamIndex: 1 },
     status,
-    events: [],
-    messages: Object.entries(states).flatMap(([id, state]) => state === "answered" ? [{
-      role: "assistant", metadata: { turnId: id }, parts: [{ type: "text", text: "answer" }],
-    }] : []),
-    view: {
-      session: { status: "active" },
-      deliveries: Object.fromEntries(Object.entries(states).map(([id, state]) => [id, {
-        status: state === "queued" ? "admitted" : "consumed",
-        ...(state === "queued" ? {} : { turnId: id }),
-      }])),
-      turns: Object.fromEntries(Object.entries(states).filter(([, state]) => state !== "queued").map(([id, state]) => [id, {
-        turnId: id, status: state === "running" ? "running" : "settled", outcome: "completed",
-      }])),
-    },
+    events: [
+      ...Object.keys(view.turns).map((id) => ({
+        type: "turn.started",
+        data: { turnId: id, cause: { deliveryId: id } },
+      })),
+      { type: "test", meta: { endOfLine: true }, testView: view },
+    ],
+    view,
   } as unknown as SessionStoreSnapshot;
 }
 const receipt = (deliveryId: string) => ({ sessionId: "session", deliveryId });
@@ -57,8 +72,23 @@ it("keeps queued expectations independent and releases only matching late output
   expect(result.current.emptyReplyError).toBeNull();
   await rerender({ current: snapshot({ first: "answered", second: "empty" }) });
   expect(result.current.expectingAssistant).toBe(false);
-  expect(result.current.emptyReplyError).toContain("didn't return");
+  expect(result.current.emptyReplyError).toContain("didn’t return");
+  await rerender({ current: snapshot({ first: "answered", second: "empty", otherDevice: "answered" }) });
+  expect(result.current.emptyReplyError).toBeNull();
   await rerender({ current: snapshot({ first: "answered", second: "answered" }) });
+  expect(result.current.emptyReplyError).toBeNull();
+});
+
+it("reconstructs the latest empty reply after reopen and hides it while resuming", async () => {
+  const source = { snapshot: snapshot({ latest: "empty" }) } as SessionStore;
+  const { result, rerender } = await renderHook(
+    ({ current }) => useExpectedReplies(source, current),
+    { initialProps: { current: source.snapshot } },
+  );
+  expect(result.current.emptyReplyError).toContain("didn’t return");
+  await rerender({ current: snapshot({ latest: "empty" }, "resuming") });
+  expect(result.current.emptyReplyError).toBeNull();
+  await rerender({ current: snapshot({ latest: "answered" }) });
   expect(result.current.emptyReplyError).toBeNull();
 });
 

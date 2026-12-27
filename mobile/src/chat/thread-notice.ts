@@ -47,6 +47,7 @@ export type ClassifyThreadNoticeInput = {
   readonly connectionError: string | null;
   readonly persistenceError: string | null;
   readonly sendError: string | null;
+  readonly emptyReply?: boolean;
   readonly canResend: boolean;
   readonly sendPreparing: boolean;
   /** Thinking / running reply already on screen — hush the preparing banner. */
@@ -154,7 +155,7 @@ export function classifyThreadNotice(
     };
   }
 
-  if (input.silentCancel && !input.replyVisible) {
+  if (input.silentCancel && !input.emptyReply && !input.replyVisible) {
     const text = input.capReachedText?.trim()
       || input.cancellation?.text
       || "Pearl stopped before it replied.";
@@ -216,15 +217,6 @@ export function classifyThreadNotice(
   }
 
   if (input.sendError) {
-    if (/didn'?t return a reply/i.test(input.sendError)) {
-      return {
-        kind: "error",
-        title: "Pearl didn’t return a reply.",
-        detail: "Send it again.",
-        actionLabel: input.hasLocalSend ? "Retry" : undefined,
-        onRetry: input.hasLocalSend ? input.onResend : undefined,
-      };
-    }
     return {
       kind: "error",
       title: "Couldn’t reach Pearl.",
@@ -236,6 +228,14 @@ export function classifyThreadNotice(
 
   if (input.unifiedEveError && !input.pendingMessage) {
     return { kind: "status", text: input.unifiedEveError };
+  }
+
+  if (input.emptyReply && !input.replyVisible && !input.connectionError && !input.pendingMessage) {
+    return {
+      kind: "error",
+      title: "Pearl didn’t return a reply.",
+      detail: "Check any actions it took before trying again, or ask a follow-up.",
+    };
   }
 
   if (input.pendingMessage && !input.hasLocalSend && !input.hasLoadedHistory) {

@@ -9,7 +9,8 @@
       "esbuild"
     ],
     "patchedDependencies": {
-      "@assistant-ui/eve@0.0.25": "patches/@assistant-ui__eve@0.0.25.patch"
+      "@assistant-ui/eve@0.0.25": "patches/@assistant-ui__eve@0.0.25.patch",
+      "eve@1.0.0-rc.16": "patches/eve@1.0.0-rc.16.patch"
     }
   },
   "imports": {

@@ -93,19 +93,20 @@ describe("classifyThreadNotice", () => {
     expect(onReviewUnconfirmed).toHaveBeenCalledTimes(1);
   });
 
-  it("maps empty-turn copy to a short error", () => {
+  it("shows a committed empty reply without suggesting an unsafe resend", () => {
     const notice = classifyThreadNotice({
       ...base,
-      sendError: "Pearl didn't return a reply for this turn.",
+      emptyReply: true,
       hasLocalSend: true,
       onResend: () => {},
     });
-    expect(notice).toMatchObject({
+    expect(notice).toEqual({
       kind: "error",
       title: "Pearl didn’t return a reply.",
-      detail: "Send it again.",
-      actionLabel: "Retry",
+      detail: "Check any actions it took before trying again, or ask a follow-up.",
     });
+    expect(classifyThreadNotice({ ...base, emptyReply: true, replyVisible: true })).toBeNull();
+    expect(classifyThreadNotice({ ...base, emptyReply: true, reconnecting: true })?.kind).toBe("connection");
   });
 
   it("shows the preparing banner while idle", () => {

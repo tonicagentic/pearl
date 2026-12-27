@@ -1,4 +1,5 @@
 import { defineHook } from "eve/hooks";
+import { allowsScheduledSilence } from "@/agent/lib/hosted-turn-finish";
 import { getAutomationByChatId } from "@/lib/automations";
 import { getEffectiveAppUrl } from "@/lib/auth-url";
 import { filterAlertPushTokens } from "@/lib/attention/filter-alert-tokens";
@@ -269,7 +270,7 @@ export default defineHook({
         }
 
         const failed = outcome === "failed";
-        const silent = isSilentTurnSettlement({
+        const silent = allowsScheduledSilence(ctx) && isSilentTurnSettlement({
           outcome,
           reply: event.data.reply,
         });

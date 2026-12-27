@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { SessionStore, type SessionStreamEvent, type SessionStoreSnapshot } from "eve/client";
 import { activeTurn, delivery, session, turn } from "eve/events";
 
-import { expectedReplyState as classifyReply, type ExpectedReply } from "../lib/chat/empty-turn.ts";
+import { expectedReplyState as classifyReply, latestEmptyReply, type ExpectedReply } from "../lib/chat/empty-turn.ts";
 
 function expectedReplyState(snapshot: SessionStoreSnapshot, receipt: ExpectedReply | undefined) {
   const received = receipt ? delivery(snapshot.view, receipt.deliveryId) : undefined;
@@ -21,7 +21,7 @@ const receipt = (deliveryId: string) => ({ sessionId: "session", deliveryId });
 const event = (type: string, data: object, turnId?: string): RawEvent =>
   ({ type, data, ...(turnId ? { scope: { turnId } } : {}) }) as RawEvent;
 const start = (id: string, follows: string | null = null) => [
-  event("delivery.admitted", { deliveryId: id }),
+  event("delivery.admitted", { deliveryId: id, principal: { type: "user", id: "viewer" }, source: { channel: "channel:eve" } }),
   event("delivery.consumed", {
     deliveryId: id, turnId: id, parts: [{ kind: "text", text: "question" }],
   }, id),
@@ -109,7 +109,7 @@ test("matching late assistant output clears only its own empty classification", 
   assert.equal(expectedReplyState(after, receipt("second")), "empty");
 });
 
-test("tool-only output is assistant activity, not an empty reply", () => {
+test("timeline-only tool activity is not a visible reply", () => {
   const snapshot = store([
     ...start("tools"),
     event("model.requested", { runId: "run-tools", owner: { turnId: "tools" } }, "tools"),
@@ -120,7 +120,51 @@ test("tool-only output is assistant activity, not an empty reply", () => {
     ...settle("tools"),
   ]).snapshot;
   assert.ok(snapshot.messages.some((m) => m.role === "assistant" && m.parts.some((p) => p.type === "tool")));
-  assert.equal(expectedReplyState(snapshot, receipt("tools")), "answered");
+  assert.equal(expectedReplyState(snapshot, receipt("tools")), "empty");
+  assert.equal(latestEmptyReply(snapshot.events), "tools");
+});
+
+test("reopen accepts standalone deliverables but not broken or timeline-only results", () => {
+  for (const [name, output, visible] of [
+    ["write_file", { path: "report.md" }, true],
+    ["generate_image", { url: "https://example.test/image.png" }, true],
+    ["generate_image", { url: "not-an-image-url" }, false],
+    ["web_search", { url: "https://example.test/" }, false],
+    ["edit_file", { path: "report.md" }, false],
+    ["list_drive_files", { files: [{ id: "folder", name: "Folder", mimeType: "application/vnd.google-apps.folder" }] }, false],
+  ] as const) {
+    const snapshot = store([
+      ...start("current"),
+      event("model.requested", { runId: "run-current", owner: { turnId: "current" } }, "current"),
+      event("call.requested", {
+        callId: "call", owner: { runId: "run-current" }, capability: { kind: "tool", name }, input: {},
+      }, "current"),
+      event("call.settled", { callId: "call", outcome: "completed", output }, "current"),
+      ...settle("current"),
+    ]).snapshot;
+    assert.equal(expectedReplyState(snapshot, receipt("current")), visible ? "answered" : "empty", name);
+    assert.equal(latestEmptyReply(snapshot.events), visible ? undefined : "current", name);
+  }
+});
+
+test("reopen requires a direct user delivery, committed line, and complete prefix", () => {
+  const raws = [...start("current"), ...settle("current")];
+  const direct = store(raws).snapshot;
+  assert.equal(latestEmptyReply(direct.events), "current");
+  assert.equal(latestEmptyReply(direct.events.slice(1).filter((row) => row.type !== "delivery.admitted")), undefined);
+  const uncommitted = direct.events.map((row, i) => i === direct.events.length - 1
+    ? { ...row, meta: { ...row.meta, endOfLine: false } }
+    : row);
+  assert.equal(latestEmptyReply(uncommitted), undefined);
+  for (const source of [{ scheduleId: "scheduled" }, { channel: "channel:pearl-automation" }]) {
+    const snapshot = store([
+      event("delivery.admitted", { deliveryId: "current", principal: { type: "user", id: "viewer" }, source }),
+      ...raws.slice(1),
+    ]).snapshot;
+    assert.equal(latestEmptyReply(snapshot.events), undefined);
+  }
+  const after = store([...raws, ...answer("current")]).snapshot;
+  assert.equal(latestEmptyReply(after.events), undefined);
 });
 
 test("failed and cancelled turns do not masquerade as empty successful replies", () => {
@@ -145,6 +189,43 @@ test("an empty assistant placeholder is not an answer", () => {
     ...settle("current"),
   ]).snapshot;
   assert.equal(expectedReplyState(snapshot, receipt("current")), "empty");
+});
+
+test("narration, reasoning, and whitespace are not final answers", () => {
+  const id = "current";
+  const runId = `run-${id}`;
+  const snapshot = store([
+    ...start(id),
+    event("model.requested", { runId, owner: { turnId: id } }, id),
+    event("content.completed", {
+      partId: "narration", runId, kind: "text", phase: "narration", value: "Checking.",
+    }, id),
+    event("content.completed", {
+      partId: "reasoning", runId, kind: "reasoning", phase: "reply", value: "Internal process.",
+    }, id),
+    event("content.completed", {
+      partId: "blank", runId, kind: "text", phase: "reply", value: " \n ",
+    }, id),
+    ...settle(id),
+  ]).snapshot;
+  assert.equal(latestEmptyReply(snapshot.events), id);
+  assert.equal(expectedReplyState(snapshot, receipt(id)), "empty");
+});
+
+test("a parked approval is not an empty reply, including after reopen", () => {
+  const id = "current";
+  const snapshot = store([
+    ...start(id),
+    event("interaction.opened", {
+      interactionId: "approval",
+      subject: { turnId: id },
+      request: { kind: "approval", prompt: "Allow?" },
+    }, id),
+    event("turn.paused", { turnId: id, awaiting: [{ interactionId: "approval" }] }, id),
+    event("delivery.settled", { deliveryId: id, turnId: id, outcome: "awaiting-input" }),
+  ]).snapshot;
+  assert.equal(latestEmptyReply(snapshot.events), undefined);
+  assert.equal(expectedReplyState(snapshot, receipt(id)), "pending");
 });
 
 test("receipts cannot leak across a replacement session", () => {

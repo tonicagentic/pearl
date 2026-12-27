@@ -14,6 +14,7 @@ import {
   GATEWAY_ZDR_PROVIDER_OPTIONS,
   TOKEN_PASS_GATEWAY_OPTIONS,
 } from "./gateway-policy.ts";
+import { configureHostedTurnFinish } from "./lib/hosted-turn-finish.ts";
 import { setPearlLane } from "./lib/lane-state.ts";
 import {
   latestUserTextFromMessages,
@@ -517,11 +518,14 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
     if (readMarker(messages, FILE_TURN_MARKER)) await resolveWorkProfile(ctx, messages);
     const { lane } = turnSignals(messages);
     setPearlLane(lane);
+    configureHostedTurnFinish(ctx.turn?.id, lane);
     return freeTierSelectionForMessages(messages);
   }
   const profile = await resolveWorkProfile(ctx, messages);
   const { lane, selection } = pearlRouteForStep(messages);
-  setPearlLane(profile.inline ? profileLane(profile.mode, lane) : lane);
+  const toolLane = profile.inline ? profileLane(profile.mode, lane) : lane;
+  setPearlLane(toolLane);
+  configureHostedTurnFinish(ctx.turn?.id, toolLane);
   if (profile.mode === "coder" && usesCoderRouter(messages)) {
     return resolveCoderModel(ctx);
   }

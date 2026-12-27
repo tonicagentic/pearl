@@ -3,6 +3,9 @@ import {
   hasToolCall,
   stepCountIs,
   streamText,
+  type LanguageModelUsage,
+  type ModelMessage,
+  type TextStreamPart,
   type ToolSet,
 } from "ai";
 
@@ -208,6 +211,7 @@ const QUICK_MAX_TOOL_FAMILIES = Number(
 const QUICK_MAX_DISTINCT_TOOLS = Number(
   process.env.PEARL_QUICK_MAX_DISTINCT_TOOLS ?? 8,
 );
+const QUICK_RECOVERY_TIMEOUT_MS = 10_000;
 
 function stripUserMemoryBlock(prompt: string): string {
   return prompt.replace(/\n?<user_memory>[\s\S]*?<\/user_memory>\n?/i, "\n");
@@ -307,6 +311,72 @@ export function extractQuickUsage(
     reportedCostUsd,
     costUsd: resolved.costUsd ?? 0,
   };
+}
+
+function hasSettledToolContext(messages: readonly ModelMessage[]): boolean {
+  const pending = new Set<string>();
+  let hasResult = false;
+  for (const message of messages) {
+    if (message.role !== "assistant" && message.role !== "tool") continue;
+    if (typeof message.content === "string") continue;
+    for (const part of message.content) {
+      if (part.type === "tool-call") pending.add(part.toolCallId);
+      if (part.type === "tool-result" && pending.delete(part.toolCallId)) {
+        hasResult = true;
+      }
+    }
+  }
+  return hasResult && pending.size === 0;
+}
+
+type QuickStreamUsage = LanguageModelUsage & { readonly costUsd?: number };
+
+function combineQuickUsage(
+  first: PromiseLike<QuickStreamUsage>,
+  second: PromiseLike<QuickStreamUsage>,
+): Promise<QuickStreamUsage> {
+  return Promise.allSettled([first, second]).then(([original, recovery]) => {
+    if (original.status === "rejected") {
+      if (recovery.status === "fulfilled") return recovery.value;
+      throw original.reason;
+    }
+    if (recovery.status === "rejected") return original.value;
+
+    const a = original.value;
+    const b = recovery.value;
+    const sum = (x: number | undefined, y: number | undefined) =>
+      x == null && y == null ? undefined : (x ?? 0) + (y ?? 0);
+    return {
+      inputTokens: sum(a.inputTokens, b.inputTokens),
+      outputTokens: sum(a.outputTokens, b.outputTokens),
+      totalTokens: sum(a.totalTokens, b.totalTokens),
+      inputTokenDetails: {
+        noCacheTokens: sum(
+          a.inputTokenDetails?.noCacheTokens,
+          b.inputTokenDetails?.noCacheTokens,
+        ),
+        cacheReadTokens: sum(
+          a.inputTokenDetails?.cacheReadTokens,
+          b.inputTokenDetails?.cacheReadTokens,
+        ),
+        cacheWriteTokens: sum(
+          a.inputTokenDetails?.cacheWriteTokens,
+          b.inputTokenDetails?.cacheWriteTokens,
+        ),
+      },
+      outputTokenDetails: {
+        textTokens: sum(
+          a.outputTokenDetails?.textTokens,
+          b.outputTokenDetails?.textTokens,
+        ),
+        reasoningTokens: sum(
+          a.outputTokenDetails?.reasoningTokens,
+          b.outputTokenDetails?.reasoningTokens,
+        ),
+      },
+      costUsd: sum(a.costUsd, b.costUsd),
+    };
+  });
 }
 
 /**
@@ -420,18 +490,70 @@ export async function runQuickPathTurn(
   const markFirstSignal = (elapsed: number) => {
     if (ttftFirstSignalMs === null) ttftFirstSignalMs = elapsed;
   };
+  const startStep = () => {
+    stepIndex += 1;
+    if (text.trim().length > 0) needsStepSeparator = true;
+  };
+  const publishTextDelta = (
+    part: Extract<TextStreamPart<ToolSet>, { type: "text-delta" }>,
+  ) => {
+    const rawDelta =
+      "text" in part && typeof part.text === "string"
+        ? part.text
+        : "delta" in part && typeof part.delta === "string"
+          ? part.delta
+          : "";
+    if (!rawDelta) return true;
+    let delta = rawDelta;
+    if (needsStepSeparator) {
+      needsStepSeparator = false;
+      if (!text.endsWith("\n\n") && !delta.startsWith("\n")) {
+        delta = `\n\n${delta}`;
+      }
+    }
+
+    const candidateText = text + delta;
+    const repeatCheck = detectTrailingRepetition(candidateText);
+    if (repeatCheck.tripped) {
+      repetitionTripped = true;
+      repeatedPhrase = repeatCheck.repeatedPhrase;
+      text = repeatCheck.cleanText;
+      streamAbort.abort();
+      return false;
+    }
+    if (ttftTextMs === null) {
+      const elapsed = performance.now() - t0;
+      ttftTextMs = elapsed;
+      markFirstSignal(elapsed);
+    }
+    text = candidateText;
+    if (!sawAnyToolCall) preToolText = text;
+    input.callbacks?.onTextDelta?.(delta);
+    return true;
+  };
+  const recordStreamError = ({ error }: { error: unknown }) => {
+    streamErrorMessage =
+      error instanceof Error ? error.message : String(error ?? "Stream error");
+  };
 
   let rawUsagePromise: PromiseLike<unknown> | null = null;
   let responseModelId = quickModelId;
 
   try {
-    const result = streamText({
-      model: gateway(quickModelId),
+    const model = gateway(quickModelId);
+    const messages = [...input.messages];
+    const modelOptions = {
+      model,
       ...(quickReasoning ? { reasoning: quickReasoning } : {}),
-      system: quickPathSystemPrompt,
-      messages: [...input.messages],
       maxOutputTokens,
       abortSignal: streamAbort.signal,
+      providerOptions: { gateway: gatewayOptions },
+      onError: recordStreamError,
+    };
+    const result = streamText({
+      ...modelOptions,
+      system: quickPathSystemPrompt,
+      messages,
       tools: input.tools,
       // Allow up to 4 tool rounds (e.g. list accounts -> search -> read) + final answer.
       stopWhen: [hasToolCall("escalate"), stepCountIs(6)],
@@ -470,62 +592,25 @@ export async function runQuickPathTurn(
         }
         return policy;
       },
-      providerOptions: {
-        gateway: gatewayOptions,
-      },
-      onError: ({ error }) => {
-        streamErrorMessage =
-          error instanceof Error ? error.message : String(error);
-      },
     });
     // A tool follow-up is another paid step. Compare the whole turn with eve.
-    rawUsagePromise = result.totalUsage;
+    const originalUsage = result.totalUsage;
+    rawUsagePromise = originalUsage;
 
+    let finishedNormally = false;
     for await (const part of result.fullStream) {
       if (part.type === "error") {
-        const err = "error" in part ? part.error : undefined;
-        streamErrorMessage =
-          err instanceof Error ? err.message : String(err ?? "Stream error");
+        recordStreamError(part);
         break;
+      } else if (part.type === "finish") {
+        finishedNormally =
+          part.finishReason !== "content-filter" &&
+          part.finishReason !== "error" &&
+          part.finishReason !== "interrupted";
       } else if (part.type === "start-step") {
-        stepIndex += 1;
-        if (text.trim().length > 0) {
-          needsStepSeparator = true;
-        }
+        startStep();
       } else if (part.type === "text-delta") {
-        const rawDelta =
-          "text" in part && typeof part.text === "string"
-            ? part.text
-            : "delta" in part && typeof part.delta === "string"
-              ? part.delta
-              : "";
-        if (!rawDelta) continue;
-        let delta = rawDelta;
-        if (needsStepSeparator) {
-          needsStepSeparator = false;
-          if (!text.endsWith("\n\n") && !delta.startsWith("\n")) {
-            delta = `\n\n${delta}`;
-          }
-        }
-        const candidateText = text + delta;
-        const repeatCheck = detectTrailingRepetition(candidateText);
-        if (repeatCheck.tripped) {
-          repetitionTripped = true;
-          repeatedPhrase = repeatCheck.repeatedPhrase;
-          text = repeatCheck.cleanText;
-          streamAbort.abort();
-          break;
-        }
-        if (ttftTextMs === null) {
-          const elapsed = performance.now() - t0;
-          ttftTextMs = elapsed;
-          markFirstSignal(elapsed);
-        }
-        text = candidateText;
-        if (!sawAnyToolCall) {
-          preToolText = text;
-        }
-        input.callbacks?.onTextDelta?.(delta);
+        if (!publishTextDelta(part)) break;
       } else if (part.type === "tool-call") {
         const toolName =
           "toolName" in part && typeof part.toolName === "string"
@@ -619,6 +704,55 @@ export async function runQuickPathTurn(
     responseModelId = await Promise.resolve(result.finalStep)
       .then((step) => step.response.modelId || quickModelId)
       .catch(() => quickModelId);
+
+    if (
+      finishedNormally &&
+      sawAnyToolCall &&
+      !text.trim() &&
+      !escalated &&
+      !streamErrorMessage &&
+      !streamAbort.signal.aborted
+    ) {
+      // responseMessages spans every step; finalStep.response.messages does not.
+      // Reuse the SDK's paired tool messages, not our truncated display records.
+      const responseMessages = await Promise.resolve(result.responseMessages)
+        .catch(() => []);
+      if (
+        !streamAbort.signal.aborted &&
+        hasSettledToolContext(responseMessages)
+      ) {
+        const recovery = streamText({
+          ...modelOptions,
+          system: `${quickPathSystemPrompt}\n\nFinish this turn with a visible answer using the tool results already in the conversation. Do not call tools. If the results are incomplete, say what is missing. Never print raw tool-call syntax.`,
+          messages: [...messages, ...responseMessages],
+          toolChoice: "none",
+          stopWhen: stepCountIs(1),
+          maxRetries: 0,
+          streamRetries: 0,
+          timeout: QUICK_RECOVERY_TIMEOUT_MS,
+        });
+        rawUsagePromise = combineQuickUsage(originalUsage, recovery.totalUsage);
+
+        for await (const part of recovery.fullStream) {
+          if (part.type === "error") {
+            recordStreamError(part);
+            break;
+          } else if (part.type === "abort" && !streamAbort.signal.aborted) {
+            recordStreamError({
+              error: part.reason ?? "Quick path recovery aborted.",
+            });
+          } else if (part.type === "start-step") {
+            startStep();
+          } else if (part.type === "text-delta") {
+            if (!publishTextDelta(part)) break;
+          }
+        }
+        responseModelId = await Promise.resolve(recovery.finalStep)
+          .then((step) => step.response.modelId || responseModelId)
+          .catch(() => responseModelId);
+      }
+    }
+
     const totalMs = performance.now() - t0;
     const stepsCount = Math.max(0, stepIndex + 1);
     const usage = input.resolveUsage
@@ -704,7 +838,7 @@ export async function runQuickPathTurn(
         reply: "",
         errorMessage: repetitionTripped
           ? "Quick path detected a repeated response."
-          : "Quick path returned an empty reply.",
+          : "Pearl finished without a reply. Any completed actions were kept.",
         escalated: false,
         repetitionTripped,
         repeatedPhrase,

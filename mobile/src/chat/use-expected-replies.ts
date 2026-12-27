@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import type { SessionStore, SessionStoreSnapshot } from "eve/client";
-import { activeTurn, delivery, session, turn } from "eve/events";
-import { expectedReplyState, type ExpectedReply } from "../../../lib/chat/empty-turn";
+import { activeTurn, conversation, delivery, session, turn } from "eve/events";
+import {
+  EMPTY_REPLY_NOTICE, expectedReplyState, latestEmptyReply, type ExpectedReply,
+} from "../../../lib/chat/empty-turn";
 
 type Expectation = {
   readonly key: object;
@@ -29,6 +31,16 @@ export function useExpectedReplies(store: SessionStore, snapshot: SessionStoreSn
     () => expected.map((entry) => ({ entry, state: observeReply(snapshot, entry.receipt) })),
     [expected, snapshot],
   );
+  const emptyReplyError = useMemo(() => {
+    if (snapshot.status !== "idle" || snapshot.error || !snapshot.session) return null;
+    const locallyExpected = states.at(-1);
+    if (locallyExpected) {
+      if (locallyExpected.state !== "empty" || !locallyExpected.entry.receipt) return null;
+      const received = delivery(snapshot.view, locallyExpected.entry.receipt.deliveryId);
+      return received?.turnId === conversation(snapshot.view).at(-1)?.turnId ? EMPTY_REPLY_NOTICE : null;
+    }
+    return latestEmptyReply(snapshot.events) ? EMPTY_REPLY_NOTICE : null;
+  }, [snapshot.status, snapshot.error, snapshot.session, snapshot.events, snapshot.view, states]);
 
   const begin = useCallback((source: SessionStore, key: object) => {
     const currentSnapshot = source.snapshot;
@@ -71,10 +83,6 @@ export function useExpectedReplies(store: SessionStore, snapshot: SessionStoreSn
     accept,
     forget,
     expectingAssistant: states.some(({ state }) => state === "pending"),
-    // Derived separately from transport/send errors. Matching late output,
-    // reconnect, or new live work hides this notice without clearing those.
-    emptyReplyError: states.some(({ state }) => state === "empty")
-      ? "Pearl didn't return a reply for this turn."
-      : null,
+    emptyReplyError,
   };
 }

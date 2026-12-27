@@ -5,6 +5,7 @@ import {
   emptyTurnBudget,
   normalizeTurnBudget,
   reduceTurnBudget,
+  turnBudgetLimits,
   turnBudgetStatus,
 } from "../agent/lib/turn-budget.ts";
 
@@ -91,6 +92,22 @@ describe("turn budget reducer", () => {
       })),
     );
     assert.equal(turnBudgetStatus(parallelRunaway, "analysis").hardStop, true);
+  });
+
+  it("keeps a model allowance at the search cap and resets synthesis for the next turn", () => {
+    const state = apply([
+      { type: "turn_started", turnId: "research" },
+      { type: "model_requested" },
+      ...Array.from({ length: 5 }, () => ({
+        type: "tool_requested" as const,
+        toolName: "web_search",
+      })),
+    ]);
+    assert.equal(turnBudgetStatus(state, "analysis").hardStop, false);
+    assert.equal(turnBudgetStatus(state, "analysis").synthesize, true);
+    assert.ok(state.modelCalls < turnBudgetLimits("analysis").hardModelCalls);
+    const next = reduceTurnBudget(state, { type: "turn_started", turnId: "next" });
+    assert.equal(turnBudgetStatus(next, "analysis").synthesize, false);
   });
 
   it("normalizes persisted state from older deployments", () => {
