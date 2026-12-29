@@ -1,5 +1,6 @@
 import { defineHook } from "eve/hooks";
 
+import { rejectHostedTool } from "@/agent/lib/hosted-turn-finish";
 import { checkEgress } from "@/lib/privacy/redact";
 
 /**
@@ -7,7 +8,7 @@ import { checkEgress } from "@/lib/privacy/redact";
  * (health, financial, credentials, identifiers). Covers search/fetch/exa/browser
  * and the inputs leaving the conversation for Code or delegated work.
  */
-const EGRESS_CAPABILITIES = new Set([
+export const EGRESS_CAPABILITIES = new Set([
   "web_search",
   "web_fetch",
   "exa_agent_run",
@@ -25,24 +26,43 @@ const EGRESS_CAPABILITIES = new Set([
   "search_x",
 ]);
 
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/** Reason to refuse this hosted call, or null when the payload may leave. */
+export function privacyEgressRefusal(
+  capabilityName: string | undefined,
+  input: unknown,
+): string | null {
+  if (!capabilityName || !EGRESS_CAPABILITIES.has(capabilityName)) {
+    return null;
+  }
+  const result = checkEgress(JSON.stringify(input ?? ""));
+  return result.ok ? null : result.reason;
+}
+
 export default defineHook({
   events: {
     async "call.requested"(event, ctx) {
       try {
         const data = event.data as {
+          readonly callId?: unknown;
           readonly capability?: { readonly kind?: string; readonly name?: string };
           readonly input?: unknown;
         };
-        const name = data.capability?.name;
-        if (!name || !EGRESS_CAPABILITIES.has(name)) {
+        const reason = privacyEgressRefusal(data.capability?.name, data.input);
+        if (!reason) {
           return;
         }
 
-        const payload = JSON.stringify(data.input ?? "");
-        const result = checkEgress(payload);
-        if (!result.ok) {
-          ctx.cancel(result.reason);
+        // Decline this tool so the turn can still reply. Cancel only when the
+        // hosted finish path cannot reject the call (non-interactive turns).
+        const callId = asString(data.callId) ?? asString(event.data.callId);
+        if (callId && rejectHostedTool(callId, reason)) {
+          return;
         }
+        ctx.cancel(reason);
       } catch (error) {
         console.error("[privacy-egress] call.requested", error);
       }
