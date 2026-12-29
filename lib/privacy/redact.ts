@@ -15,11 +15,11 @@ const PATTERNS: Readonly<Record<PrivacyClass, RegExp>> = {
   health:
     /\b(hiv|aids|cancer|pregnan\w*|antidepress\w*|diagnos\w*|prescription|disability|therapy|psychiatric|hiv\+|bipolar|chemo)\b/i,
   financial:
-    /\b(iban|swift|routing number|account number|salary|income|debt|bankruptcy|credit card|cvv|tax return)\b|\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}\b/i,
+    /\b(iban|swift|routing number|account number|salary|debt|bankruptcy|credit card|cvv|tax return)\b|(?<!\b(?:taxable|gross|adjusted|earned|ordinary)\s)\bincome\b(?![\s-]+tax(?:es|ation)?\b)|\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}\b/i,
   credential:
     /\b(api[- ]?key|access token|refresh token|private key|secret|password|passwd|one[- ]?time code|otp)\b|\b(sk-[a-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})\b/i,
   identifier:
-    /\b(ssn|social security|passport|national id|driver'?s licen[cs]e|date of birth|dob)\b|\b\d{3}-\d{2}-\d{4}\b/i,
+    /\b(ssn|passport|national id|driver'?s licen[cs]e|date of birth|dob)\b|\bsocial security(?:\s+(?:number|no\.?|card|#))?\b(?!\s+(?:wage(?:\s+base)?|tax(?:es|ation)?|administration|benefits?|retirement|withholding|contributions?|payroll|cola|earnings)\b)|\b\d{3}-\d{2}-\d{4}\b/i,
 };
 
 export const CLASS_LABELS: Readonly<Record<PrivacyClass, string>> = {

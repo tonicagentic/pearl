@@ -18,6 +18,7 @@ import {
   fetchBillingStatus,
   startBillingCheckout,
   startBillingPortal,
+  startUsagePackCheckout,
   updateUsageCap,
   type MobileBillingStatus,
 } from "@/src/billing-client";
@@ -407,14 +408,18 @@ export function BillingScreen() {
 
   const buyPack = useCallback(
     async (productId: string) => {
-      if (pending || Platform.OS !== "ios") return;
+      if (pending) return;
       setPending("pack");
       setError(null);
       setHint(null);
       try {
-        await purchaseAppleUsagePack(productId);
-        await refresh();
-        setHint("Usage credits added.");
+        if (Platform.OS === "ios") {
+          await purchaseAppleUsagePack(productId);
+          await refresh();
+          setHint("Usage credits added.");
+        } else {
+          openWebUrlExternally(await startUsagePackCheckout(productId));
+        }
       } catch (cause) {
         setHint(null);
         setError(
@@ -504,11 +509,10 @@ export function BillingScreen() {
       Boolean(status.hasExtendedUsageBilling) &&
       status.paymentProvider !== "apple");
 
-  const showApplePacks =
-    Platform.OS === "ios" &&
+  const showPacks =
     status.enabled &&
     !status.exempt &&
-    (status.hasAppleSubscription || status.paymentProvider === "apple") &&
+    !status.trial &&
     !status.needsCheckout;
 
   const showSubscribe =
@@ -595,12 +599,14 @@ export function BillingScreen() {
         </SettingsSection>
       ) : null}
 
-      {showApplePacks ? (
+      {showPacks ? (
         <SettingsSection
           title="Usage credits"
           footer={
             <SettingsFormText tone="secondary">
-              Buy App Store credit packs when you hit the included allowance.
+              {Platform.OS === "ios"
+                ? "Buy App Store credit packs when you need more usage. Credits do not reset monthly."
+                : "Buy credit packs through Stripe when you need more usage. Credits do not reset monthly."}
             </SettingsFormText>
           }
         >

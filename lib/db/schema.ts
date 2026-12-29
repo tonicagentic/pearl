@@ -1207,7 +1207,7 @@ export const billingAccount = pgTable(
     appleOriginalTransactionId: text("apple_original_transaction_id"),
     appleProductId: text("apple_product_id"),
     appleEnvironment: text("apple_environment"),
-    /** Prepaid usage credits from Apple consumable packs (does not reset monthly). */
+    /** Prepaid usage credits from StoreKit or Stripe packs (does not reset monthly). */
     prepaidCreditCents: integer("prepaid_credit_cents").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -1250,6 +1250,34 @@ export const appleIapTransaction = pgTable(
 );
 
 export type AppleIapTransaction = typeof appleIapTransaction.$inferSelect;
+
+/**
+ * Fulfilled Stripe Checkout sessions for one-time usage packs.
+ * Session id is the idempotency key so webhook retries cannot double-credit.
+ */
+export const stripeUsagePackPurchase = pgTable(
+  "stripe_usage_pack_purchase",
+  {
+    sessionId: text("session_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    priceId: text("price_id").notNull(),
+    lookupKey: text("lookup_key").notNull(),
+    creditCents: integer("credit_cents").notNull(),
+    paymentIntentId: text("payment_intent_id"),
+    refundedAt: timestamp("refunded_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_stripe_usage_pack_purchase_user").on(table.userId),
+    uniqueIndex("idx_stripe_usage_pack_purchase_payment_intent").on(
+      table.paymentIntentId,
+    ),
+  ],
+);
+
+export type StripeUsagePackPurchase = typeof stripeUsagePackPurchase.$inferSelect;
 
 export type UsageEventSource =
   | "model"

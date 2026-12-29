@@ -22,6 +22,7 @@ export type ProductEventName =
   | "plaid_link_started"
   | "plaid_link_completed"
   | "billing_checkout_started"
+  | "billing_usage_pack_checkout_started"
   | "billing_subscription_activated"
   | "automation_created"
   | "approval_granted"

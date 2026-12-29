@@ -13,6 +13,10 @@ import {
 } from "@/lib/billing/config";
 import { ensureMetronomeCustomer } from "@/lib/billing/metronome";
 import { getStripe, subscriptionPeriod } from "@/lib/billing/stripe";
+import {
+  fulfillStripeUsagePackCheckout,
+  refundStripeUsagePackCharge,
+} from "@/lib/billing/usage-packs";
 import { sendUserAlert } from "@/lib/email/alerts";
 import { captureProductEvent } from "@/lib/observability/product-events";
 
@@ -220,6 +224,11 @@ async function handleCheckoutSession(
     return;
   }
 
+  if (session.mode === "payment") {
+    await fulfillStripeUsagePackCheckout(session);
+    return;
+  }
+
   if (session.mode !== "subscription") {
     return;
   }
@@ -411,12 +420,13 @@ export async function handleStripeEvent(
       break;
     }
     case "charge.refunded": {
-      // Refunds do not automatically cancel access; leave status alone unless
-      // the subscription itself changes. Log for ops visibility.
-      console.info(
-        "[billing/webhooks] charge.refunded",
-        (event.data.object as Stripe.Charge).id,
-      );
+      const charge = event.data.object as Stripe.Charge;
+      const packRefunded = await refundStripeUsagePackCharge(charge);
+      if (!packRefunded) {
+        // Subscription refunds do not automatically cancel access; leave status
+        // alone unless the subscription itself changes. Log for ops visibility.
+        console.info("[billing/webhooks] charge.refunded", charge.id);
+      }
       break;
     }
     case "radar.early_fraud_warning.created": {

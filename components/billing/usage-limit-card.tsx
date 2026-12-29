@@ -11,7 +11,12 @@ import {
   type UsageLimitStatus,
 } from "@/lib/billing/usage-limit-prompt";
 
-type PendingAction = "upgrade" | "extended" | `cap:${number}` | null;
+type PendingAction =
+  | "upgrade"
+  | "extended"
+  | `cap:${number}`
+  | `pack:${string}`
+  | null;
 
 function settlementKey(
   events: readonly { readonly type?: string; readonly data?: { readonly turnId?: string } }[],
@@ -92,6 +97,29 @@ export function useWebUsageLimit() {
     }
   }, [pending]);
 
+  const buyPack = useCallback(async (lookupKey: string) => {
+    if (pending) return;
+    setPending(`pack:${lookupKey}`);
+    setError(null);
+    try {
+      const response = await fetch("/api/billing/packs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ lookupKey }),
+      });
+      const body = (await response.json()) as { url?: string; error?: string };
+      if (!response.ok || !body.url) {
+        setError(body.error ?? "Could not start pack checkout.");
+        setPending(null);
+        return;
+      }
+      window.location.assign(body.url);
+    } catch {
+      setError("Could not start pack checkout.");
+      setPending(null);
+    }
+  }, [pending]);
+
   const raise = useCallback(async (nextCapCents: number) => {
     if (pending) return;
     setPending(`cap:${nextCapCents}`);
@@ -116,7 +144,7 @@ export function useWebUsageLimit() {
     }
   }, [load, pending]);
 
-  return { prompt, pending, error, upgrade, enableExtended, raise };
+  return { prompt, pending, error, upgrade, enableExtended, raise, buyPack };
 }
 
 export function UsageLimitCard({
@@ -126,6 +154,7 @@ export function UsageLimitCard({
   onUpgrade,
   onRaiseCap,
   onEnableExtended,
+  onBuyPack,
 }: {
   readonly prompt: UsageLimitPrompt;
   readonly pending: PendingAction;
@@ -133,6 +162,7 @@ export function UsageLimitCard({
   readonly onUpgrade: () => void;
   readonly onRaiseCap: (nextCapCents: number) => void;
   readonly onEnableExtended: () => void;
+  readonly onBuyPack: (lookupKey: string) => void;
 }) {
   const busy = pending != null;
 
@@ -170,7 +200,25 @@ export function UsageLimitCard({
               </Button>
             ))
           : null}
-        {prompt.kind === "extended-usage" ? (
+        {(prompt.kind === "raise-cap" ||
+          prompt.kind === "apple-packs" ||
+          prompt.kind === "stripe-packs")
+          ? prompt.packs.map((pack) => (
+              <Button
+                key={pack.lookupKey}
+                type="button"
+                size="sm"
+                variant={prompt.kind === "raise-cap" ? "outline" : "default"}
+                className="h-9 rounded-full px-4"
+                disabled={busy}
+                onClick={() => onBuyPack(pack.lookupKey)}
+              >
+                {pending === `pack:${pack.lookupKey}` ? "Opening…" : pack.label}
+              </Button>
+            ))
+          : null}
+        {prompt.kind === "extended-usage" ||
+        (prompt.kind === "stripe-packs" && prompt.offerExtendedUsage) ? (
           <Button
             type="button"
             size="sm"
@@ -178,7 +226,11 @@ export function UsageLimitCard({
             disabled={busy}
             onClick={onEnableExtended}
           >
-            {pending === "extended" ? "Opening…" : prompt.actionLabel}
+            {pending === "extended"
+              ? "Opening…"
+              : prompt.kind === "extended-usage"
+                ? prompt.actionLabel
+                : (prompt.actionLabel ?? "Enable automatic usage billing")}
           </Button>
         ) : null}
         {prompt.kind === "raise-cap" ? (

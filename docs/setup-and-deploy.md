@@ -66,13 +66,16 @@ vercel env run -e production -- pnpm db:migrate
 
 ## Hosted billing
 
-The hosted production app offers a **$29.99/month** subscription via Stripe Checkout (web/Android) or StoreKit (iOS), including **$10 of usage** per period. Stripe subscribers are invoiced through Metronome onto the same Stripe customer and start with a **$100/month usage spend cap** they can raise in Settings. Apple subscribers hard-stop at the **$10 included** allowance plus optional StoreKit consumable credit packs; power users can enable automatic usage billing on the web (Stripe card + Metronome) without leaving Apple as the base subscription. Signed-in users without a subscription use the **free tier** (a configurable **$5/month operator-cost allowance**) with cost-optimized Auto routing and no manual model selection.
+The hosted production app offers a **$29.99/month** subscription via Stripe Checkout (web/Android) or StoreKit (iOS), including **$10 of usage** per period. Stripe subscribers are invoiced through Metronome onto the same Stripe customer and start with a **$100/month usage spend cap** they can raise in Settings. Any active paid plan can buy the same **$10 / $25 / $50** prepaid credit packs: StoreKit on iOS, Stripe Checkout on web and Android. Packs raise the spend ceiling and do not reset monthly. Apple subscribers can also enable automatic usage billing on the web (Stripe card + Metronome) without leaving Apple as the base subscription. Signed-in users without a subscription use the **free tier** (a configurable **$5/month operator-cost allowance**) with cost-optimized Auto routing and no manual model selection.
 
 Required production env vars (see [.env.example](../.env.example)):
 
 ```bash
 STRIPE_SECRET_KEY=
 STRIPE_PRICE_ID=
+STRIPE_USAGE_PRICE_10_ID=
+STRIPE_USAGE_PRICE_25_ID=
+STRIPE_USAGE_PRICE_50_ID=
 STRIPE_WEBHOOK_SECRET=
 METRONOME_API_TOKEN=
 METRONOME_RATE_CARD_ID=

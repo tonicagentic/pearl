@@ -314,15 +314,17 @@ export async function applyAppleConsumable(input: {
   }
 
   const account = await getBillingAccount(userId);
-  if (!account || account.paymentProvider !== "apple") {
-    throw new Error("Subscribe with Apple before buying usage credits.");
+  if (!account || !hasActivePlan(account)) {
+    throw new Error("An active paid plan is required before buying usage credits.");
   }
-  if ((account.appleEnvironment === Environment.SANDBOX) !==
-      (transaction.environment === Environment.SANDBOX)) {
+  const accountSandbox = account.appleEnvironment === Environment.SANDBOX;
+  const transactionSandbox = transaction.environment === Environment.SANDBOX;
+  if (account.appleEnvironment) {
+    if (accountSandbox !== transactionSandbox) {
+      throw new Error("Usage packs must match the subscription’s App Store environment.");
+    }
+  } else if (transactionSandbox) {
     throw new Error("Usage packs must match the subscription’s App Store environment.");
-  }
-  if (!hasActivePlan(account)) {
-    throw new Error("Apple subscription is not active.");
   }
 
   const inserted = await recordAppleTransaction({
@@ -347,7 +349,6 @@ export async function applyAppleConsumable(input: {
     })
     .where(and(
       eq(billingAccount.userId, userId),
-      eq(billingAccount.paymentProvider, "apple"),
       sql`${billingAccount.appleEnvironment} IS NOT DISTINCT FROM ${account.appleEnvironment}`,
     ))
     .returning({ prepaidCreditCents: billingAccount.prepaidCreditCents });
@@ -423,6 +424,34 @@ export async function handleAppleNotification(
   const originalTransactionId = transaction.originalTransactionId;
   const productId = transaction.productId;
   if (!originalTransactionId || !productId) {
+    return;
+  }
+
+  const creditPack = creditCentsForProduct(productId);
+  if (
+    notification.notificationType === NotificationTypeV2.REFUND &&
+    creditPack != null &&
+    transaction.transactionId
+  ) {
+    const [row] = await db
+      .select()
+      .from(appleIapTransaction)
+      .where(
+        and(
+          eq(appleIapTransaction.transactionId, transaction.transactionId),
+          eq(appleIapTransaction.kind, "consumable"),
+        ),
+      )
+      .limit(1);
+    if (row) {
+      await db
+        .update(billingAccount)
+        .set({
+          prepaidCreditCents: sql`greatest(0, ${billingAccount.prepaidCreditCents} - ${row.creditCents})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(billingAccount.userId, row.userId));
+    }
     return;
   }
 

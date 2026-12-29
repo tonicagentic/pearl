@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  metronomeInvoiceCents,
   sandboxCostCents,
   usdToCents,
 } from "../lib/billing/ledger.ts";
@@ -121,6 +122,36 @@ test("effectiveUsageCapCents adds prepaid credits to the base cap", () => {
   );
 });
 
+test("prepaid extra above the base cap is not invoiced to Metronome", () => {
+  assert.equal(
+    metronomeInvoiceCents({
+      spentBeforeCents: 9_900,
+      eventCents: 50,
+      usageCapCents: 10_000,
+      prepaidCreditCents: 0,
+    }),
+    50,
+  );
+  assert.equal(
+    metronomeInvoiceCents({
+      spentBeforeCents: 9_980,
+      eventCents: 50,
+      usageCapCents: 10_000,
+      prepaidCreditCents: 1_000,
+    }),
+    20,
+  );
+  assert.equal(
+    metronomeInvoiceCents({
+      spentBeforeCents: 10_000,
+      eventCents: 50,
+      usageCapCents: 10_000,
+      prepaidCreditCents: 1_000,
+    }),
+    0,
+  );
+});
+
 test("block messages mention current pricing", () => {
   const previousFree = process.env.PEARL_FREE_CAP_CENTS;
   const previousTrial = process.env.PEARL_TRIAL_CAP_CENTS;
@@ -133,6 +164,8 @@ test("block messages mention current pricing", () => {
     assert.match(blockMessage("trial_cap_reached"), /fair-use allowance/);
     assert.match(blockMessage("cap_reached"), /usage spend cap/);
     assert.match(blockMessage("cap_reached"), /Billing/);
+    assert.match(blockMessage("cap_reached"), /credit pack/);
+    assert.match(blockMessage("cap_reached"), /raise your cap/);
     assert.doesNotMatch(blockMessage("cap_reached"), /App Store/);
   } finally {
     if (previousFree === undefined) {
