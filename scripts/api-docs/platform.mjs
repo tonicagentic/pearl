@@ -600,6 +600,25 @@ function registerAccountData(add) {
       503: error("Could not read the offline file."),
     },
   });
+  add(tags.platform, {
+    method: "post", path: "/api/desktop-inference/chat/completions",
+    security: signedIn,
+    summary: "Stream a hosted model completion for This Mac",
+    description: "Requires a Bearer session. Forwards an allowlisted chat completions body to the AI Gateway and bills the signed-in account. The Mac keeps the agent loop and tools local.",
+    request: { body: body(z.object({
+      model: str.optional(),
+      messages: z.array(z.unknown()),
+      stream: z.boolean().optional(),
+    }).passthrough()) },
+    responses: {
+      200: { description: "OpenAI-compatible completion stream.", content: { "text/event-stream": { schema: { type: "string" } } } },
+      400: error("A chat completions body is required, or the model is unknown."),
+      401: error("Sign in to use Pearl models on This Mac."),
+      402: error("Billing required."),
+      429: rateLimited,
+      503: error("Pearl inference is unavailable."),
+    },
+  });
   for (const method of ["get", "post"]) {
     const update = method === "post";
     add(tags.settings, {
