@@ -190,6 +190,10 @@ export type UseChatSendPipelineInput = {
 
   // Network
   readonly offline: boolean;
+  readonly billing?: {
+    readonly allowed?: boolean;
+    readonly message?: string | null;
+  } | null;
 };
 
 export type UseChatSendPipelineResult = {
@@ -243,6 +247,7 @@ export function useChatSendPipeline({
   setActiveProjectId,
   ensureProjectForPlanMode,
   offline,
+  billing,
 }: UseChatSendPipelineInput): UseChatSendPipelineResult {
   const {
     localSend,
@@ -380,6 +385,7 @@ export function useChatSendPipeline({
           text: messageText,
           events: activeStore.snapshot.events,
           messages: activeStore.snapshot.messages,
+          billing,
         });
         if (cancellationFollowUp) {
           setSendError({

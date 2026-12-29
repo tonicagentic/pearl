@@ -19,8 +19,10 @@ export type UsageLimitStatus = {
   readonly enabled?: boolean;
   readonly allowed?: boolean;
   readonly exempt?: boolean;
+  readonly guest?: boolean;
   readonly trial?: boolean;
   readonly reason?: string | null;
+  readonly message?: string | null;
   readonly usageCapCents?: number | null;
   readonly spentCents?: number | null;
   readonly periodEnd?: string | null;

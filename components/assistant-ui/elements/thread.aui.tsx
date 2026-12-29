@@ -47,6 +47,7 @@ import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback.a
 import { DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import {
+  BillingStopNotice,
   UsageLimitCard,
   useWebUsageLimit,
 } from "@/components/billing/usage-limit-card";
@@ -510,13 +511,22 @@ const ThreadRoot: FC<ThreadProps> = ({
                 onEnableExtended={() => void usageLimit.enableExtended()}
                 onBuyPack={(lookupKey) => void usageLimit.buyPack(lookupKey)}
               />
+            ) : usageLimit.sendBlocked && usageLimit.stopMessage ? (
+              <BillingStopNotice message={usageLimit.stopMessage} />
             ) : null}
-            <CancelledTurnNotice />
+            <CancelledTurnNotice billing={usageLimit.status} billingOwnsNotice={
+              usageLimit.prompt != null ||
+              (usageLimit.sendBlocked && Boolean(usageLimit.stopMessage))
+            } />
             <ComposerDraft text={composerDraft} onApplied={onComposerDraftApplied} />
             <Composer
               autoFocus={autoFocus}
               onTyping={onTyping}
-              limitBlocked={usageLimit.prompt != null}
+              limitBlocked={usageLimit.prompt != null || usageLimit.sendBlocked}
+              limitBlockedReason={
+                usageLimit.stopMessage ??
+                (usageLimit.prompt ? "You’ve reached your usage limit" : undefined)
+              }
             />
           </ThreadPrimitive.ViewportFooter>
         </div>
@@ -946,7 +956,8 @@ const Composer: FC<{
   autoFocus: boolean;
   onTyping?: () => void;
   limitBlocked?: boolean;
-}> = ({ autoFocus, onTyping, limitBlocked = false }) => {
+  limitBlockedReason?: string;
+}> = ({ autoFocus, onTyping, limitBlocked = false, limitBlockedReason }) => {
   const { onComposerPaste } = useLargePasteComposer();
   const composerBlocked = useAuiState((s) => s.thread.isLoading);
   const sendBlocked = composerBlocked || limitBlocked;
@@ -986,16 +997,25 @@ const Composer: FC<{
               ) onTyping();
             }}
           />
-          <ComposerAction sendBlocked={sendBlocked} limitBlocked={limitBlocked} />
+          <ComposerAction
+            sendBlocked={sendBlocked}
+            limitBlocked={limitBlocked}
+            limitBlockedReason={limitBlockedReason}
+          />
         </div>
       </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 };
 
-const ComposerAction: FC<{ sendBlocked: boolean; limitBlocked?: boolean }> = ({
+const ComposerAction: FC<{
+  sendBlocked: boolean;
+  limitBlocked?: boolean;
+  limitBlockedReason?: string;
+}> = ({
   sendBlocked,
   limitBlocked = false,
+  limitBlockedReason,
 }) => {
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
@@ -1044,7 +1064,7 @@ const ComposerAction: FC<{ sendBlocked: boolean; limitBlocked?: boolean }> = ({
             <TooltipIconButton
               tooltip={
                 limitBlocked
-                  ? "You’ve reached your usage limit"
+                  ? (limitBlockedReason ?? "You’ve reached your usage limit")
                   : "Wait for the conversation to resume"
               }
               side="bottom"
@@ -1091,13 +1111,23 @@ const ComposerAction: FC<{ sendBlocked: boolean; limitBlocked?: boolean }> = ({
   );
 };
 
-function CancelledTurnNotice() {
+function CancelledTurnNotice({
+  billing,
+  billingOwnsNotice,
+}: {
+  readonly billing?: {
+    readonly allowed?: boolean;
+    readonly message?: string | null;
+  } | null;
+  readonly billingOwnsNotice?: boolean;
+}) {
   const events = useEveEvents();
   const running = useAuiState((s) => s.thread.isRunning);
   const last = useAuiState((s) => s.thread.messages.at(-1));
   const aui = useAui();
-  const notice = cancellationNotice(events);
+  const notice = cancellationNotice(events, billing);
   if (running || !notice || last?.role !== "user") return null;
+  if (billingOwnsNotice && billing?.allowed === false) return null;
   const text = last.parts
     ?.filter((part) => part.type === "text")
     .map((part) => ("text" in part ? part.text : ""))

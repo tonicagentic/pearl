@@ -1,3 +1,5 @@
+import { billingStopMessage, type BillingSendStatus } from "../billing/send-access.ts";
+
 type StopEvent = {
   readonly type?: string;
   readonly data?: unknown;
@@ -7,6 +9,8 @@ export type CancellationNotice = {
   readonly text: string;
   readonly retry: boolean;
 };
+
+export type CancellationBilling = BillingSendStatus;
 
 const BILLING_STOP = /subscribe|usage spend cap|payment failed|sign up to continue|billing is not configured/i;
 const SECRET = /bearer |token|secret|password|authorization/i;
@@ -26,7 +30,10 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 /** A cancelled turn with no assistant reply. Retry only when this turn published nothing. */
-export function cancellationNotice(events: readonly StopEvent[]): CancellationNotice | null {
+export function cancellationNotice(
+  events: readonly StopEvent[],
+  billing?: CancellationBilling | null,
+): CancellationNotice | null {
   let started = -1;
   let settled: Record<string, unknown> | null = null;
   let writes = false;
@@ -47,13 +54,22 @@ export function cancellationNotice(events: readonly StopEvent[]): CancellationNo
   const message = typeof error?.message === "string" ? error.message.trim() : "";
   const safe = message.length > 0 && message.length <= 400 && !SECRET.test(message);
   const userInterrupted = safe && USER_INTERRUPTED.test(message);
+  // Hook cancels settle with outcome "cancelled" and often omit error.message.
+  // When billing status is not allowed, the status message is the real stop.
+  const billingText = userInterrupted ? null : billingStopMessage(billing);
   return {
     text: userInterrupted
       ? "Previous response stopped because you sent another message."
+      : billingText
+      ? billingText
       : safe
       ? message
       : "Pearl stopped before it replied. Nothing from this turn was published.",
-    retry: !userInterrupted && !writes && !(safe && BILLING_STOP.test(message)),
+    retry:
+      !userInterrupted &&
+      !writes &&
+      !billingText &&
+      !(safe && BILLING_STOP.test(message)),
   };
 }
 
@@ -101,11 +117,12 @@ export function shortCircuitCancellationFollowUp(input: {
   readonly text: string;
   readonly events: readonly StopEvent[];
   readonly messages: readonly StopMessage[];
+  readonly billing?: CancellationBilling | null;
 }): string | null {
   if (!isFollowUpQuestion(input.text)) return null;
   if (!cancelledTurnWithoutReply(input.events, input.messages)) return null;
   return (
-    cancellationNotice(input.events)?.text ??
+    cancellationNotice(input.events, input.billing)?.text ??
     "Previous response stopped before it replied."
   );
 }
