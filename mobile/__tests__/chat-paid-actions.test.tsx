@@ -117,6 +117,14 @@ it("points capped users to billing, and explains that offline drafts need a manu
   await render(<ComposerAccessNotice gate={gate("billing")} onSignup={onSignup} />);
   await fireEvent.press(screen.getByRole("button", { name: "View billing" }));
   expect(router.push).toHaveBeenCalledWith("/settings/billing");
+  await screen.rerender(
+    <ComposerAccessNotice
+      gate={gate("billing")}
+      onSignup={onSignup}
+      message="Subscribe to Pearl to keep chatting. $29.99/month includes $10 of usage."
+    />,
+  );
+  expect(screen.getByText(/Subscribe to Pearl to keep chatting/)).toBeTruthy();
   await screen.rerender(<ComposerAccessNotice gate={gate("offline")} onSignup={onSignup} />);
   expect(screen.getByText(/Keep drafting/)).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();

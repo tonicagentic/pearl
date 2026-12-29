@@ -43,6 +43,8 @@
     "../lib/watch/**/*.ts",
     "../lib/chat/message-day.ts",
     "../lib/chat/turn-timestamps.ts",
+    "../lib/chat/turn-stop.ts",
+    "../lib/billing/send-access.ts",
     "../lib/plugins/catalog.ts",
     "../lib/sandbox/settings.ts",
     "../lib/plugins/capabilities.ts",

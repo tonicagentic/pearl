@@ -137,5 +137,13 @@ export function ComposerBillingNotice({
       />
     );
   }
-  return <ComposerAccessNotice gate={gate} onSignup={onSignup} />;
+  return (
+    <ComposerAccessNotice
+      gate={gate}
+      onSignup={onSignup}
+      message={
+        gate.block === "billing" ? billingQuery.data?.message ?? undefined : undefined
+      }
+    />
+  );
 }

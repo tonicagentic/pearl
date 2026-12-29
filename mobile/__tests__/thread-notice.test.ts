@@ -157,6 +157,19 @@ describe("classifyThreadNotice", () => {
       classifyThreadNotice({
         ...base,
         silentCancel: true,
+        cancellation: {
+          text: "You used this month’s $5 fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.",
+          retry: false,
+        },
+      }),
+    ).toEqual({
+      kind: "status",
+      text: "You used this month’s $5 fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.",
+    });
+    expect(
+      classifyThreadNotice({
+        ...base,
+        silentCancel: true,
         canResend: true,
         onResend: () => {},
         cancellation: { text: "Pearl stopped before it replied. Nothing from this turn was published.", retry: true },

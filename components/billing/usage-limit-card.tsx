@@ -6,6 +6,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  billingBlocksSend,
+  billingStopMessage,
+} from "@/lib/billing/send-access";
+import {
   usageLimitPrompt,
   type UsageLimitPrompt,
   type UsageLimitStatus,
@@ -58,6 +62,8 @@ export function useWebUsageLimit() {
   }, [load, settledId]);
 
   const prompt = useMemo(() => usageLimitPrompt(status, "web"), [status]);
+  const sendBlocked = billingBlocksSend(status);
+  const stopMessage = billingStopMessage(status);
 
   const upgrade = useCallback(async () => {
     if (pending) return;
@@ -144,7 +150,39 @@ export function useWebUsageLimit() {
     }
   }, [load, pending]);
 
-  return { prompt, pending, error, upgrade, enableExtended, raise, buyPack };
+  return {
+    prompt,
+    status,
+    sendBlocked,
+    stopMessage,
+    pending,
+    error,
+    upgrade,
+    enableExtended,
+    raise,
+    buyPack,
+  };
+}
+
+export function BillingStopNotice({
+  message,
+}: {
+  readonly message: string;
+}) {
+  return (
+    <div
+      data-slot="billing-stop-notice"
+      role="status"
+      className="border-border/70 bg-card overflow-hidden rounded-2xl border px-3.5 py-3 shadow-sm"
+    >
+      <p className="text-foreground text-sm font-medium">{message}</p>
+      <div className="mt-3">
+        <Button asChild size="sm" variant="ghost" className="h-9 rounded-full px-4">
+          <Link href="/billing">View billing</Link>
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function UsageLimitCard({
