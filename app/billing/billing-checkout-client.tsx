@@ -8,8 +8,10 @@ import { blockMessage, type BillingBlockReason } from "@/lib/billing/config";
 
 export function BillingCheckoutClient({
   reason,
+  message,
 }: {
   readonly reason: BillingBlockReason | null;
+  readonly message?: string | null;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +44,9 @@ export function BillingCheckoutClient({
   return (
     <div className="space-y-4 rounded-xl border bg-card p-5">
       {reason && reason !== "unpaid" ? (
-        <p className="text-sm text-muted-foreground">{blockMessage(reason)}</p>
+        <p className="text-sm text-muted-foreground">
+          {message ?? blockMessage(reason)}
+        </p>
       ) : null}
       <Button
         aria-busy={pending}

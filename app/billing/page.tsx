@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { BillingCheckoutClient } from "@/app/billing/billing-checkout-client";
 import { getBillingAccess, isBillingActive } from "@/lib/billing/accounts";
+import { blockMessage } from "@/lib/billing/config";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -54,7 +55,10 @@ async function ResolvedBilling() {
           on iOS.
         </p>
       </header>
-      <BillingCheckoutClient reason={access.reason} />
+      <BillingCheckoutClient
+        reason={access.reason}
+        message={access.reason ? blockMessage(access.reason) : null}
+      />
     </>
   );
 }
