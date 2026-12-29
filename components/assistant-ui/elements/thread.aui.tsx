@@ -508,6 +508,7 @@ const ThreadRoot: FC<ThreadProps> = ({
                 onUpgrade={() => void usageLimit.upgrade()}
                 onRaiseCap={(nextCapCents) => void usageLimit.raise(nextCapCents)}
                 onEnableExtended={() => void usageLimit.enableExtended()}
+                onBuyPack={(lookupKey) => void usageLimit.buyPack(lookupKey)}
               />
             ) : null}
             <CancelledTurnNotice />

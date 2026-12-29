@@ -1,6 +1,11 @@
 import Stripe from "stripe";
 
-import { getStripePriceId, isStripeConfigured } from "@/lib/billing/config";
+import {
+  getStripePriceId,
+  getStripeUsagePack,
+  getStripeUsagePriceId,
+  isStripeConfigured,
+} from "@/lib/billing/config";
 import { getEffectiveAppUrl } from "@/lib/auth-url";
 
 let client: Stripe | null | undefined;
@@ -64,6 +69,8 @@ export async function createSubscriptionCheckoutSession(input: {
     subscription_data: {
       metadata: { userId: input.userId },
     },
+    allow_promotion_codes: true,
+    payment_method_collection: "if_required",
     // Dynamic payment methods — do not pass payment_method_types.
     integration_identifier: `pearl_sub_${randomSuffix()}`,
   });
@@ -73,6 +80,77 @@ export async function createSubscriptionCheckoutSession(input: {
   }
 
   return { url: session.url, sessionId: session.id };
+}
+
+/**
+ * One-time Checkout for a prepaid usage pack. Does not create a subscription.
+ * Apple stays the base paymentProvider when an Apple subscriber buys a pack.
+ */
+export async function createUsagePackCheckoutSession(input: {
+  readonly userId: string;
+  readonly email: string;
+  readonly lookupKey: string;
+  readonly stripeCustomerId?: string | null;
+  readonly successPath?: string;
+  readonly cancelPath?: string;
+}): Promise<{
+  readonly url: string;
+  readonly sessionId: string;
+  readonly stripeCustomerId: string;
+}> {
+  const stripe = getStripe();
+  if (!stripe) {
+    throw new Error("Stripe is not configured.");
+  }
+
+  const pack = getStripeUsagePack(input.lookupKey);
+  const priceId = getStripeUsagePriceId(input.lookupKey);
+  if (!pack || !priceId) {
+    throw new Error("Usage packs are not configured.");
+  }
+
+  const origin = getEffectiveAppUrl().replace(/\/$/, "");
+  const successPath = input.successPath ?? "/billing/success";
+  const cancelPath = input.cancelPath ?? "/billing";
+
+  let customerId = input.stripeCustomerId ?? null;
+  if (!customerId) {
+    const customer = await stripe.customers.create({
+      email: input.email,
+      metadata: { userId: input.userId },
+    });
+    customerId = customer.id;
+  }
+
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    customer: customerId,
+    client_reference_id: input.userId,
+    line_items: [{ price: priceId, quantity: 1 }],
+    success_url: `${origin}${successPath}?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}${cancelPath}`,
+    metadata: {
+      userId: input.userId,
+      purpose: "usage_pack",
+      lookupKey: pack.lookupKey,
+      creditCents: String(pack.creditCents),
+    },
+    allow_promotion_codes: true,
+    payment_intent_data: {
+      metadata: {
+        userId: input.userId,
+        purpose: "usage_pack",
+        lookupKey: pack.lookupKey,
+      },
+    },
+    integration_identifier: `pearl_pack_${randomSuffix()}`,
+  });
+
+  if (!session.url) {
+    throw new Error("Stripe Checkout Session has no URL.");
+  }
+
+  return { url: session.url, sessionId: session.id, stripeCustomerId: customerId };
 }
 
 /**

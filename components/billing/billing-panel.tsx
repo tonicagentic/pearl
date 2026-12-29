@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { USAGE_PACK_OFFERS } from "@/lib/billing/usage-limit-prompt";
 import {
   HOSTED_INCLUDED_USAGE_LABEL,
   HOSTED_PRICE_LABEL,
@@ -111,6 +112,28 @@ export function BillingPanel() {
     }
   }
 
+  async function buyPack(lookupKey: string) {
+    setPending(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/billing/packs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ lookupKey }),
+      });
+      const body = (await response.json()) as { url?: string; error?: string };
+      if (!response.ok || !body.url) {
+        setError(body.error ?? "Could not start pack checkout.");
+        setPending(false);
+        return;
+      }
+      window.location.assign(body.url);
+    } catch {
+      setError("Could not start pack checkout.");
+      setPending(false);
+    }
+  }
+
   async function enableExtendedUsage() {
     setPending(true);
     setError(null);
@@ -176,9 +199,9 @@ export function BillingPanel() {
               ? `Friend beta — ${trialCapLabel}/mo included allowance (not billed). Upgrade anytime for more usage.`
               : status.paymentProvider === "apple"
                 ? status.hasExtendedUsageBilling
-                  ? "Apple subscription plus automatic usage billing on your card."
-                  : `Apple subscription with ${HOSTED_INCLUDED_USAGE_LABEL} included. Buy credit packs in the iOS app, or enable automatic usage billing below.`
-                : `Subscription (${HOSTED_PRICE_LABEL}) includes ${HOSTED_INCLUDED_USAGE_LABEL} of usage; overage bills to your card up to your spend cap.`}
+                  ? "Apple subscription plus automatic usage billing on your card. Credit packs add prepaid usage that does not reset monthly."
+                  : `Apple subscription with ${HOSTED_INCLUDED_USAGE_LABEL} included. Buy a credit pack, or enable automatic usage billing below.`
+                : `Subscription (${HOSTED_PRICE_LABEL}) includes ${HOSTED_INCLUDED_USAGE_LABEL} of usage; overage bills to your card up to your spend cap. Credit packs add prepaid usage that does not reset monthly.`}
         </p>
       </div>
 
@@ -257,6 +280,28 @@ export function BillingPanel() {
             ? `Upgrade — ${HOSTED_PRICE_LABEL}`
             : `Subscribe — ${HOSTED_PRICE_LABEL}`}
         </Button>
+      ) : null}
+
+      {!status.exempt && !status.trial && !showSubscribe ? (
+        <div className="space-y-2 rounded-md border border-dashed p-3">
+          <p className="text-xs text-muted-foreground">
+            Usage credit packs add prepaid balance on top of this period’s cap.
+            Credits do not reset monthly.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {USAGE_PACK_OFFERS.map((pack) => (
+              <Button
+                disabled={pending}
+                key={pack.lookupKey}
+                onClick={() => void buyPack(pack.lookupKey)}
+                type="button"
+                variant="outline"
+              >
+                {pack.label}
+              </Button>
+            ))}
+          </div>
+        </div>
       ) : null}
 
       {canManageCap ? (

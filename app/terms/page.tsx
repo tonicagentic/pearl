@@ -67,10 +67,11 @@ export default function TermsPage() {
             or from Profile → Billing → Manage subscription in the app.
           </p>
           <p>
-            Optional App Store consumable credit packs add prepaid usage when
-            the included allowance is used: pearl_usage_10 ($10),
-            pearl_usage_25 ($25), and pearl_usage_50 ($50). Consumable credits
-            do not auto-renew.
+            Optional credit packs add prepaid usage when the included allowance
+            is used: pearl_usage_10 ($10), pearl_usage_25 ($25), and
+            pearl_usage_50 ($50). On iOS these are App Store consumables. On
+            the web and Android they are one-time Stripe Checkout purchases.
+            Credits do not auto-renew and do not reset monthly.
           </p>
           <p>
             Deleting your Pearl account removes chats, projects, and connection
@@ -81,7 +82,8 @@ export default function TermsPage() {
           <p>
             On the web and Android, Pearl Monthly may be billed through Stripe
             with optional usage invoicing up to a spend cap you set in
-            Settings.
+            Settings. The same $10, $25, and $50 credit packs are available
+            through Stripe Checkout.
           </p>
         </section>
 
