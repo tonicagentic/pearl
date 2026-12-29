@@ -94,7 +94,10 @@ export async function GET() {
       hasPortal:
         Boolean(access.stripeCustomerId) && !access.exempt && !access.trial,
       canManageCap:
-        Boolean(access.stripeCustomerId) && !access.exempt && !access.trial,
+        Boolean(access.stripeCustomerId) &&
+        !access.exempt &&
+        !access.trial &&
+        (access.paymentProvider === "stripe" || access.hasExtendedUsageBilling),
       bySource,
     },
     { headers: { "Cache-Control": "no-store" } },

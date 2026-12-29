@@ -6,13 +6,17 @@ import { Uniwind } from "uniwind";
 
 import { UsageLimitCard } from "@/components/chat/usage-limit-card";
 import { Text } from "@/components/ui/text";
-import type { UsageLimitPrompt } from "@/lib/billing/usage-limit-prompt";
+import {
+  USAGE_PACK_OFFERS,
+  type UsageLimitPrompt,
+} from "@/lib/billing/usage-limit-prompt";
 
 const APPLE_PACKS: UsageLimitPrompt = {
   kind: "apple-packs",
   title: "You’ve used your included usage.",
   detail:
     "$10 of $10 this period. Resets Jan 1. Buy an App Store credit pack to keep chatting.",
+  packs: USAGE_PACK_OFFERS,
 };
 
 /**

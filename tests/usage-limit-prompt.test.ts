@@ -68,9 +68,14 @@ test("stripe cap offers $25, $50, and $100 raises plus settings", () => {
   assert.equal(prompt?.kind, "raise-cap");
   assert.match(prompt?.detail ?? "", /\$100 of \$100 this period/);
   assert.match(prompt?.detail ?? "", /Resets Apr 1/);
-  assert.match(prompt?.detail ?? "", /bill to your card/);
+  assert.match(prompt?.detail ?? "", /bill to your card|credit pack/);
   if (prompt?.kind !== "raise-cap") return;
   assert.equal(prompt.settingsHref, "/settings/usage");
+  assert.equal(prompt.packRail, "stripe");
+  assert.deepEqual(
+    prompt.packs.map((pack) => pack.lookupKey),
+    ["pearl_usage_10", "pearl_usage_25", "pearl_usage_50"],
+  );
   assert.deepEqual(
     prompt.increments.map((increment) => [increment.label, increment.nextCapCents]),
     [
@@ -140,7 +145,7 @@ test("apple subscription with a stripe cap still raises the cap", () => {
   assert.equal(prompt?.kind, "raise-cap");
 });
 
-test("ios apple cap offers packs; web offers extended usage", () => {
+test("ios apple cap offers packs; web offers Stripe packs", () => {
   const apple = status({
     reason: "cap_reached",
     canManageCap: false,
@@ -154,9 +159,20 @@ test("ios apple cap offers packs; web offers extended usage", () => {
   assert.equal(ios?.kind, "apple-packs");
   assert.match(ios?.detail ?? "", /App Store credit pack/);
   const web = usageLimitPrompt(apple, "web");
-  assert.equal(web?.kind, "extended-usage");
-  assert.match(web?.detail ?? "", /iOS app/);
-  if (web?.kind === "extended-usage") {
+  assert.equal(web?.kind, "stripe-packs");
+  assert.match(web?.detail ?? "", /credit pack/);
+  if (web?.kind === "stripe-packs") {
+    assert.equal(web.offerExtendedUsage, true);
     assert.equal(web.actionLabel, "Enable automatic usage billing");
+    assert.equal(web.packs.length, 3);
   }
+  const android = usageLimitPrompt(
+    status({
+      reason: "cap_reached",
+      canManageCap: false,
+      paymentProvider: "stripe",
+    }),
+    "android",
+  );
+  assert.equal(android?.kind, "stripe-packs");
 });

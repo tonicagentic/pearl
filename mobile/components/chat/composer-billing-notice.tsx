@@ -12,6 +12,7 @@ import {
   fetchBillingStatus,
   startBillingCheckout,
   startExtendedUsageBilling,
+  startUsagePackCheckout,
   updateUsageCap,
 } from "@/src/billing-client";
 import type { PaidActionGate } from "@/src/chat/paid-action";
@@ -87,13 +88,17 @@ export function ComposerBillingNotice({
     }
   }, [pending, refresh]);
 
-  const buyPack = useCallback(async (productId: string) => {
-    if (pending || Platform.OS !== "ios") return;
-    setPending(`pack:${productId}`);
+  const buyPack = useCallback(async (lookupKey: string) => {
+    if (pending) return;
+    setPending(`pack:${lookupKey}`);
     setError(null);
     try {
-      await purchaseAppleUsagePack(productId);
-      await refresh();
+      if (Platform.OS === "ios") {
+        await purchaseAppleUsagePack(lookupKey);
+        await refresh();
+      } else {
+        openWebUrlExternally(await startUsagePackCheckout(lookupKey));
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not buy usage credits.");
     } finally {
