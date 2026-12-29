@@ -2,6 +2,7 @@ import type { AgentIntegrationId } from "@/lib/custom-agents/integrations";
 import { isFollowUpQuestion } from "../../lib/chat/turn-stop.ts";
 import type { WorkMode } from "../../lib/work-mode.ts";
 import type { PearlLane } from "../../lib/pearl-lane.ts";
+import type { MacGrant } from "../../lib/mac-bridge/contract.ts";
 
 export type WorkProfile = {
   turnId: string;
@@ -13,6 +14,8 @@ export type WorkProfile = {
   external: boolean;
   instructions: string;
   integrations: readonly AgentIntegrationId[] | null;
+  macGrant?: MacGrant;
+  macAccessEnded?: boolean;
 };
 
 /** Specialist modes run in this session. There is no child-agent fallback. */

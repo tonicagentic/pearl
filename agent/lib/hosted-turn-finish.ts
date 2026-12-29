@@ -42,7 +42,7 @@ export function configureHostedTurnFinish(turnId: string | null | undefined, lan
   finish.update((state) => state?.turnId === turnId ? {
     ...state,
     synthesize: state.synthesize || turnBudgetStatus(budget, lane).synthesize,
-    canRecover: budget.modelCalls < turnBudgetLimits(lane).hardModelCalls,
+    canRecover: budget.modelCalls < turnBudgetLimits(lane, budget.macAccess).hardModelCalls,
   } : state);
 }
 

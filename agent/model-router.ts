@@ -20,6 +20,8 @@ import {
 } from "./lib/lane-tools.ts";
 import { profileLane } from "./lib/work-profile.ts";
 import { resolveWorkProfile } from "./lib/resolve-work-profile.ts";
+import { macScreenshotModel } from "./lib/mac-access.ts";
+import { macBridgeEnabled, modelSeesImages } from "@/lib/mac-bridge/contract";
 import { resolveCoderModel } from "./lib/coder/model-router.ts";
 import {
   DEFAULT_CLIENT_MODEL_KEY,
@@ -499,6 +501,16 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
 }
 
 export async function resolvePearlModel(ctx: DynamicModelContext) {
+  const selection = await routePearlModel(ctx);
+  if (!macBridgeEnabled()) return selection;
+  const screenshotModel = macScreenshotModel.get();
+  if (!screenshotModel || modelSeesImages(selection.model) ||
+      (PEARL_FREE_MODEL_IDS as readonly string[]).includes(selection.model)) return selection;
+  const reasoning = "reasoning" in selection ? selection.reasoning : undefined;
+  return pinnedSelection(screenshotModel.replace(/^gateway\//, ""), reasoning ?? "low");
+}
+
+async function routePearlModel(ctx: DynamicModelContext) {
   const messages = await ctx.messages();
   const principalId =
     ctx.session.auth.current?.principalId ??

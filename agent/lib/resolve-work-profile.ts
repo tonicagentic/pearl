@@ -9,6 +9,11 @@ import { readMarker } from "@/lib/custom-agents/resolve-active";
 import { db, isDatabaseConfigured } from "@/lib/db/client";
 import { chat } from "@/lib/db/schema";
 import { normalizeWorkMode } from "@/lib/work-mode";
+import { MAC_GRANT_MARKER, macBridgeEnabled } from "@/lib/mac-bridge/contract";
+import { claimMacGrant } from "@/lib/mac-bridge/store";
+import { isHostedInteractiveTurn } from "./hosted-turn-finish.ts";
+import { updateTurnBudget } from "./turn-budget.ts";
+import { isBetterAuthUserPrincipal } from "./user-connection.ts";
 import { latestUserTextFromMessages } from "./lane-tools.ts";
 import { principalUserId } from "./principal.ts";
 import { readTurnClientIntent } from "./turn-context.ts";
@@ -81,6 +86,22 @@ export async function resolveWorkProfile(
       () => getBuiltinSpecialistPrefs(userId, mode));
     profile.instructions = prefs.instructions.trim();
     if (prefs.integrationsConfigured) profile.integrations = prefs.integrations;
+  }
+  if (macBridgeEnabled() && row && userId && turnId && !external && !profile.plan && !intent.ephemeral &&
+      isBetterAuthUserPrincipal(ctx.session.auth.current) && isHostedInteractiveTurn(ctx) &&
+      ctx.conversation?.space?.type !== "shared") {
+    const grantId = readMarker(messages, MAC_GRANT_MARKER);
+    if (grantId) {
+      const grant = await ctx.memo(["mac-grant", userId, ctx.session.id, turnId, grantId],
+        () => claimMacGrant(userId, grantId, ctx.session.id, turnId).catch(() => null));
+      if (grant) {
+        profile.macGrant = grant;
+        updateTurnBudget({ type: "mac_access", turnId });
+      }
+    }
+    if (!profile.macGrant && prior?.userId === userId && (prior.macGrant || prior.macAccessEnded)) {
+      profile.macAccessEnded = true;
+    }
   }
   workProfile.update(() => profile);
   return profile;

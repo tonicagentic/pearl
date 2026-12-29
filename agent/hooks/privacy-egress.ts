@@ -16,6 +16,8 @@ const EGRESS_CAPABILITIES = new Set([
   "repo_create",
   "repo_edit",
   "repo_shell",
+  "mac_shell",
+  "mac_computer",
   "repo_draft_pr",
   "run_with_env",
   "researcher",

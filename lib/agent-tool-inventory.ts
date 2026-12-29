@@ -197,6 +197,7 @@ export function listAgentToolNames(): readonly string[] {
   }
 
   names.delete("code_shipping");
+  names.add("mac_wait");
   return [...names].sort();
 }
 

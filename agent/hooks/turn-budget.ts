@@ -47,7 +47,7 @@ export default defineHook({
       configureHostedTurnFinish(state.turnId, lane);
       const stop = hasHostedTurnFinish(state.turnId)
         // A rejected tool must not consume the reserved model step.
-        ? state.modelCalls > turnBudgetLimits(lane).hardModelCalls
+        ? state.modelCalls > turnBudgetLimits(lane, state.macAccess).hardModelCalls
         : turnBudgetStatus(state, lane).hardStop;
       if (stop) {
         ctx.cancel(

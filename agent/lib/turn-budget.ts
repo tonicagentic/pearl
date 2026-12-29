@@ -8,12 +8,14 @@ export type TurnBudgetState = {
   readonly toolCalls: number;
   readonly questionRounds: number;
   readonly toolFamilies: Readonly<Record<string, number>>;
+  readonly macAccess?: boolean;
 };
 
 export type TurnBudgetEvent =
   | { readonly type: "turn_started"; readonly turnId: string }
   | { readonly type: "model_requested" }
-  | { readonly type: "tool_requested"; readonly toolName: string };
+  | { readonly type: "tool_requested"; readonly toolName: string }
+  | { readonly type: "mac_access"; readonly turnId: string };
 
 export type TurnBudgetLimits = {
   readonly softModelCalls: number;
@@ -30,6 +32,15 @@ const STANDARD_LIMITS: TurnBudgetLimits = {
   hardModelCalls: 16,
   softToolCalls: 16,
   hardToolCalls: 24,
+  maxQuestionRounds: 2,
+};
+
+// Local coding and computer use take many short dependent steps.
+const MAC_LIMITS: TurnBudgetLimits = {
+  softModelCalls: 60,
+  hardModelCalls: 70,
+  softToolCalls: 100,
+  hardToolCalls: 120,
   maxQuestionRounds: 2,
 };
 
@@ -82,6 +93,7 @@ export function normalizeTurnBudget(value: unknown): TurnBudgetState {
     toolCalls: number(record.toolCalls),
     questionRounds: number(record.questionRounds),
     toolFamilies: families,
+    ...(record.macAccess === true ? { macAccess: true } : {}),
   };
 }
 
@@ -101,6 +113,7 @@ export function reduceTurnBudget(
   event: TurnBudgetEvent,
 ): TurnBudgetState {
   if (event.type === "turn_started") return emptyTurnBudget(event.turnId);
+  if (event.type === "mac_access") return current.turnId === event.turnId ? { ...current, macAccess: true } : current;
   if (event.type === "model_requested") {
     return { ...current, modelCalls: current.modelCalls + 1 };
   }
@@ -117,7 +130,8 @@ export function reduceTurnBudget(
   };
 }
 
-export function turnBudgetLimits(lane: PearlLane | null): TurnBudgetLimits {
+export function turnBudgetLimits(lane: PearlLane | null, macAccess = false): TurnBudgetLimits {
+  if (macAccess) return MAC_LIMITS;
   return LIMITS[lane ?? "ambiguous"];
 }
 
@@ -129,7 +143,7 @@ export function turnBudgetStatus(
   readonly hardStop: boolean;
   readonly reasons: readonly string[];
 } {
-  const limits = turnBudgetLimits(lane);
+  const limits = turnBudgetLimits(lane, state.macAccess);
   const reasons: string[] = [];
   if (state.modelCalls >= limits.softModelCalls) reasons.push("model_calls");
   if (state.toolCalls >= limits.softToolCalls) reasons.push("tool_calls");

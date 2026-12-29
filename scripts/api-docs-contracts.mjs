@@ -14,6 +14,7 @@ import { registerContracts as registerContent } from "./api-docs/content.mjs";
 import { registerContracts as registerFinance } from "./api-docs/finance.mjs";
 import { registerContracts as registerIdentity } from "./api-docs/identity.mjs";
 import { registerContracts as registerIntegrations } from "./api-docs/integrations.mjs";
+import { registerContracts as registerMacBridge } from "./api-docs/mac-bridge.mjs";
 import { registerContracts as registerPersonal } from "./api-docs/personal.mjs";
 import { registerContracts as registerPlatform } from "./api-docs/platform.mjs";
 import { registerContracts as registerProjects } from "./api-docs/projects.mjs";
@@ -74,6 +75,7 @@ registry.registerPath({
         chat: z.object({
           id: z.string(), title: z.string(), projectId: z.string().nullable(), workMode,
           session: chatSessionInput.optional(),
+          macGrantId: z.uuid().optional(),
         }),
       }),
       z.object({ allowed: z.literal(false), message: z.string(), retryAfter: z.number().describe("Seconds") }),
@@ -279,7 +281,7 @@ registry.registerPath({
 for (const register of [
   registerAgents, registerBody, registerChat, registerContent, registerFinance,
   registerIdentity, registerIntegrations, registerPersonal, registerPlatform,
-  registerProjects, registerTax, registerV1,
+  registerProjects, registerTax, registerV1, registerMacBridge,
 ]) register(registry);
 
 export function generatePearlContracts() {

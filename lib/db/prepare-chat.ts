@@ -8,6 +8,7 @@ import { chatSessionInput, chatWriteGuard, isSessionInUse } from "@/lib/db/chat-
 import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { isWorkMode, normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
 import { codeWorkspaceInput, ProjectCodeError, type CodeManifest } from "@/lib/coder/project-code-model";
+import { macGrantInput } from "@/lib/mac-bridge/contract";
 import type { ClientSessionState } from "eve/client";
 
 const id = z.string().trim().min(1).max(256);
@@ -23,6 +24,7 @@ export const prepareChatInput = chatWriteGuard.extend({
   sessionBinding: z.literal("server").optional(),
   replaceSession: z.boolean().optional(),
   codeWorkspace: codeWorkspaceInput.optional(),
+  macBridge: macGrantInput.optional(),
 }).refine(input => !input.codeWorkspace ||
   (input.projectId && input.workMode === "coder" && input.kind === "chat"),
 "A Code workspace requires a project and a private Code chat.").refine(input =>
