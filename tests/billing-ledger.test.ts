@@ -76,12 +76,29 @@ test("sandboxCostCents scales with vCPU and duration", () => {
 });
 
 test("pricing defaults: $29.99 sub, $10 included, $100 spend cap, $5 free", () => {
-  assert.equal(SUBSCRIPTION_PRICE_CENTS, 2999);
-  assert.equal(INCLUDED_USAGE_CENTS, 1000);
-  assert.equal(DEFAULT_USAGE_CAP_CENTS, 10_000);
-  assert.equal(DEFAULT_TRIAL_CAP_CENTS, 500);
-  assert.equal(getTrialCapCents(), 500);
-  assert.equal(WEB_SEARCH_FALLBACK_CENTS, 1);
+  const previousFree = process.env.PEARL_FREE_CAP_CENTS;
+  const previousTrial = process.env.PEARL_TRIAL_CAP_CENTS;
+  delete process.env.PEARL_FREE_CAP_CENTS;
+  delete process.env.PEARL_TRIAL_CAP_CENTS;
+  try {
+    assert.equal(SUBSCRIPTION_PRICE_CENTS, 2999);
+    assert.equal(INCLUDED_USAGE_CENTS, 1000);
+    assert.equal(DEFAULT_USAGE_CAP_CENTS, 10_000);
+    assert.equal(DEFAULT_TRIAL_CAP_CENTS, 500);
+    assert.equal(getTrialCapCents(), 500);
+    assert.equal(WEB_SEARCH_FALLBACK_CENTS, 1);
+  } finally {
+    if (previousFree === undefined) {
+      delete process.env.PEARL_FREE_CAP_CENTS;
+    } else {
+      process.env.PEARL_FREE_CAP_CENTS = previousFree;
+    }
+    if (previousTrial === undefined) {
+      delete process.env.PEARL_TRIAL_CAP_CENTS;
+    } else {
+      process.env.PEARL_TRIAL_CAP_CENTS = previousTrial;
+    }
+  }
 });
 
 test("effectiveUsageCapCents adds prepaid credits to the base cap", () => {
@@ -136,10 +153,60 @@ test("prepaid extra above the base cap is not invoiced to Metronome", () => {
 });
 
 test("block messages mention current pricing", () => {
-  assert.match(blockMessage("unpaid"), /\$29\.99/);
-  assert.match(blockMessage("trial_cap_reached"), /\$5/);
-  assert.match(blockMessage("trial_cap_reached"), /Subscribe/);
-  assert.match(blockMessage("cap_reached"), /credit pack|cap|billing/i);
+  const previousFree = process.env.PEARL_FREE_CAP_CENTS;
+  const previousTrial = process.env.PEARL_TRIAL_CAP_CENTS;
+  delete process.env.PEARL_FREE_CAP_CENTS;
+  delete process.env.PEARL_TRIAL_CAP_CENTS;
+  try {
+    assert.match(blockMessage("unpaid"), /\$29\.99/);
+    assert.match(blockMessage("trial_cap_reached"), /\$5/);
+    assert.match(blockMessage("trial_cap_reached"), /Subscribe/);
+    assert.match(blockMessage("trial_cap_reached"), /fair-use allowance/);
+    assert.match(blockMessage("cap_reached"), /usage spend cap/);
+    assert.match(blockMessage("cap_reached"), /Billing/);
+    assert.match(blockMessage("cap_reached"), /credit pack/);
+    assert.match(blockMessage("cap_reached"), /raise your cap/);
+    assert.doesNotMatch(blockMessage("cap_reached"), /App Store/);
+  } finally {
+    if (previousFree === undefined) {
+      delete process.env.PEARL_FREE_CAP_CENTS;
+    } else {
+      process.env.PEARL_FREE_CAP_CENTS = previousFree;
+    }
+    if (previousTrial === undefined) {
+      delete process.env.PEARL_TRIAL_CAP_CENTS;
+    } else {
+      process.env.PEARL_TRIAL_CAP_CENTS = previousTrial;
+    }
+  }
+});
+
+test("trial cap copy uses the configured free allowance", () => {
+  const previousFree = process.env.PEARL_FREE_CAP_CENTS;
+  const previousTrial = process.env.PEARL_TRIAL_CAP_CENTS;
+  try {
+    delete process.env.PEARL_FREE_CAP_CENTS;
+    process.env.PEARL_TRIAL_CAP_CENTS = "2000";
+    assert.equal(getTrialCapCents(), 2000);
+    assert.match(blockMessage("trial_cap_reached"), /\$20/);
+    assert.doesNotMatch(blockMessage("trial_cap_reached"), /\$5/);
+
+    process.env.PEARL_FREE_CAP_CENTS = "750";
+    process.env.PEARL_TRIAL_CAP_CENTS = "2000";
+    assert.equal(getTrialCapCents(), 750);
+    assert.match(blockMessage("trial_cap_reached"), /\$7\.50/);
+  } finally {
+    if (previousFree === undefined) {
+      delete process.env.PEARL_FREE_CAP_CENTS;
+    } else {
+      process.env.PEARL_FREE_CAP_CENTS = previousFree;
+    }
+    if (previousTrial === undefined) {
+      delete process.env.PEARL_TRIAL_CAP_CENTS;
+    } else {
+      process.env.PEARL_TRIAL_CAP_CENTS = previousTrial;
+    }
+  }
 });
 
 test("trial allowlist matches emails case-insensitively", () => {

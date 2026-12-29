@@ -318,6 +318,15 @@ export function getTrialCapCents(): number {
   return DEFAULT_FREE_CAP_CENTS;
 }
 
+/** Whole dollars when the amount is even; otherwise two decimal places. */
+function formatCapUsd(cents: number): string {
+  const rounded = Math.max(0, Math.round(cents));
+  const dollars = Math.floor(rounded / 100);
+  const remainder = rounded % 100;
+  if (remainder === 0) return `$${dollars}`;
+  return `$${dollars}.${String(remainder).padStart(2, "0")}`;
+}
+
 export function blockMessage(reason: BillingBlockReason): string {
   switch (reason) {
     case "unpaid":
@@ -325,9 +334,9 @@ export function blockMessage(reason: BillingBlockReason): string {
     case "payment_failed":
       return "Your last payment failed. Update your card to keep chatting.";
     case "cap_reached":
-      return "You reached your usage spend cap for this period. Buy a credit pack in Billing, or wait until the period resets.";
+      return "You reached your usage spend cap for this period. Open Billing to add a credit pack or raise your cap, or wait until the period resets.";
     case "trial_cap_reached":
-      return "You used this month’s $5 fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.";
+      return `You used this month’s ${formatCapUsd(getTrialCapCents())} fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.`;
     case "guest_limit_reached":
       return "Sign up to continue chatting. Your conversation will stay with your account.";
     case "billing_misconfigured":
