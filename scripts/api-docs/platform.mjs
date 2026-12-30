@@ -491,6 +491,28 @@ function registerBilling(add) {
     },
   });
   billing({
+    method: "post", path: "/api/billing/packs",
+    summary: "Create a Stripe Checkout session for a usage credit pack",
+    description: "Requires an active paid plan. Sells the same $10, $25, and $50 prepaid packs as StoreKit. Does not create a subscription or change an Apple base plan.",
+    request: {
+      body: body(z.object({
+        lookupKey: z.enum(["pearl_usage_10", "pearl_usage_25", "pearl_usage_50"]).optional(),
+        pack: z.enum(["pearl_usage_10", "pearl_usage_25", "pearl_usage_50"]).optional(),
+        cancelPath: returnPath.default("/billing").optional(),
+        successPath: returnPath.default("/billing/success").optional(),
+      }), false),
+    },
+    responses: {
+      200: json("Checkout URL and Stripe session ID.", checkoutSession),
+      400: error("Billing is disabled, the account is exempt or unpaid, or the pack is unknown."),
+      401: notSignedIn,
+      404: error("User record not found."),
+      429: rateLimited,
+      500: error("Could not start pack checkout."),
+      503: error("Usage packs are not configured."),
+    },
+  });
+  billing({
     method: "post", path: "/api/billing/extended-usage",
     summary: "Create a Stripe setup session for extended usage",
     description: "Web billing flow for eligible subscribers on Stripe-configured deployments; does not create a Stripe subscription. Returns a URL to open.",
@@ -537,6 +559,66 @@ function registerBilling(add) {
 }
 
 function registerAccountData(add) {
+  add(tags.platform, {
+    method: "get", path: "/api/desktop-sync",
+    security: signedIn,
+    summary: "Read a desktop offline snapshot page",
+    description: "Requires a Bearer session. Optional cursor continues a previous snapshot. Cache-Control is private, no-store.",
+    request: { query: z.object({ cursor: str.optional() }) },
+    responses: {
+      200: json("Snapshot page.", z.object({}).passthrough()),
+      401: error("Sign in to sync Pearl data."),
+      410: error("Offline cursor expired or content changed."),
+      503: error("Could not assemble the offline snapshot."),
+    },
+  });
+  add(tags.platform, {
+    method: "post", path: "/api/desktop-sync",
+    security: signedIn,
+    summary: "Apply desktop offline memory mutations",
+    description: "Requires a Bearer session and a JSON mutation batch of at most 128 KiB.",
+    request: { body: body(z.object({ operations: z.array(z.unknown()) })) },
+    responses: {
+      200: json("Mutation outcomes.", z.object({ outcomes: z.array(z.unknown()) })),
+      400: error("The mutation batch is missing, invalid, or too large."),
+      401: error("Sign in to sync Pearl data."),
+      413: error("The offline mutation batch is too large."),
+      503: error("Could not sync offline edits."),
+    },
+  });
+  add(tags.platform, {
+    method: "get", path: "/api/desktop-sync/blob",
+    security: signedIn,
+    summary: "Download a desktop offline file revision",
+    description: "Requires a Bearer session plus file id and 64-character revision query parameters.",
+    request: { query: z.object({ id: str, revision: str }) },
+    responses: {
+      200: { description: "File bytes.", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
+      400: error("An offline file ID and revision are required."),
+      401: error("Sign in to sync Pearl data."),
+      404: error("This file revision is unavailable."),
+      503: error("Could not read the offline file."),
+    },
+  });
+  add(tags.platform, {
+    method: "post", path: "/api/desktop-inference/chat/completions",
+    security: signedIn,
+    summary: "Stream a hosted model completion for This Mac",
+    description: "Requires a Bearer session. Forwards an allowlisted chat completions body to the AI Gateway and bills the signed-in account. The Mac keeps the agent loop and tools local.",
+    request: { body: body(z.object({
+      model: str.optional(),
+      messages: z.array(z.unknown()),
+      stream: z.boolean().optional(),
+    }).passthrough()) },
+    responses: {
+      200: { description: "OpenAI-compatible completion stream.", content: { "text/event-stream": { schema: { type: "string" } } } },
+      400: error("A chat completions body is required, or the model is unknown."),
+      401: error("Sign in to use Pearl models on This Mac."),
+      402: error("Billing required."),
+      429: rateLimited,
+      503: error("Pearl inference is unavailable."),
+    },
+  });
   for (const method of ["get", "post"]) {
     const update = method === "post";
     add(tags.settings, {

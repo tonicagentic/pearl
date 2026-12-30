@@ -261,6 +261,7 @@ export function ChatScreen({
       setActiveProjectId,
       ensureProjectForPlanMode: chrome.ensureProjectForPlanMode,
       offline,
+      billing: billingQuery.data,
     });
 
   // Hide the HITL action as soon as an answer is submitted. The server's
@@ -435,7 +436,7 @@ export function ChatScreen({
     sendPreparing,
     replyVisible: isRunning || awaitingReply,
     silentCancel: silentCancelledTurn({ events, messages }),
-    cancellation: cancellationNotice(events),
+    cancellation: cancellationNotice(events, billingQuery.data),
     capReachedText: usageCapReachedText(billingQuery.data),
     tokenPassCapacityText,
     onViewUpgrade: tokenPassCapacityText

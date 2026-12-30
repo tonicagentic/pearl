@@ -109,6 +109,34 @@ export const DEFAULT_APPLE_USAGE_PACKS: Readonly<Record<string, number>> = {
   pearl_usage_50: 5000,
 };
 
+/** Stripe Checkout lookup keys and prepaid credits for the same three packs. */
+export const STRIPE_USAGE_PACKS = [
+  {
+    lookupKey: "pearl_usage_10",
+    envName: "STRIPE_USAGE_PRICE_10_ID",
+    creditCents: 1000,
+    unitAmount: 1000,
+    name: "Pearl usage $10",
+  },
+  {
+    lookupKey: "pearl_usage_25",
+    envName: "STRIPE_USAGE_PRICE_25_ID",
+    creditCents: 2500,
+    unitAmount: 2500,
+    name: "Pearl usage $25",
+  },
+  {
+    lookupKey: "pearl_usage_50",
+    envName: "STRIPE_USAGE_PRICE_50_ID",
+    creditCents: 5000,
+    unitAmount: 5000,
+    name: "Pearl usage $50",
+  },
+] as const;
+
+export type StripeUsagePackLookupKey =
+  (typeof STRIPE_USAGE_PACKS)[number]["lookupKey"];
+
 /** Auto-renewable subscription product id (App Store Connect). */
 export function getAppleIapSubscriptionId(): string {
   return (
@@ -209,6 +237,32 @@ export function getStripePriceId(): string {
   return process.env.STRIPE_PRICE_ID!.trim();
 }
 
+export function getStripeUsagePack(
+  lookupKey: string,
+): (typeof STRIPE_USAGE_PACKS)[number] | null {
+  return STRIPE_USAGE_PACKS.find((pack) => pack.lookupKey === lookupKey) ?? null;
+}
+
+export function getStripeUsagePriceId(lookupKey: string): string | null {
+  const pack = getStripeUsagePack(lookupKey);
+  if (!pack) return null;
+  const value = process.env[pack.envName]?.trim();
+  return value || null;
+}
+
+export function isStripeUsagePacksConfigured(): boolean {
+  return STRIPE_USAGE_PACKS.every((pack) => Boolean(process.env[pack.envName]?.trim()));
+}
+
+export function stripeUsagePackCreditsByPriceId(): Readonly<Record<string, number>> {
+  const credits: Record<string, number> = {};
+  for (const pack of STRIPE_USAGE_PACKS) {
+    const priceId = process.env[pack.envName]?.trim();
+    if (priceId) credits[priceId] = pack.creditCents;
+  }
+  return credits;
+}
+
 export function getStripeWebhookSecret(): string {
   return process.env.STRIPE_WEBHOOK_SECRET!.trim();
 }
@@ -264,6 +318,15 @@ export function getTrialCapCents(): number {
   return DEFAULT_FREE_CAP_CENTS;
 }
 
+/** Whole dollars when the amount is even; otherwise two decimal places. */
+function formatCapUsd(cents: number): string {
+  const rounded = Math.max(0, Math.round(cents));
+  const dollars = Math.floor(rounded / 100);
+  const remainder = rounded % 100;
+  if (remainder === 0) return `$${dollars}`;
+  return `$${dollars}.${String(remainder).padStart(2, "0")}`;
+}
+
 export function blockMessage(reason: BillingBlockReason): string {
   switch (reason) {
     case "unpaid":
@@ -271,9 +334,9 @@ export function blockMessage(reason: BillingBlockReason): string {
     case "payment_failed":
       return "Your last payment failed. Update your card to keep chatting.";
     case "cap_reached":
-      return "You reached your usage spend cap for this period. Buy an App Store credit pack in Profile → Billing, or wait until the period resets.";
+      return "You reached your usage spend cap for this period. Open Billing to add a credit pack or raise your cap, or wait until the period resets.";
     case "trial_cap_reached":
-      return "You used this month’s $5 fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.";
+      return `You used this month’s ${formatCapUsd(getTrialCapCents())} fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.`;
     case "guest_limit_reached":
       return "Sign up to continue chatting. Your conversation will stay with your account.";
     case "billing_misconfigured":

@@ -7,14 +7,22 @@
 export const USAGE_CAP_CEILING_CENTS = 100_000_000;
 export const USAGE_CAP_ADD_CENTS = [2_500, 5_000, 10_000] as const;
 
+export const USAGE_PACK_OFFERS = [
+  { lookupKey: "pearl_usage_10", creditCents: 1000, label: "$10 usage credits" },
+  { lookupKey: "pearl_usage_25", creditCents: 2500, label: "$25 usage credits" },
+  { lookupKey: "pearl_usage_50", creditCents: 5000, label: "$50 usage credits" },
+] as const;
+
 export type UsageLimitPlatform = "web" | "ios" | "android";
 
 export type UsageLimitStatus = {
   readonly enabled?: boolean;
   readonly allowed?: boolean;
   readonly exempt?: boolean;
+  readonly guest?: boolean;
   readonly trial?: boolean;
   readonly reason?: string | null;
+  readonly message?: string | null;
   readonly usageCapCents?: number | null;
   readonly spentCents?: number | null;
   readonly periodEnd?: string | null;
@@ -29,6 +37,8 @@ export type UsageLimitIncrement = {
   readonly addCents: number;
   readonly nextCapCents: number;
 };
+
+export type UsagePackOffer = (typeof USAGE_PACK_OFFERS)[number];
 
 type UsageLimitCopy = {
   readonly title: string;
@@ -45,8 +55,19 @@ export type UsageLimitPrompt = UsageLimitCopy &
         readonly kind: "raise-cap";
         readonly settingsHref: string;
         readonly increments: readonly UsageLimitIncrement[];
+        readonly packs: readonly UsagePackOffer[];
+        readonly packRail: "apple" | "stripe";
       }
-    | { readonly kind: "apple-packs" }
+    | {
+        readonly kind: "apple-packs";
+        readonly packs: readonly UsagePackOffer[];
+      }
+    | {
+        readonly kind: "stripe-packs";
+        readonly packs: readonly UsagePackOffer[];
+        readonly offerExtendedUsage: boolean;
+        readonly actionLabel?: string;
+      }
     | {
         readonly kind: "extended-usage";
         readonly actionLabel: string;
@@ -120,6 +141,10 @@ function capIncrements(currentCapCents: number): UsageLimitIncrement[] {
   return increments;
 }
 
+function packRail(platform: UsageLimitPlatform): "apple" | "stripe" {
+  return platform === "ios" ? "apple" : "stripe";
+}
+
 export function usageLimitPrompt(
   status: UsageLimitStatus | null | undefined,
   platform: UsageLimitPlatform,
@@ -147,6 +172,8 @@ export function usageLimitPrompt(
   const title = "You’ve reached your usage spend cap.";
   const apple =
     status.paymentProvider === "apple" || status.hasAppleSubscription === true;
+  const rail = packRail(platform);
+  const packs = USAGE_PACK_OFFERS;
 
   if (status.canManageCap) {
     const increments =
@@ -157,32 +184,41 @@ export function usageLimitPrompt(
       kind: "raise-cap",
       title,
       detail: spent
-        ? `${spent} Raising the cap lets more usage bill to your card.`
-        : "Raising the cap lets more usage bill to your card.",
+        ? `${spent} Buy a credit pack, or raise the cap so more usage bills to your card.`
+        : "Buy a credit pack, or raise the cap so more usage bills to your card.",
       settingsHref: settingsHref(platform),
       increments,
+      packs,
+      packRail: rail,
     };
   }
 
-  if (apple && !status.hasExtendedUsageBilling) {
-    if (platform === "ios") {
-      return {
-        kind: "apple-packs",
-        title: "You’ve used your included usage.",
-        detail: spent
-          ? `${spent} Buy an App Store credit pack to keep chatting.`
-          : "Buy an App Store credit pack to keep chatting.",
-      };
-    }
+  if (platform === "ios") {
     return {
-      kind: "extended-usage",
+      kind: "apple-packs",
       title: "You’ve used your included usage.",
       detail: spent
-        ? `${spent} Buy a credit pack in the iOS app, or turn on automatic usage billing.`
-        : "Buy a credit pack in the iOS app, or turn on automatic usage billing.",
-      actionLabel: "Enable automatic usage billing",
+        ? `${spent} Buy an App Store credit pack to keep chatting.`
+        : "Buy an App Store credit pack to keep chatting.",
+      packs,
     };
   }
 
-  return null;
+  const offerExtendedUsage = apple && !status.hasExtendedUsageBilling;
+  return {
+    kind: "stripe-packs",
+    title: "You’ve used your included usage.",
+    detail: spent
+      ? offerExtendedUsage
+        ? `${spent} Buy a credit pack, or turn on automatic usage billing.`
+        : `${spent} Buy a credit pack to keep chatting.`
+      : offerExtendedUsage
+        ? "Buy a credit pack, or turn on automatic usage billing."
+        : "Buy a credit pack to keep chatting.",
+    packs,
+    offerExtendedUsage,
+    actionLabel: offerExtendedUsage
+      ? "Enable automatic usage billing"
+      : undefined,
+  };
 }

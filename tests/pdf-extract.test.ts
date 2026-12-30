@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { parsePdfAttachment } from "../lib/attachments/pdf.ts";
+import {
+  parsePdfAttachment,
+  resolvePdfInspectorNativeLibrary,
+} from "../lib/attachments/pdf.ts";
 
 // Fixtures live next to the other attachment fixtures.
 const LONG_PDF = "evals/attachments/fixtures/long-digest.pdf";
@@ -11,6 +15,14 @@ async function readFixture(path: string): Promise<Buffer> {
   const { readFile } = await import("node:fs/promises");
   return await readFile(path);
 }
+
+test("resolves the current platform pdf-inspector native library", () => {
+  const nativePath = resolvePdfInspectorNativeLibrary();
+
+  assert.ok(nativePath, "expected a platform pdf-inspector .node binding");
+  assert.equal(existsSync(nativePath), true);
+  assert.match(nativePath, /pdf-inspector\..+\.node$/);
+});
 
 test("valid TextBased PDF: classifies, extracts per page, facts deep in the document", async () => {
   const result = await parsePdfAttachment(await readFixture(LONG_PDF));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  cancellationNotice,
   cancelledTurnWithoutReply,
   isFollowUpQuestion,
   shortCircuitCancellationFollowUp,
@@ -47,5 +48,34 @@ test("shortCircuitCancellationFollowUp returns local explanation for what-happen
       messages,
     }),
     null,
+  );
+});
+
+test("a cancelled turn with no reply uses the billing status message", () => {
+  const events = [
+    { type: "turn.started", data: { turnId: "t1" } },
+    { type: "turn.settled", data: { turnId: "t1", outcome: "cancelled" } },
+  ];
+  const allowance =
+    "You used this month’s $5 fair-use allowance. Subscribe to Pearl for higher limits and the full model catalog, or wait until next month.";
+  assert.deepEqual(
+    cancellationNotice(events, { allowed: false, message: allowance }),
+    { text: allowance, retry: false },
+  );
+  assert.equal(
+    cancellationNotice(events, { allowed: true, message: allowance })?.text,
+    "Pearl stopped before it replied. Nothing from this turn was published.",
+  );
+  const messages = [
+    { role: "user", parts: [{ type: "text" }], metadata: { turnId: "t1" } },
+  ];
+  assert.equal(
+    shortCircuitCancellationFollowUp({
+      text: "what happened?",
+      events,
+      messages,
+      billing: { allowed: false, message: allowance },
+    }),
+    allowance,
   );
 });

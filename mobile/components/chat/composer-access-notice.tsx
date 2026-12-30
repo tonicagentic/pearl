@@ -6,9 +6,11 @@ import { paidActionMessage, type PaidActionGate } from "@/src/chat/paid-action";
 export function ComposerAccessNotice({
   gate,
   onSignup,
+  message,
 }: {
   readonly gate: PaidActionGate;
   readonly onSignup: () => void;
+  readonly message?: string;
 }) {
   const { block } = gate;
   if (!block) return null;
@@ -19,7 +21,7 @@ export function ComposerAccessNotice({
       className="bg-card border-border/60 mx-4 mb-2 flex-row items-center gap-2 rounded-2xl border px-3 py-1.5"
     >
       <Text variant="secondary" className="flex-1 py-1">
-        {paidActionMessage[block]}
+        {message?.trim() || paidActionMessage[block]}
       </Text>
       {block !== "offline" && (
         <Pressable

@@ -7,6 +7,7 @@ import {
   getUserBillingFlags,
   hasActivePlan,
   resolvePeriod,
+  sumSpentCents,
 } from "@/lib/billing/accounts";
 import {
   DEFAULT_TURN_RESERVATION_CENTS,
@@ -128,26 +129,44 @@ export async function recordUsage(
   }
 
   if (billable && account?.metronomeCustomerId) {
-    const ok = await ingestUsageEvents([
-      {
-        transaction_id: input.idempotencyKey,
-        customer_id: account.metronomeCustomerId,
-        event_type: "pearl_usage",
-        timestamp: new Date().toISOString(),
-        properties: {
-          source: input.source,
-          cost_cents: cents,
-          cost_micros: micros,
-          cost_usd: microsToUsd(micros),
-          ...(input.metadata ?? {}),
-        },
-      },
-    ]);
-    if (ok) {
+    const spentAfter = await sumSpentCents(input.userId, period.start);
+    const invoiceCents = metronomeInvoiceCents({
+      spentBeforeCents: Math.max(0, spentAfter - cents),
+      eventCents: cents,
+      usageCapCents: account.usageCapCents,
+      prepaidCreditCents: account.prepaidCreditCents,
+    });
+    if (invoiceCents <= 0) {
       await db
         .update(usageEvent)
         .set({ ingestedAt: new Date() })
         .where(eq(usageEvent.id, inserted[0]!.id));
+    } else {
+      const invoiceMicros =
+        invoiceCents === cents
+          ? micros
+          : Math.round(invoiceCents * MICROS_PER_CENT);
+      const ok = await ingestUsageEvents([
+        {
+          transaction_id: input.idempotencyKey,
+          customer_id: account.metronomeCustomerId,
+          event_type: "pearl_usage",
+          timestamp: new Date().toISOString(),
+          properties: {
+            source: input.source,
+            cost_cents: invoiceCents,
+            cost_micros: invoiceMicros,
+            cost_usd: microsToUsd(invoiceMicros),
+            ...(input.metadata ?? {}),
+          },
+        },
+      ]);
+      if (ok) {
+        await db
+          .update(usageEvent)
+          .set({ ingestedAt: new Date() })
+          .where(eq(usageEvent.id, inserted[0]!.id));
+      }
     }
   }
 
@@ -229,6 +248,25 @@ export async function assertCanSpend(input: {
     reason: input.reason,
     turn: input.turn,
   });
+}
+
+/**
+ * Metronome invoices usage up to the base spend cap. Prepaid packs raise the
+ * hard stop above that cap; the extra must not also bill the card.
+ */
+export function metronomeInvoiceCents(input: {
+  readonly spentBeforeCents: number;
+  readonly eventCents: number;
+  readonly usageCapCents: number;
+  readonly prepaidCreditCents: number;
+}): number {
+  const eventCents = Math.max(0, Math.floor(input.eventCents));
+  if (eventCents <= 0) return 0;
+  if (!(input.prepaidCreditCents > 0)) return eventCents;
+  const cap = Math.max(0, Math.floor(input.usageCapCents));
+  const spentBefore = Math.max(0, Math.floor(input.spentBeforeCents));
+  if (spentBefore >= cap) return 0;
+  return Math.min(eventCents, cap - spentBefore);
 }
 
 export function usdToCents(usd: number | null | undefined): number {

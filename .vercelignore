@@ -8,3 +8,4 @@ mobile/android
 .turbo
 
 mobile/dist
+native-bindings

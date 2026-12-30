@@ -3,7 +3,6 @@ import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/text";
 import type { UsageLimitPrompt } from "@/lib/billing/usage-limit-prompt";
-import { APPLE_USAGE_PACKS } from "@/src/iap-products";
 
 export function UsageLimitCard({
   prompt,
@@ -57,19 +56,35 @@ export function UsageLimitCard({
               />
             ))
           : null}
-        {prompt.kind === "apple-packs"
-          ? APPLE_USAGE_PACKS.map((pack) => (
+        {(prompt.kind === "apple-packs" ||
+          prompt.kind === "stripe-packs" ||
+          prompt.kind === "raise-cap")
+          ? prompt.packs.map((pack) => (
               <LimitButton
-                key={pack.productId}
-                label={pending === `pack:${pack.productId}` ? "Purchasing…" : pack.label}
+                key={pack.lookupKey}
+                label={
+                  pending === `pack:${pack.lookupKey}`
+                    ? prompt.kind === "stripe-packs" ||
+                      (prompt.kind === "raise-cap" && prompt.packRail === "stripe")
+                      ? "Opening…"
+                      : "Purchasing…"
+                    : pack.label
+                }
                 disabled={busy}
-                onPress={() => onBuyPack(pack.productId)}
+                onPress={() => onBuyPack(pack.lookupKey)}
               />
             ))
           : null}
-        {prompt.kind === "extended-usage" ? (
+        {prompt.kind === "extended-usage" ||
+        (prompt.kind === "stripe-packs" && prompt.offerExtendedUsage) ? (
           <LimitButton
-            label={pending === "extended" ? "Opening…" : prompt.actionLabel}
+            label={
+              pending === "extended"
+                ? "Opening…"
+                : prompt.kind === "extended-usage"
+                  ? prompt.actionLabel
+                  : (prompt.actionLabel ?? "Enable automatic usage billing")
+            }
             disabled={busy}
             onPress={onEnableExtended}
           />

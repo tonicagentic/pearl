@@ -38,11 +38,11 @@ importers:
         specifier: 9.3.0
         version: 9.3.0(zod@4.4.3)
       '@firecrawl/pdf-inspector':
-        specifier: ^1.20.0
-        version: 1.20.0
+        specifier: 1.27.2
+        version: 1.27.2
       '@firecrawl/pdf-inspector-linux-x64-gnu':
-        specifier: 1.20.0
-        version: 1.20.0
+        specifier: 1.27.2
+        version: 1.27.2
       '@json-render/core':
         specifier: ^0.22.0
         version: 0.22.0(zod@4.4.3)
@@ -1325,44 +1325,44 @@ packages:
     resolution: {integrity: sha512-vBZP4NlzfOlerQTnba4aqZoMhE/a9HY7HRqoOPaETQcSQuWEIyZMHGfVu6w9wGtGK5fED5qRs2DteVCjOH60sA==}
     engines: {node: '>=14'}
 
-  '@firecrawl/pdf-inspector-darwin-arm64@1.20.0':
-    resolution: {integrity: sha512-OVUhApwrdDq6AXqGPxW4KqLoRfu9bl79bhFDoxA2yGr/JEh0474mWiaL1SROETD8JdO/5S2WaSFkx4KxdV6Jbw==}
+  '@firecrawl/pdf-inspector-darwin-arm64@1.27.2':
+    resolution: {integrity: sha512-WzR2EJ6aCrb4lsHfAIFacApyElRCDA736gh7jdKdBwHaGZUZ8hhPyq9Vy1Eq8kNuelAdWpQzVKWjr3R4VZa77w==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [darwin]
 
-  '@firecrawl/pdf-inspector-linux-arm64-gnu@1.20.0':
-    resolution: {integrity: sha512-0D7j4zPycEHtqjY55afVSo1oUf9k4uP3kVjXmBj0zbY0/KCMGk4ftKZveSYb7rcDS2TmTSoi5R8Il9RBeqntKw==}
+  '@firecrawl/pdf-inspector-linux-arm64-gnu@1.27.2':
+    resolution: {integrity: sha512-WvPyUBD3lGiU7yCVvSFEQR1e0yx4h9Lsvoh5uhVjyXdQSCPJQowbFr9/QUlQJ0eyIaL8YQ+PcBCQZLx6hmzLQg==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
 
-  '@firecrawl/pdf-inspector-linux-arm64-musl@1.20.0':
-    resolution: {integrity: sha512-lnVK1Pdg0H0sFdzUdE0x52Az8/J1iUM9sMQmRxYdKYebNNk/ykKNmZUG1JPkvdk9xUmNhztxdQPm8x/q8OvsrQ==}
+  '@firecrawl/pdf-inspector-linux-arm64-musl@1.27.2':
+    resolution: {integrity: sha512-RzmaMTX8vVvbw76TaWU4QgPtmHt8iNbxEJ/DBQiIbnk2GcUOJQ78KjbyLEHWVVGyiSKLIxeD2apuf3+peyzQUQ==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
 
-  '@firecrawl/pdf-inspector-linux-x64-gnu@1.20.0':
-    resolution: {integrity: sha512-NFbMOBJPQDfWUlbfw6YxlH6H9mvQt95/337SaDK5I8T708otHtwif9y+mwDXgNDPpvQSoRIWmSjHl9XGfL9i4A==}
+  '@firecrawl/pdf-inspector-linux-x64-gnu@1.27.2':
+    resolution: {integrity: sha512-vvxQXJCNS3UoaYfkVujAeE+F0fIEvjebvcYZXNYVAn2kwrTUszhzKcmGp+BQZQ+X4xyFzt7qRT2W5W++p3mP6Q==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
 
-  '@firecrawl/pdf-inspector-linux-x64-musl@1.20.0':
-    resolution: {integrity: sha512-BiXADDZNpuxeHScmZh1myNb0YHYrF6EUFPzV+rAmsSp9Rb3zSBV6D8AVTL4DkiC6Jlf52kL+BGMrb0u3tYb0kg==}
+  '@firecrawl/pdf-inspector-linux-x64-musl@1.27.2':
+    resolution: {integrity: sha512-uXKralaMtzLQ9f9Oe9nWpQBPvNdiDegnkq712NlauMvF9JHlJOoEN3iG6rQCE549vZDVBdbqANoKG5e0/T5Omg==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
 
-  '@firecrawl/pdf-inspector-win32-x64-msvc@1.20.0':
-    resolution: {integrity: sha512-dsMksR+kBzOEMrWlAamyqU7KJ/S3mLYMPNSLqK4AYG9UoWmnGudw92Z9Ou3J9OcLT2K5LiDvkE2qF+NwW5/oyQ==}
+  '@firecrawl/pdf-inspector-win32-x64-msvc@1.27.2':
+    resolution: {integrity: sha512-ifRiLNmHWf/1ZutaB4E/5J7GZEwdLZ74nuaA0psyzZPKMmljKqJKIArsuJBSsSx8YQI+uOsveZ4cUVbo0ThfgA==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
 
-  '@firecrawl/pdf-inspector@1.20.0':
-    resolution: {integrity: sha512-9VmMGgdVZD3uuYssx425xrif/B/1E2ruQWVMe4zjFurmVM0rwGVOdcTLISc3VOoUp+4WEWRG43jceY2fDIhHrQ==}
+  '@firecrawl/pdf-inspector@1.27.2':
+    resolution: {integrity: sha512-rKN6XndJnjVfEQZfh4Gpg3Y/xAXHeWtGPYBWkkU/1yX2wosf7CEt+57Qm/Ekvo8BwaQpL3SOqeInvUghV7T/JQ==}
     hasBin: true
 
   '@floating-ui/core@1.8.0':
@@ -9490,31 +9490,31 @@ snapshots:
 
   '@fastify/busboy@2.1.1': {}
 
-  '@firecrawl/pdf-inspector-darwin-arm64@1.20.0':
+  '@firecrawl/pdf-inspector-darwin-arm64@1.27.2':
     optional: true
 
-  '@firecrawl/pdf-inspector-linux-arm64-gnu@1.20.0':
+  '@firecrawl/pdf-inspector-linux-arm64-gnu@1.27.2':
     optional: true
 
-  '@firecrawl/pdf-inspector-linux-arm64-musl@1.20.0':
+  '@firecrawl/pdf-inspector-linux-arm64-musl@1.27.2':
     optional: true
 
-  '@firecrawl/pdf-inspector-linux-x64-gnu@1.20.0': {}
+  '@firecrawl/pdf-inspector-linux-x64-gnu@1.27.2': {}
 
-  '@firecrawl/pdf-inspector-linux-x64-musl@1.20.0':
+  '@firecrawl/pdf-inspector-linux-x64-musl@1.27.2':
     optional: true
 
-  '@firecrawl/pdf-inspector-win32-x64-msvc@1.20.0':
+  '@firecrawl/pdf-inspector-win32-x64-msvc@1.27.2':
     optional: true
 
-  '@firecrawl/pdf-inspector@1.20.0':
+  '@firecrawl/pdf-inspector@1.27.2':
     optionalDependencies:
-      '@firecrawl/pdf-inspector-darwin-arm64': 1.20.0
-      '@firecrawl/pdf-inspector-linux-arm64-gnu': 1.20.0
-      '@firecrawl/pdf-inspector-linux-arm64-musl': 1.20.0
-      '@firecrawl/pdf-inspector-linux-x64-gnu': 1.20.0
-      '@firecrawl/pdf-inspector-linux-x64-musl': 1.20.0
-      '@firecrawl/pdf-inspector-win32-x64-msvc': 1.20.0
+      '@firecrawl/pdf-inspector-darwin-arm64': 1.27.2
+      '@firecrawl/pdf-inspector-linux-arm64-gnu': 1.27.2
+      '@firecrawl/pdf-inspector-linux-arm64-musl': 1.27.2
+      '@firecrawl/pdf-inspector-linux-x64-gnu': 1.27.2
+      '@firecrawl/pdf-inspector-linux-x64-musl': 1.27.2
+      '@firecrawl/pdf-inspector-win32-x64-msvc': 1.27.2
 
   '@floating-ui/core@1.8.0':
     dependencies:

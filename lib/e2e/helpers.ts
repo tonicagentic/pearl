@@ -348,11 +348,8 @@ export async function grantE2eAppleIap(input: {
   if (creditCents == null) {
     throw new Error(`Unknown Apple product: ${input.productId}`);
   }
-  if (!existing || existing.paymentProvider !== "apple") {
-    throw new Error("Subscribe with Apple before buying usage credits.");
-  }
-  if (!["active", "trialing"].includes(existing.status)) {
-    throw new Error("Apple subscription is not active.");
+  if (!existing || !["active", "trialing"].includes(existing.status)) {
+    throw new Error("An active paid plan is required before buying usage credits.");
   }
 
   const [updated] = await db

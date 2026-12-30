@@ -740,6 +740,13 @@
     {
       "idx": 108,
       "version": "7",
+      "when": 1801200000000,
+      "tag": "0111_stripe_usage_packs",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
       "when": 1801300000000,
       "tag": "0112_pearl_character",
       "breakpoints": true

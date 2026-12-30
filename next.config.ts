@@ -48,6 +48,19 @@ const nextConfig: NextConfig = {
     "@firecrawl/pdf-inspector-linux-arm64-musl",
     "@firecrawl/pdf-inspector-darwin-arm64",
   ],
+  // The attachments route loads pdf-inspector at runtime. Trace the copied
+  // native binding from a real project directory, plus the pnpm store files
+  // for the wrapper and Linux package.
+  outputFileTracingIncludes: {
+    "/api/attachments": [
+      "./native-bindings/pdf-inspector.linux-x64-gnu.node",
+      "./node_modules/.pnpm/@firecrawl+pdf-inspector@*/node_modules/@firecrawl/pdf-inspector/index.js",
+      "./node_modules/.pnpm/@firecrawl+pdf-inspector@*/node_modules/@firecrawl/pdf-inspector/package.json",
+      "./node_modules/.pnpm/@firecrawl+pdf-inspector@*/node_modules/@firecrawl/pdf-inspector/pdf-inspector.linux-x64-gnu.node",
+      "./node_modules/.pnpm/@firecrawl+pdf-inspector-linux-x64-gnu@*/node_modules/@firecrawl/pdf-inspector-linux-x64-gnu/package.json",
+      "./node_modules/.pnpm/@firecrawl+pdf-inspector-linux-x64-gnu@*/node_modules/@firecrawl/pdf-inspector-linux-x64-gnu/pdf-inspector.linux-x64-gnu.node",
+    ],
+  },
   turbopack: {
     root: process.cwd(),
   },

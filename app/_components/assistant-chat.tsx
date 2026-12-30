@@ -7,6 +7,7 @@ import {
   useEveSession,
 } from "@assistant-ui/eve";
 import { isEveSessionInactive } from "@/lib/chat/eve-session-recovery";
+import { assertWebBillingAllowsSend } from "@/lib/billing/send-access";
 import { EMPTY_REPLY_NOTICE, latestEmptyReply } from "@/lib/chat/empty-turn";
 import { createStreamWriter } from "@/lib/chat/stream-writer";
 import { createReconnectController, isTransportError } from "@/lib/chat/session-reconnect";
@@ -824,6 +825,12 @@ function AssistantChatSurfaceInner({
         retryRef.current = null;
         sendingReplacement.current = true;
         pendingWriteRef.current = { text: retry.pendingText };
+        try {
+          await assertWebBillingAllowsSend();
+        } catch (error) {
+          writer.denied();
+          throw error;
+        }
         writer.bind();
         return { ...input, message: retry.message, clientContext: retry.clientContext };
       }
@@ -860,6 +867,14 @@ function AssistantChatSurfaceInner({
       const id = activeChatIdRef.current;
       pendingWriteRef.current = null;
       const cursor = writer.prepare();
+      // Match mobile billingReady: refuse the send before eve starts a turn.
+      // The billing-gate hook remains the hard stop if this check cannot run.
+      try {
+        await assertWebBillingAllowsSend();
+      } catch (error) {
+        writer.denied();
+        throw error;
+      }
       const remoteAgentId = getRemoteAgentSelection();
       let turnWorkMode = work.mode;
       let created: { id: string; title: string } | undefined;

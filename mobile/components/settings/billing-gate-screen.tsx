@@ -12,6 +12,23 @@ import {
 import { purchaseAppleSubscription, restoreApplePurchases } from "@/src/iap";
 import { openWebUrlExternally } from "@/src/open-web-url";
 
+function formatCapUsd(cents: number): string {
+  const rounded = Math.max(0, Math.round(cents));
+  const dollars = Math.floor(rounded / 100);
+  const remainder = rounded % 100;
+  if (remainder === 0) return `$${dollars}`;
+  return `$${dollars}.${String(remainder).padStart(2, "0")}`;
+}
+
+function trialCapFallback(status: MobileBillingStatus | null): string {
+  const cents = status?.trialCapCents;
+  const amount =
+    typeof cents === "number" && Number.isFinite(cents)
+      ? `${formatCapUsd(cents)} `
+      : "";
+  return `You used this month’s ${amount}fair-use allowance. Subscribe for higher limits and the full model catalog, or wait until next month.`;
+}
+
 /**
  * Subscribe / trial-ended empty state for the chats surface. Keeps Profile and
  * other home tabs reachable — it is not a full-app lock screen.
@@ -125,8 +142,7 @@ export function BillingGateScreen({
         <>
           <Text variant="title">Monthly allowance used</Text>
           <Text variant="body" tone="muted" className="leading-[22px]">
-            {status?.message ??
-              "You used this month’s $5 fair-use allowance. Subscribe for higher limits and the full model catalog, or wait until next month."}
+            {status?.message ?? trialCapFallback(status)}
           </Text>
           {Platform.OS === "ios" ? (
             <>
