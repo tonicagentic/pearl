@@ -248,7 +248,7 @@ export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
  */
 export type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
-  Welcome?: ComponentType | undefined;
+  Welcome?: ComponentType<{ showPearl: boolean }> | undefined;
   ToolFallback?: ToolCallMessagePartComponent | undefined;
   TaskGroup?:
     | ComponentType<{ group: ThreadGroupPart }>
@@ -257,6 +257,7 @@ export type ThreadComponents = {
 
 export type ThreadProps = {
   components?: ThreadComponents | undefined;
+  showPearl?: boolean | undefined;
   autoFocus?: boolean | undefined;
   legacyTurns?: readonly LegacyTurn[];
   history?: { chatId: string; before: number; archiveBefore?: number | null; replayIds?: TranscriptSeed["replayIds"] };
@@ -268,8 +269,10 @@ export type ThreadProps = {
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
 
-const ThreadComponentsContext =
-  createContext<ThreadComponents>(EMPTY_COMPONENTS);
+const ThreadComponentsContext = createContext<ThreadComponents & {
+  showPearl: boolean;
+  liveUserId?: string | undefined;
+}>({ showPearl: false });
 
 // Startup exposes a loading placeholder thread; treat it as a new chat so
 // the composer docks to the bottom like an active thread.
@@ -307,6 +310,7 @@ const ThreadHistorySkeleton: FC = () => (
 
 export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
+  showPearl = false,
   autoFocus = true,
   legacyTurns,
   history,
@@ -314,8 +318,20 @@ export const Thread: FC<ThreadProps> = ({
   composerDraft = null,
   onComposerDraftApplied,
 }) => {
+  // eve preserves the submitted user id after replacing its optimistic metadata.
+  // A resumed running snapshot alone must never arm a response animation.
+  const submittedId = useAuiState((s) => {
+    const messages = s.thread.messages;
+    const user = messages.at(messages.at(-1)?.role === "assistant" ? -2 : -1);
+    return user?.role === "user" && user.metadata.custom.optimistic &&
+      user.metadata.custom.status === "submitted" ? user.id : undefined;
+  });
+  const [liveUserId, setLiveUserId] = useState<string>();
+  if (submittedId && submittedId !== liveUserId) setLiveUserId(submittedId);
+  const slots = useMemo(() => ({ ...components, showPearl, liveUserId }),
+    [components, showPearl, liveUserId]);
   return (
-    <ThreadComponentsContext.Provider value={components}>
+    <ThreadComponentsContext.Provider value={slots}>
       <ThreadRoot
         autoFocus={autoFocus}
         composerDraft={composerDraft}
@@ -454,7 +470,7 @@ const ThreadRoot: FC<ThreadProps> = ({
   composerDraft = null,
   onComposerDraftApplied,
 }) => {
-  const { Welcome } = useContext(ThreadComponentsContext);
+  const { Welcome, showPearl } = useContext(ThreadComponentsContext);
   const usageLimit = useWebUsageLimit();
 
   return (
@@ -477,7 +493,7 @@ const ThreadRoot: FC<ThreadProps> = ({
         <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-[var(--chat-chrome-height)]">
           {Welcome && !legacyTurns?.length && !isHistoryCursor(history?.archiveBefore) ? (
             <AuiIf condition={isNewChatView}>
-              <Welcome />
+              <Welcome showPearl={showPearl} />
             </AuiIf>
           ) : null}
           <AuiIf condition={isHistoryLoadingView}>
@@ -1192,6 +1208,8 @@ const AssistantMessage: FC = () => {
   const {
     ToolFallback: ToolFallbackComponent = ToolFallback,
     TaskGroup,
+    showPearl,
+    liveUserId,
   } = useContext(ThreadComponentsContext);
 
   const messageParts = useAuiState((s) => s.message.parts);
@@ -1201,20 +1219,27 @@ const AssistantMessage: FC = () => {
     isTimelineCoveredPart(messageParts[index]);
 
   const messageId = useAuiState((s) => s.message.id);
+  const latest = useAuiState((s) => s.message.isLast && s.message.role === "assistant");
+  const live = useAuiState((s) => !!liveUserId && !s.thread.isLoading &&
+    s.thread.messages[s.message.index - 1]?.id === liveUserId);
 
   return (
     <MessagePrimitive.Root
       id={messageId ? `quote-${messageId}` : undefined}
       data-slot="aui_assistant-message-root"
       data-role="assistant"
-      className="group relative [contain-intrinsic-size:auto_200px] [content-visibility:auto]"
+      className={cn(
+        "group relative [contain-intrinsic-size:auto_200px] [content-visibility:auto]",
+        // Reserve the same gutter after the next turn takes over the character.
+        showPearl && "-ms-2 ps-9",
+      )}
     >
       <CitationInteractionProvider>
         <div
           data-slot="aui_assistant-message-content"
           className={cn(threadText, "text-foreground flex flex-col gap-4 wrap-break-word")}
         >
-          <AssistantThinking />
+          <AssistantThinking showPearl={showPearl && latest} live={live} />
           <SessionTodoList />
           <SaveQuoteSelection>
             <MessagePrimitive.GroupedParts

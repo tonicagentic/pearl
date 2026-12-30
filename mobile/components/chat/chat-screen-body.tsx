@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type RefObject } from "react";
+import { useCallback, useMemo, useSyncExternalStore, type RefObject } from "react";
 import { View } from "react-native";
 import {
   BottomSheetModal,
@@ -23,6 +23,8 @@ import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import { SavedTranscript } from "@/components/history/saved-transcript";
 import { useActiveChat } from "@/src/chat-context";
+import { isPearlChat } from "@/lib/chat/pearl-phase";
+import { getRemoteAgentSelection, subscribeRemoteAgentSelection } from "@/src/remote-agent-selection";
 import { SignupSheet } from "@/components/auth/signup-sheet";
 import { ComposerBillingNotice } from "@/components/chat/composer-billing-notice";
 import { ChatActionContext, type PaidActionGate } from "@/src/chat/paid-action";
@@ -43,6 +45,7 @@ import {
 
 const COMPUTER_SHEET_SNAP_POINTS = ["92%"] as const;
 const CHAT_COMPONENTS = { Welcome: ChatEmptyOverview } as const;
+const PEARL_CHAT_COMPONENTS = { ...CHAT_COMPONENTS, showPearl: true } as const;
 
 export type ChatScreenBodyProps = {
   readonly gate: PaidActionGate;
@@ -92,7 +95,12 @@ export type ChatScreenBodyProps = {
 
 /** Runtime providers, thread, computer sheet, and chat overlays. */
 export function ChatScreenBody(props: ChatScreenBodyProps) {
-  const { savedTranscript } = useActiveChat();
+  const { savedTranscript, activeCustomAgent } = useActiveChat();
+  const remoteAgent = useSyncExternalStore(
+    subscribeRemoteAgentSelection,
+    getRemoteAgentSelection,
+    getRemoteAgentSelection,
+  );
   const hasOfflineBanner = useHasOfflineBanner();
   const {
     gate,
@@ -156,7 +164,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     openAnchor={openAnchor}
                     contentPaddingTop={transcriptTop}
                     focusNewChatKey={newChatEntry}
-                    components={CHAT_COMPONENTS}
+                    components={isPearlChat(activeCustomAgent, remoteAgent) ? PEARL_CHAT_COMPONENTS : CHAT_COMPONENTS}
                     history={history}
                     notice={notice}
                     waitingAction={waitingAction}

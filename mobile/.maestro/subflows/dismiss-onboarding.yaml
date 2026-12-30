@@ -3,12 +3,23 @@ appId: com.tonicagentic.pearl
 ---
 - runFlow:
     when:
-      visible: "What should Pearl call you?"
+      visible: 'What should Pearl call you\?'
     commands:
       - tapOn: "Your name"
       - eraseText
       - inputText: "Alex"
       - tapOn: "Continue"
+      - extendedWaitUntil:
+          visible:
+            id: "e2e-onboarding-character-skip"
+          timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: "e2e-onboarding-character-skip"
+    commands:
+      - tapOn:
+          id: "e2e-onboarding-character-skip"
       - extendedWaitUntil:
           visible:
             id: "e2e-onboarding-continue-free"

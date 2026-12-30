@@ -12,6 +12,7 @@ import { createStreamWriter } from "@/lib/chat/stream-writer";
 import { createReconnectController, isTransportError } from "@/lib/chat/session-reconnect";
 import { mergeTranscript } from "@/lib/chat/transcript";
 import { discardLiveReplyLine, trackLiveReplyLine } from "@/lib/chat/live-reply-text";
+import { isPearlChat } from "@/lib/chat/pearl-phase";
 import type { SpokenTurn } from "@/lib/chat/spoken-turns";
 import { beginWebTurn, markWebTurn } from "@/lib/chat/web-turn-trace";
 import { persistWithRetry } from "@/lib/chat/persistence-retry";
@@ -41,7 +42,7 @@ import type {
   PrepareSend,
 } from "eve/client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 import {
   canWarmWriter,
@@ -83,6 +84,7 @@ import {
 import {
   getRemoteAgentSelection,
   setRemoteAgentSelection,
+  subscribeRemoteAgentSelection,
 } from "@/app/_components/remote-agent-selection";
 import { postWebAttention } from "@/lib/attention/web-client";
 import { waitingLabelForText } from "@/lib/pearl-lane";
@@ -491,6 +493,11 @@ function AssistantChatSurfaceInner({
   const projectIdRef = useRef<string | null>(retryMessage?.projectId ?? activeChat?.projectId ?? null);
   const customAgentIdRef = useRef<string | null>(
     activeChat?.customAgent?.id ?? null,
+  );
+  const selectedRemoteAgent = useSyncExternalStore(
+    subscribeRemoteAgentSelection,
+    getRemoteAgentSelection,
+    () => activeChat?.remoteAgentId ?? null,
   );
   const builtinSpecialistKeyRef = useRef<string | null>(
     activeChat?.builtinSpecialistKey ?? null,
@@ -1246,6 +1253,7 @@ function AssistantChatSurfaceInner({
           <SessionStatusBanner isRunning={isRunning} />
           <CanvasLayout
             composerDraft={composerDraft}
+            showPearl={isPearlChat(activeChat?.customAgent, selectedRemoteAgent)}
             history={activeChat ? {
               chatId: activeChat.id,
               before: storageMode === "database" && activeChat.hasOlder ? activeChat.hydratedFromIndex : 0,
@@ -1629,7 +1637,8 @@ function CanvasLayout({
   legacyTurns,
   onComposerDraftApplied,
   onTyping,
-}: Pick<ThreadProps, "composerDraft" | "history" | "legacyTurns" | "onComposerDraftApplied" | "onTyping">) {
+  showPearl,
+}: Pick<ThreadProps, "composerDraft" | "history" | "legacyTurns" | "onComposerDraftApplied" | "onTyping" | "showPearl">) {
   const {
     chatId,
     tabs,
@@ -1886,6 +1895,7 @@ function CanvasLayout({
             legacyTurns={legacyTurns}
             onComposerDraftApplied={onComposerDraftApplied}
             onTyping={onTyping}
+            showPearl={showPearl}
           />
         </div>
         {open && (

@@ -11,16 +11,7 @@ appId: com.tonicagentic.pearl
     commands:
       - tapOn:
           point: "68%,56%"
-- runFlow:
-    when:
-      visible: "What would you like help with?"
-    commands:
-      - tapOn: "Not now"
-- runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
+- runFlow: dismiss-onboarding.yaml
 # Already on the gate — nothing to do
 - runFlow:
     when:

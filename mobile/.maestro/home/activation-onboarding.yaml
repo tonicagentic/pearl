@@ -6,3 +6,18 @@ tags:
 
 - runFlow: ../subflows/signed-in-ready.yaml
 - assertVisible: 'Open menu|Today|Message|Ask Pearl'
+- assertNotVisible:
+    id: e2e-onboarding-character-skip
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: 'Customize Pearl.*'
+- tapOn: 'Customize Pearl.*'
+- tapOn: Lavender
+- assertNotVisible: Shape
+- tapOn: 'Accessories|Extras'
+- tapOn: 'Headwear: Cowboy hat'
+- tapOn: Reset
+- tapOn: Color
+- assertVisible: Ivory
+- tapOn: Cancel
+- assertVisible: 'Customize Pearl.*'

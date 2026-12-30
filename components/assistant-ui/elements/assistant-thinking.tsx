@@ -4,6 +4,8 @@ import { useAuiState } from "@assistant-ui/react";
 import { useEveAgents, useEveEvents } from "@assistant-ui/eve";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
+import { PearlCharacter } from "@/components/pearl-character/pearl-character";
+import { pearlPhase } from "@/lib/chat/pearl-phase";
 import { isTimelineToolCall, SessionTimeline } from "./session-timeline";
 import {
   getTransportPhase,
@@ -23,7 +25,7 @@ import {
 const noSubscription = () => () => {};
 const noLiveWord = () => false;
 
-export function AssistantThinking() {
+export function AssistantThinking({ showPearl, live }: { showPearl: boolean; live: boolean }) {
   const statusType = useAuiState((s) => s.message.status?.type);
   const parts = useAuiState((s) => s.message.parts);
   const running = statusType === "running";
@@ -41,12 +43,18 @@ export function AssistantThinking() {
     noLiveWord,
   );
   const answering = liveWord || (text?.type === "text" && /\S+\s/.test(text.text));
+  const painted = answering || (statusType === "complete" && text?.type === "text" && !!text.text.trim());
   const inlineApproval = statusType === "requires-action" && parts.some(
     (part) => part.type === "tool-call" && part.status?.type === "requires-action",
   );
 
   return (
     <>
+      {showPearl && (
+        <div className="pointer-events-none absolute start-0 top-0">
+          <PearlCharacter size={26} phase={pearlPhase(statusType, painted, live)} />
+        </div>
+      )}
       {!inlineApproval && ((running && !timeline && !answering) || statusType === "requires-action") && (
         <LiveThinking statusType={statusType} parts={parts} />
       )}

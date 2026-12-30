@@ -66,6 +66,17 @@ test("onboarding patch rejects unknown and duplicate focus choices", () => {
   );
 });
 
+test("character setup can resume with the selected focus choices", () => {
+  const progress = {
+    status: "pending",
+    focusIds: ["research", "planning"],
+    currentStep: "character",
+    tourCompleted: false,
+    upgradeOutcome: null,
+  };
+  assert.deepEqual(parseOnboardingPatch(progress), progress);
+});
+
 test("onboarding stays pending until an upgrade outcome is selected", () => {
   assert.deepEqual(
     parseOnboardingPatch({

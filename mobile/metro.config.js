@@ -39,6 +39,7 @@ config.resolver.extraNodeModules = {
   // `../lib/streaming-text-reveal` imports `react`; resolve from mobile, not the
   // web root (adding root node_modules breaks native ExpoAsset).
   react: path.resolve(mobileNodeModules, "react"),
+  three: path.resolve(mobileNodeModules, "three"),
   zod: path.resolve(mobileNodeModules, "zod"),
   clsx: path.resolve(mobileNodeModules, "clsx"),
   "tailwind-merge": path.resolve(mobileNodeModules, "tailwind-merge"),

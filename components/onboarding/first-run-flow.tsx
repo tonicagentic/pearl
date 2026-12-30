@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import posthog from "posthog-js";
 
+import { CharacterEditor } from "@/components/pearl-character/character-editor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,8 +22,8 @@ import {
 import { useWebOnboarding } from "@/components/onboarding/onboarding-store";
 
 /**
- * One optional activation question. Profile and connection setup stay
- * contextual so a new account reaches the composer without a setup gauntlet.
+ * Optional activation and appearance. Persist the focus choices before
+ * opening the editor so reloads and other devices resume at the same step.
  */
 export function FirstRunFlow({
   accountId,
@@ -31,9 +32,9 @@ export function FirstRunFlow({
   readonly accountId: string | null | undefined;
   readonly enabled: boolean;
 }) {
-  const { error, loading, refresh, save } = useWebOnboarding(accountId);
-  const [selected, setSelected] = useState<readonly OnboardingFocusId[]>([]);
-  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const { state, error, loading, refresh, save } = useWebOnboarding(accountId);
+  const [selected, setSelected] = useState<readonly OnboardingFocusId[] | null>(null);
+  const focus = selected ?? state?.focusIds ?? [];
 
   useEffect(() => {
     if (!enabled) return;
@@ -44,21 +45,20 @@ export function FirstRunFlow({
   }, [enabled]);
 
   const toggle = (id: OnboardingFocusId) => {
-    setSelected((current) =>
-      current.includes(id)
-        ? current.filter((candidate) => candidate !== id)
-        : [...current, id],
+    setSelected(
+      focus.includes(id)
+        ? focus.filter((candidate) => candidate !== id)
+        : [...focus, id],
     );
   };
 
-  const finish = async (skip: boolean) => {
-    const focusIds = skip ? [] : selected;
+  const finish = async (focusIds: readonly OnboardingFocusId[]) => {
     if (
       !(await save({
         status: "completed",
         focusIds,
         currentStep: "done",
-        tourCompleted: false,
+        tourCompleted: state?.tourCompleted ?? false,
         upgradeOutcome: "continued_free",
       }))
     ) return;
@@ -69,6 +69,30 @@ export function FirstRunFlow({
       upgrade_outcome: "continued_free",
     });
   };
+
+  if (state?.currentStep === "character") {
+    const complete = () => void finish(state.focusIds);
+    return (
+      <Dialog open={enabled}>
+        <DialogContent
+          className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto rounded-3xl p-4 sm:max-w-2xl sm:p-6"
+          showCloseButton={false}
+        >
+          <DialogHeader className="items-center sm:text-center">
+            <DialogTitle className="text-2xl tracking-tight">Make Pearl yours.</DialogTitle>
+            <DialogDescription>You can change this anytime in Settings.</DialogDescription>
+          </DialogHeader>
+          <CharacterEditor
+            onboarding
+            pending={loading}
+            progressError={error}
+            onSave={complete}
+            onCancel={complete}
+          />
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={enabled}>
@@ -88,7 +112,7 @@ export function FirstRunFlow({
 
         <div className="grid gap-3 sm:grid-cols-2">
           {ONBOARDING_FOCUS_OPTIONS.map((option) => {
-            const active = selectedSet.has(option.id);
+            const active = focus.includes(option.id);
             return (
               <button
                 key={option.id}
@@ -132,7 +156,7 @@ export function FirstRunFlow({
         <DialogFooter>
           <Button
             disabled={loading}
-            onClick={() => void finish(true)}
+            onClick={() => void finish([])}
             type="button"
             variant="ghost"
           >
@@ -140,7 +164,13 @@ export function FirstRunFlow({
           </Button>
           <Button
             disabled={loading}
-            onClick={() => void finish(false)}
+            onClick={() => void save({
+              status: "pending",
+              focusIds: focus,
+              currentStep: "character",
+              tourCompleted: state?.tourCompleted ?? false,
+              upgradeOutcome: null,
+            })}
             type="button"
           >
             {loading ? "Saving…" : "Continue"}

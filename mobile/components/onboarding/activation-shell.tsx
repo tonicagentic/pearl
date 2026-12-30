@@ -31,7 +31,7 @@ export function ActivationShell({
 }: {
   readonly step: ActivationStep;
   readonly children: ReactNode;
-  readonly footer: ReactNode;
+  readonly footer?: ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
   const backgroundColor = usePearlScreenBackground();
@@ -54,7 +54,7 @@ export function ActivationShell({
           ? undefined
           : FadeOut.duration(ACTIVATION_MOTION.exitMs)
       }
-      style={styles.scene}
+      style={step === "character" ? styles.flex : styles.scene}
     >
       {children}
     </Animated.View>
@@ -85,24 +85,25 @@ export function ActivationShell({
           </View>
         </View>
 
-        <ScrollView
-          // Start each step at the top instead of keeping the name step's
-          // keyboard-driven scroll offset.
-          key={step}
-          bounces={false}
-          contentContainerStyle={[
-            styles.scrollContent,
-            step === "name" && styles.nameContent,
-          ]}
-          style={styles.flex}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {scene}
-        </ScrollView>
+        {/* The editor scrolls its controls independently of the preview. */}
+        {step === "character" ? scene : (
+          <ScrollView
+            key={step}
+            bounces={false}
+            contentContainerStyle={[
+              styles.scrollContent,
+              step === "name" && styles.nameContent,
+            ]}
+            style={styles.flex}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {scene}
+          </ScrollView>
+        )}
 
-        <View style={styles.footer}>{footer}</View>
+        {footer && <View style={styles.footer}>{footer}</View>}
       </SafeAreaView>
     </KeyboardAvoidingView>
   );

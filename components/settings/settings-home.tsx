@@ -27,6 +27,7 @@ import {
   MoonIcon,
   NotebookPenIcon,
   ShieldCheckIcon,
+  SparklesIcon,
 } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -90,6 +91,12 @@ export function SettingsHome() {
       </SettingsSection>
 
       <SettingsSection title="Preferences">
+        <SettingsLink
+          detail="Color, accessories, and motion"
+          href="/settings/character"
+          icon={SparklesIcon}
+          label="Customize Pearl"
+        />
         <div className="flex items-center gap-3 px-4 py-3">
           <MoonIcon className="size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">

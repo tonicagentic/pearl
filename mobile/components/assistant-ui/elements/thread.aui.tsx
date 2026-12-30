@@ -37,6 +37,8 @@ import {
 import { SessionTodoList } from "@/components/assistant-ui/elements/todo-list";
 import { TaskGroup, DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
 import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-thinking";
+import { PearlCharacter } from "@/components/pearl-character/pearl-character";
+import { pearlPhase } from "@/lib/chat/pearl-phase";
 import { MessageSources } from "@/components/assistant-ui/elements/citation";
 import {
   QuoteSelectionProvider,
@@ -144,6 +146,7 @@ import {
   createContext,
   createRef,
   type FC,
+  memo,
   type ReactNode,
   useCallback,
   useContext,
@@ -1045,10 +1048,8 @@ export const Thread: FC<ThreadProps> = ({
             onScroll={onListScroll}
             onScrollToIndexFailed={onScrollToIndexFailed}
             scrollEventThrottle={16}
-            {...(Rail ? {
-              onViewableItemsChanged,
-              viewabilityConfig: MESSAGE_VIEWABILITY,
-            } : {})}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={MESSAGE_VIEWABILITY}
             // MessagesFlatList owns both onStartReached and native visible-row anchoring.
             {...(history ? { history, onStartReachedThreshold: 0.15 } : {})}
           >
@@ -1610,7 +1611,36 @@ const contentPartComponents = {
   tools: { Fallback: InlineToolFallback },
 };
 
+const AssistantPearl = memo(function AssistantPearl({
+  messageId,
+  painted,
+  status,
+}: {
+  messageId: string;
+  painted: boolean;
+  status: string | undefined;
+}) {
+  const { liveUserIndex } = useContext(ThreadLiveTurnContext);
+  const index = useAuiState((s) => s.message.index);
+  const { subscribe, getSnapshot } = useContext(ThreadViewportContext);
+  // Subscribe only to this row's visibility, not every scroll offset.
+  const visible = useSyncExternalStore(
+    subscribe,
+    () => getSnapshot().visibleMessageIds.includes(messageId),
+    () => false,
+  );
+  if (!visible) return null;
+  const live = liveUserIndex !== null && index === liveUserIndex + 1;
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", top: 0, start: 0 }}>
+      <PearlCharacter size={24} interactive={false} phase={pearlPhase(status, painted, live)} />
+    </View>
+  );
+});
+
 export const AssistantMessage: FC = () => {
+  const { showPearl } = useContext(ThreadComponentsContext);
+  const latest = useAuiState((s) => s.message.isLast && s.message.role === "assistant");
   const messageId = useAuiState((s) => s.message.id);
   const messageParts = useAuiState(
     (s) => s.message.parts,
@@ -1630,7 +1660,16 @@ export const AssistantMessage: FC = () => {
     statusType === "running",
   );
   return (
-    <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
+    <MessagePrimitive.Root
+      className={cn(
+        "aui-assistant-message-root gap-2",
+        // Keep row measurements identical when the character moves to a new turn.
+        showPearl && "-ms-2 ps-8",
+      )}
+    >
+      {showPearl && latest && (
+        <AssistantPearl key={messageId} messageId={messageId} painted={answerPainted} status={statusType} />
+      )}
       <QuoteSelectionProvider>
         <MessageFileToolClaims />
         {/* 8px stack: timeline meta → answer; sources join the footer with actions. */}

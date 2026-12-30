@@ -15,6 +15,7 @@ function FirstRunGateInner() {
   const onHome = pathname === "/" || pathname === "";
   return (
     <FirstRunFlow
+      key={accountId}
       accountId={accountId}
       enabled={onHome && state?.status === "pending"}
     />

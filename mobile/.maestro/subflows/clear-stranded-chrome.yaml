@@ -7,16 +7,7 @@ appId: com.tonicagentic.pearl
       visible: "Sign out of Pearl?"
     commands:
       - tapOn: "Cancel"
-- runFlow:
-    when:
-      visible: "What would you like help with?"
-    commands:
-      - tapOn: "Not now"
-- runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
+- runFlow: dismiss-onboarding.yaml
 # Expo dev client menu (shake / accidental open) blocks taps.
 - runFlow:
     when:

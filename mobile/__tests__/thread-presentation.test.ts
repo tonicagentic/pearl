@@ -2,6 +2,7 @@ import {
   hasPaintedAnswer,
   isNewThreadSend,
 } from "../components/assistant-ui/elements/thread-presentation";
+import { pearlPhase } from "@/lib/chat/pearl-phase";
 import {
   lastTimelineBlockIndex,
   splitAssistantBlocks,
@@ -57,5 +58,19 @@ describe("thinking handoff", () => {
   it("accepts visible media, but lets later work reclaim status", () => {
     expect(painted([search, { type: "image" }])).toBe(true);
     expect(painted([text("Done. "), search])).toBe(false);
+  });
+
+  it("keeps Pearl thinking through a search and nods on a short final reply only when live", () => {
+    const reply = [text("Checking now. "), search, text("Yes.")];
+    expect(pearlPhase("running", painted(reply), true)).toBe("thinking");
+    expect(pearlPhase("complete", painted(reply, false), true)).toBe("answering");
+    expect(pearlPhase("complete", painted(reply, false), false)).toBe("idle");
+  });
+
+  it("does not change Pearl's phase on each subsequent delta", () => {
+    const phases = ["H", "Hi", "Hi ", "Hi t", "Hi there"].map((value) =>
+      pearlPhase("running", painted([text(value)]), true),
+    );
+    expect(phases).toEqual(["thinking", "thinking", "answering", "answering", "answering"]);
   });
 });

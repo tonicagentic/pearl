@@ -10,6 +10,7 @@ import {
   ONBOARDING_UPGRADE_OUTCOMES,
   ONBOARDING_VERSION,
 } from "../../lib/onboarding/catalog.ts";
+import { characterSchema } from "../../lib/pearl-character/config.ts";
 import {
   MAX_PROFILE_FIELD_LENGTH,
   MAX_PROFILE_NOTES_LENGTH,
@@ -352,6 +353,31 @@ export function registerContracts(registry) {
   });
 
   const durableIdentityError = error("A signed-in, non-anonymous viewer and durable database storage are required");
+  for (const method of ["get", "post"]) {
+    const save = method === "post";
+    registry.registerPath({
+      method,
+      path: "/api/pearl-character",
+      summary: `${save ? "Save" : "Get"} the current user's Pearl character`,
+      description: save
+        ? "Replace the signed-in account's character with a complete version 1 configuration. Partial updates and unknown fields are rejected."
+        : "Returns the signed-in account's character or the default character when there is no valid saved configuration.",
+      security: signedIn,
+      request: {
+        headers: z.object({
+          "X-Pearl-Account-Id": z.string().optional().describe("Optional precondition to reject a changed session. Never selects the account."),
+        }),
+        ...(save && { body: body(characterSchema) }),
+      },
+      responses: {
+        200: privateResponse(json("Current Pearl character", z.object({ character: characterSchema }))),
+        ...(save && { 400: privateResponse(error("Malformed JSON or invalid character configuration")) }),
+        401: privateResponse(durableIdentityError),
+        409: privateResponse(error("The signed-in account differs from the expected account")),
+        500: privateResponse(error("Could not load or save the character")),
+      },
+    });
+  }
   registry.registerPath({
     method: "get",
     path: "/api/profile",

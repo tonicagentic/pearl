@@ -736,6 +736,13 @@
       "when": 1801100000000,
       "tag": "0110_desktop_replica",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1801300000000,
+      "tag": "0112_pearl_character",
+      "breakpoints": true
     }
   ]
 }

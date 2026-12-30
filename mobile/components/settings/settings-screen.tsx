@@ -307,6 +307,15 @@ export function SettingsScreen() {
     viewerName,
     viewerEmail,
   );
+  const showCharacter = search.matches(
+    "Customize Pearl",
+    "Character",
+    "Color",
+    "Accessories",
+    "Headwear",
+    "Glasses",
+    "Personality",
+  );
   const showAppearance = search.matches(
     "Appearance",
     "Theme",
@@ -442,7 +451,7 @@ export function SettingsScreen() {
     );
 
   const showUsageSubscriptionSection = showUsage || showSubscription;
-  const showPreferencesSection = showAppearance || showNotifications;
+  const showPreferencesSection = showCharacter || showAppearance || showNotifications;
   const showPersonalizationAgentSection =
     showModels || showCapabilities;
   const showConnectedMoneySection = showConnections || showCoder || showFinances;
@@ -525,6 +534,15 @@ export function SettingsScreen() {
 
         {showPreferencesSection ? (
           <Section title="Preferences">
+            {showCharacter ? (
+              <SettingsRow
+                icon={<Icon as={SparklesIcon} className="size-5 text-foreground" />}
+                label="Customize Pearl"
+                detail="Color, accessories, and motion"
+                onPress={() => router.push("/settings/character")}
+                showSeparator={showAppearance || showNotifications}
+              />
+            ) : null}
             {showAppearance ? (
               <AppearanceInlineRow
                 value={themePreference}

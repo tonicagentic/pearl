@@ -1,6 +1,6 @@
 {
   "name": "pearl-mobile",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "main": "index.ts",
   "dependencies": {
     "@assistant-ui/core": "^0.3.21",
@@ -45,6 +45,7 @@
     "expo-document-picker": "~58.0.4",
     "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.11",
+    "expo-gl": "~58.0.4",
     "expo-glass-effect": "~58.0.5",
     "expo-haptics": "~58.0.7",
     "expo-iap": "^6.5.1",
@@ -88,6 +89,7 @@
     "runeicons-react-native": "^0.1.0",
     "tailwind-merge": "^3.7.0",
     "tailwindcss": "^4.3.3",
+    "three": "^0.187.0",
     "uniwind": "^1.13.2",
     "zod": "^4.4.3"
   },

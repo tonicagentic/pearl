@@ -6,20 +6,7 @@ appId: com.tonicagentic.pearl
 # Cold launch only when the process looks dead / on a blank Expo shell.
 - runFlow:
     when:
-      notVisible: "Open menu"
-      notVisible: "Today"
-      notVisible: "Ask Pearl"
-      notVisible: "Continue with Email"
-      notVisible: "Search settings"
-      notVisible: "What would you like help with?"
-      notVisible: "Inbox"
-      notVisible: "Models"
-      notVisible: "History"
-      notVisible: "Recent chats"
-      notVisible: "Home"
-      notVisible: "Runtime version:"
-      notVisible: "Back"
-      notVisible: "Close settings"
+      notVisible: 'Open menu|Today|Ask Pearl|Continue with Email|Search settings|What should Pearl call you\?|Make Pearl yours\.|Get the best of Pearl|Inbox|Models|History|Recent chats|Home|Runtime version:|Back|Close settings'
     commands:
       - runFlow: launch-app.yaml
 - runFlow: clear-stranded-chrome.yaml
@@ -32,17 +19,7 @@ appId: com.tonicagentic.pearl
 # Cold-launch recovery only when still no home *and* no settings/history chrome.
 - runFlow:
     when:
-      notVisible: "Open menu"
-      notVisible: "Today"
-      notVisible: "Ask Pearl"
-      notVisible: "Continue with Email"
-      notVisible: "What would you like help with?"
-      notVisible: "Search settings"
-      notVisible: "Close settings"
-      notVisible: "Appearance"
-      notVisible: "History"
-      notVisible: "Recent chats"
-      notVisible: "Home"
+      notVisible: 'Open menu|Today|Ask Pearl|Continue with Email|What should Pearl call you\?|Make Pearl yours\.|Get the best of Pearl|Search settings|Close settings|Appearance|History|Recent chats|Home'
     commands:
       - runFlow: launch-app.yaml
       - runFlow: clear-stranded-chrome.yaml
@@ -53,6 +30,6 @@ appId: com.tonicagentic.pearl
             - runFlow: sign-in-with-env.yaml
             - runFlow: dismiss-onboarding.yaml
 - extendedWaitUntil:
-    visible: 'Open menu|Today|Ask Pearl|What would you like help with?|Search settings|Close settings|History|Recent chats|Home'
+    visible: 'Open menu|Today|Ask Pearl|What should Pearl call you\?|Make Pearl yours\.|Get the best of Pearl|Search settings|Close settings|History|Recent chats|Home'
     timeout: 60000
 - runFlow: dismiss-onboarding.yaml

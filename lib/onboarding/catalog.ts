@@ -11,6 +11,7 @@ export type OnboardingStatus = (typeof ONBOARDING_STATUSES)[number];
 export const ONBOARDING_STEPS = [
   "name",
   "welcome",
+  "character",
   "focus",
   "tour",
   "upgrade",

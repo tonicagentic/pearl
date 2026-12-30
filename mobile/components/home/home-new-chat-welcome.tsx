@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useContext, useMemo } from "react";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { View } from "react-native";
@@ -9,6 +9,8 @@ import {
   bootFadeEnter,
   useMotion,
 } from "@/components/assistant-ui/elements/surfaces";
+import { ThreadComponentsContext } from "@/components/assistant-ui/elements/thread-components-context";
+import { PearlCharacter } from "@/components/pearl-character/pearl-character";
 import {
   BOOT_GREETING_DELAY_MS,
   useBootEntrance,
@@ -42,6 +44,7 @@ export function NewChatWelcome({
   readonly onPrefillPrompt?: (text: string) => void;
 } = {}) {
   const { viewerName, viewerProfileReady = true } = useAuth();
+  const { showPearl } = useContext(ThreadComponentsContext);
   const { state: onboarding } = useOnboarding();
   const motion = useMotion();
   const boot = useBootEntrance();
@@ -92,6 +95,11 @@ export function NewChatWelcome({
 
   const header = (
     <View className="items-center px-2 pb-1">
+      {showPearl && (
+        <View className="mb-3">
+          <PearlCharacter size={64} interactive />
+        </View>
+      )}
       {greetingReady ? (
         <Animated.View
           entering={

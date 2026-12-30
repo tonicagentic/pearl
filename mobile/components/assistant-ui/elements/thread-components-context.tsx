@@ -9,6 +9,8 @@ export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
 export type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
   Welcome?: ComponentType | undefined;
+  /** Only the main chat, when addressed to a built-in agent. */
+  showPearl?: boolean;
   ToolFallback?: ToolCallMessagePartComponent | undefined;
   /** Renders tool calls that carry a nested conversation and have no registered UI; without it they render like any other tool call. */
   TaskGroup?: ComponentType<{ group: ThreadGroupPart }> | undefined;

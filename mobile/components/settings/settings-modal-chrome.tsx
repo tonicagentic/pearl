@@ -27,6 +27,7 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   account: "Account",
   data: "Data & Storage",
   appearance: "Appearance",
+  character: "Customize Pearl",
   identity: "Identity",
   memory: "Memory",
   capabilities: "Capabilities",

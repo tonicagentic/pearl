@@ -24,6 +24,7 @@ import type {
 } from "@/lib/automations/types";
 import type { SpokenTurn } from "@/lib/chat/spoken-turns";
 import type { CodeManifest, ProjectCodeConfig } from "@/lib/coder/project-code-model";
+import type { Character } from "@/lib/pearl-character/config";
 import type { WorkMode } from "@/lib/work-mode";
 
 export type {
@@ -740,6 +741,15 @@ export const userProfile = pgTable("user_profile", {
 
 export type UserProfile = typeof userProfile.$inferSelect;
 
+export const userPearlCharacter = pgTable("user_pearl_character", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  config: jsonb("config").$type<Character>().notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 /** Cross-device activation state shared by mobile and web. */
 export const userOnboarding = pgTable("user_onboarding", {
   userId: text("user_id")
@@ -753,7 +763,7 @@ export const userOnboarding = pgTable("user_onboarding", {
     .default("pending"),
   focusIds: jsonb("focus_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   currentStep: text("current_step", {
-    enum: ["name", "welcome", "focus", "tour", "upgrade", "done"],
+    enum: ["name", "welcome", "character", "focus", "tour", "upgrade", "done"],
   })
     .notNull()
     .default("name"),
@@ -765,7 +775,10 @@ export const userOnboarding = pgTable("user_onboarding", {
   skippedAt: timestamp("skipped_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, table => [
+  check("user_onboarding_current_step_check",
+    sql`${table.currentStep} in ('name', 'welcome', 'character', 'focus', 'tour', 'upgrade', 'done')`),
+]);
 
 export type UserOnboarding = typeof userOnboarding.$inferSelect;
 

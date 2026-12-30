@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import { PearlCharacterProvider } from "@/components/pearl-character/provider";
 import type { ChatListItem, SetupStatus, Viewer } from "@/lib/chat/types";
 
 type ChatShellContextValue = {
@@ -30,7 +31,17 @@ export function ChatShellProvider({
   readonly children: ReactNode;
   readonly value: ChatShellContextValue;
 }) {
-  return <ChatShellContext.Provider value={value}>{children}</ChatShellContext.Provider>;
+  const { viewer, setupStatus } = value;
+  const accountId = viewer && !viewer.isAnonymous && setupStatus.storageMode === "database"
+    ? viewer.id
+    : null;
+  return (
+    <ChatShellContext.Provider value={value}>
+      <PearlCharacterProvider accountId={accountId}>
+        {children}
+      </PearlCharacterProvider>
+    </ChatShellContext.Provider>
+  );
 }
 
 export function SidebarOpenProvider({

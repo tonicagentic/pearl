@@ -9,6 +9,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { WhatsNewCard } from "@/components/shell/whats-new-card";
 import { PearlDrawerProvider } from "@/components/navigation/drawer-context";
+import { PearlCharacterProvider } from "@/components/pearl-character/provider";
 import { ObserveErrorFallback } from "@/components/shell/observe-error-fallback";
 import { AppleSyncBridge } from "@/components/shell/apple-sync-bridge";
 import { IapTransactionBridge } from "@/components/shell/iap-transaction-bridge";
@@ -135,7 +136,9 @@ function OnboardingAuthBoundary({
       enabled={enabled}
       accountId={viewerId}
     >
-      {children}
+      <PearlCharacterProvider accountId={enabled ? viewerId : null}>
+        {children}
+      </PearlCharacterProvider>
     </OnboardingProvider>
   );
 }

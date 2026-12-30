@@ -15,12 +15,22 @@ tags:
 - tapOn: Demo confirmation code
 - inputText: "424242"
 - tapOn: Confirm email
-- assertVisible: What should Pearl call you?
+- assertVisible: 'What should Pearl call you\?'
 - tapOn: Your name
 - eraseText
 - inputText: Alex
 - tapOn: Continue
-- assertVisible: Get the best of Pearl
+- extendedWaitUntil:
+    visible: 'Make Pearl yours\.'
+    timeout: 15000
+- tapOn: Sage
+- tapOn: Accessories
+- tapOn: 'Headwear: Cap'
+- tapOn:
+    id: e2e-onboarding-character-continue
+- extendedWaitUntil:
+    visible: Get the best of Pearl
+    timeout: 15000
 - tapOn:
     id: e2e-onboarding-continue-free
 - assertVisible: 'Open menu|Today|Message'

@@ -27,6 +27,7 @@ export default function SettingsStackLayout() {
         <Stack.Screen name="demo-profiles" options={{ title: "Demo profiles" }} />
         <Stack.Screen name="data" options={{ title: "Data & Storage" }} />
         <Stack.Screen name="appearance" options={{ title: "Appearance" }} />
+        <Stack.Screen name="character" options={{ title: "Customize Pearl" }} />
         <Stack.Screen name="memory" options={{ title: "Memory" }} />
         <Stack.Screen name="quotes" options={{ title: "Quotes" }} />
         <Stack.Screen name="capabilities" options={{ title: "Capabilities" }} />

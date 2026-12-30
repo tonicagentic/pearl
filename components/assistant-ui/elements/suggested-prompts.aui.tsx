@@ -2,6 +2,7 @@
 
 import { useChatShell } from "@/app/_components/chat-shell-context";
 import { useWebOnboarding } from "@/components/onboarding/onboarding-store";
+import { PearlCharacter } from "@/components/pearl-character/pearl-character";
 import { EMPTY_STATE_PROMPTS } from "@/lib/chat/empty-state-prompts";
 import { rankOnboardingPrompts } from "@/lib/onboarding/catalog";
 import { unstable_useComposerInput } from "@assistant-ui/react";
@@ -16,7 +17,7 @@ function greeting(name: string | null | undefined): string {
 }
 
 /** Empty-thread greeting and starters, in place of generic prompt chips. */
-export const ThreadSuggestedPrompts: FC = () => {
+export const ThreadSuggestedPrompts: FC<{ showPearl: boolean }> = ({ showPearl }) => {
   const { setText } = unstable_useComposerInput();
   const { viewer } = useChatShell();
   const { state: onboarding } = useWebOnboarding(
@@ -30,6 +31,11 @@ export const ThreadSuggestedPrompts: FC = () => {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 py-8">
       <div className="text-center">
+        {showPearl && (
+          <div className="mb-3 flex justify-center">
+            <PearlCharacter size={72} interactive />
+          </div>
+        )}
         <h1 className="text-2xl font-medium tracking-tight">{greeting(viewer?.name)}</h1>
         <p className="mt-1 text-sm text-muted-foreground">What can I help you with?</p>
       </div>

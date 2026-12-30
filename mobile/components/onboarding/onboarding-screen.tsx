@@ -6,6 +6,7 @@ import {
   UpgradeScene,
 } from "@/components/onboarding/activation-scenes";
 import { ActivationShell } from "@/components/onboarding/activation-shell";
+import { CharacterEditor } from "@/components/pearl-character/character-editor";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { markActivationHandoff } from "@/components/shell/boot-entrance";
@@ -21,7 +22,8 @@ import { captureMobileEvent } from "@/src/posthog";
 export function OnboardingScreen() {
   const { error, refresh, save, saving, state } = useOnboarding();
   const { setViewerName, viewerName } = useAuth();
-  const [name, setName] = useState(viewerName?.trim() ?? "");
+  const [nameDraft, setName] = useState<string | null>(null);
+  const name = nameDraft ?? viewerName?.trim() ?? "";
   const [nameError, setNameError] = useState<string | null>(null);
   const [purchasePending, setPurchasePending] = useState(false);
   const [restorePending, setRestorePending] = useState(false);
@@ -39,9 +41,14 @@ export function OnboardingScreen() {
     });
   }, [state.currentStep, state.version]);
 
-  useEffect(() => {
-    if (viewerName?.trim()) setName(viewerName.trim());
-  }, [viewerName]);
+  const advance = (currentStep: "character" | "upgrade") =>
+    save({
+      status: state.status,
+      focusIds: state.focusIds,
+      currentStep,
+      tourCompleted: state.tourCompleted,
+      upgradeOutcome: state.upgradeOutcome,
+    });
 
   const saveName = async () => {
     const trimmed = name.trim();
@@ -63,13 +70,7 @@ export function OnboardingScreen() {
       });
       if (!response.ok) throw new Error("Could not save your name.");
       setViewerName(trimmed);
-      const advanced = await save({
-        status: state.status,
-        focusIds: state.focusIds,
-        currentStep: "upgrade",
-        tourCompleted: state.tourCompleted,
-        upgradeOutcome: state.upgradeOutcome,
-      });
+      const advanced = await advance("character");
       if (advanced) {
         captureMobileEvent("onboarding_name_saved");
       }
@@ -148,6 +149,21 @@ export function OnboardingScreen() {
       setRestorePending(false);
     }
   };
+
+  if (step === "character") {
+    const continueToUpgrade = () => void advance("upgrade");
+    return (
+      <ActivationShell step={step}>
+        <CharacterEditor
+          onboarding
+          pending={saving}
+          progressError={error}
+          onSave={continueToUpgrade}
+          onCancel={continueToUpgrade}
+        />
+      </ActivationShell>
+    );
+  }
 
   const scene =
     step === "name" ? (

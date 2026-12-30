@@ -119,9 +119,10 @@ test("starter activation prefills and focuses without sending", () => {
   expect(haptic).toHaveBeenCalledTimes(1);
 });
 
-test("mobile onboarding goes from name straight to upgrade", () => {
-  expect(ACTIVATION_STEPS).toEqual(["name", "upgrade"]);
+test("mobile onboarding resumes character setup without replaying retired steps", () => {
+  expect(ACTIVATION_STEPS).toEqual(["name", "character", "upgrade"]);
   expect(activationStepFor("name")).toBe("name");
+  expect(activationStepFor("character")).toBe("character");
   for (const step of ["welcome", "focus", "tour", "upgrade", "done"] as const) {
     expect(activationStepFor(step)).toBe("upgrade");
   }
