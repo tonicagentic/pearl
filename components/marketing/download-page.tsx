@@ -8,6 +8,7 @@ import { marketingType } from "@/components/marketing/type";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import type { AuthMode } from "@/lib/chat/types";
+import { IOS_APP_STORE_URL } from "@/lib/marketing";
 
 const ROWS = [
   {
@@ -22,7 +23,7 @@ const ROWS = [
     title: "iOS",
     body: "Start and revisit Jobs, approve actions, open files, and keep up with projects, routines, email, and finances from iPhone.",
     icon: SmartphoneIcon,
-    cta: "Get started",
+    cta: "App Store",
   },
 ] as const;
 
@@ -40,9 +41,13 @@ export function DownloadPage({
       authMode={authMode}
       callbackPath="/download"
       githubStars={githubStars}
+      macosDownloadURL={macosDownloadURL}
     >
       {({ onGetStarted }) => (
-        <DownloadPageContent onGetStarted={onGetStarted} macosDownloadURL={macosDownloadURL} />
+        <DownloadPageContent
+          onGetStarted={onGetStarted}
+          macosDownloadURL={macosDownloadURL}
+        />
       )}
     </MarketingShell>
   );
@@ -78,16 +83,30 @@ function DownloadPageContent({
                     <p className="text-base font-medium tracking-tight text-foreground">
                       {row.title}
                     </p>
-                    <p className={`mt-1 ${marketingType.caption}`}>{row.body}</p>
+                    <p className={`mt-1 ${marketingType.caption}`}>
+                      {row.body}
+                    </p>
                   </div>
-                  <Button
-                    className="shrink-0 rounded-full"
-                    onClick={onGetStarted}
-                    type="button"
-                    variant="outline"
-                  >
-                    {row.cta}
-                  </Button>
+                  {row.id === "ios" ? (
+                    <Button
+                      asChild
+                      className="shrink-0 rounded-full"
+                      variant="outline"
+                    >
+                      <a href={IOS_APP_STORE_URL} rel="noreferrer">
+                        {row.cta}
+                      </a>
+                    </Button>
+                  ) : (
+                    <Button
+                      className="shrink-0 rounded-full"
+                      onClick={onGetStarted}
+                      type="button"
+                      variant="outline"
+                    >
+                      {row.cta}
+                    </Button>
+                  )}
                 </div>
               </li>
             );
@@ -100,13 +119,25 @@ function DownloadPageContent({
                   <MonitorIcon aria-hidden className="size-4 text-foreground" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-base font-medium tracking-tight text-foreground">macOS (alpha)</p>
+                  <p className="text-base font-medium tracking-tight text-foreground">
+                    macOS (alpha)
+                  </p>
                   <p className={`mt-1 ${marketingType.caption}`}>
-                    Native Pearl for macOS 26 or later, with automatic updates. Sign in with your Pearl account.
+                    Native Pearl for macOS 26 or later, with automatic updates.
+                    Sign in with your Pearl account.
                   </p>
                 </div>
-                <Button asChild className="shrink-0 rounded-full" variant="outline">
-                  <a href={macosDownloadURL} aria-label="Download Pearl for macOS">Download</a>
+                <Button
+                  asChild
+                  className="shrink-0 rounded-full"
+                  variant="outline"
+                >
+                  <a
+                    href={macosDownloadURL}
+                    aria-label="Download Pearl for macOS"
+                  >
+                    Download
+                  </a>
                 </Button>
               </div>
             </li>

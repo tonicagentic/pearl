@@ -5,8 +5,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { MarketingSection } from "@/components/marketing/section";
-import { marketingType } from "@/components/marketing/type";
+import styles from "./home.module.css";
 
 const FAQS = [
   {
@@ -58,39 +57,47 @@ const FAQS = [
 
 export function FaqSection() {
   return (
-    <MarketingSection id="faq">
-      <div className="mx-auto max-w-2xl">
-        <h2 className={`text-center ${marketingType.sectionTitle}`}>FAQ</h2>
-        <Accordion
-          className="mt-10 rounded-xl border border-border bg-card px-4 sm:px-5"
-          collapsible
-          defaultValue={FAQS[0].question}
-          type="single"
-        >
-          {FAQS.map((item) => (
-            <AccordionItem key={item.question} value={item.question}>
-              <AccordionTrigger className="text-left text-base font-medium tracking-tight hover:no-underline">
-                {item.question}
-              </AccordionTrigger>
-              <AccordionContent className={marketingType.body}>
-                {item.question === "What happens when I connect Gmail?" ? (
-                  <>
-                    {item.answer}{" "}
-                    <Link
-                      className="underline underline-offset-4 hover:text-foreground"
-                      href="/privacy"
-                    >
-                      Privacy policy
-                    </Link>
-                  </>
-                ) : (
-                  item.answer
-                )}
-              </AccordionContent>
-            </AccordionItem>
-          ))}
-        </Accordion>
+    <section className={styles.section} id="faq">
+      <div className={styles.title}>
+        <h2>Questions, answered.</h2>
+        <p>How Pearl works with your apps, your data, and your business.</p>
       </div>
-    </MarketingSection>
+      <div className="grid items-start gap-2 min-[900px]:grid-cols-2">
+        {[FAQS.slice(0, 5), FAQS.slice(5)].map((column) => (
+          <Accordion
+            key={column[0].question}
+            className="grid gap-2"
+            type="multiple"
+          >
+            {column.map((item) => (
+              <AccordionItem
+                className="rounded-2xl border px-5 last:border-b"
+                key={item.question}
+                value={item.question}
+              >
+                <AccordionTrigger className="py-5 text-left text-base font-medium tracking-tight hover:no-underline">
+                  {item.question}
+                </AccordionTrigger>
+                <AccordionContent className="text-base leading-relaxed text-muted-foreground">
+                  {item.question === "What happens when I connect Gmail?" ? (
+                    <>
+                      {item.answer}{" "}
+                      <Link
+                        className="underline underline-offset-4 hover:text-foreground"
+                        href="/privacy"
+                      >
+                        Privacy policy
+                      </Link>
+                    </>
+                  ) : (
+                    item.answer
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        ))}
+      </div>
+    </section>
   );
 }

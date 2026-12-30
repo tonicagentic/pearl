@@ -1,35 +1,28 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { MarketingSection } from "@/components/marketing/section";
-import { marketingType } from "@/components/marketing/type";
+import { Keycaps } from "./keycaps";
+import { MarketingHeroCta } from "./marketing-hero-cta";
+import styles from "./home.module.css";
 
 export function FinalCtaSection({
+  macosDownloadURL,
   onGetStarted,
 }: {
+  readonly macosDownloadURL?: string;
   readonly onGetStarted: () => void;
 }) {
   return (
-    <MarketingSection id="get-started">
-      <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
-        <h2 className={marketingType.sectionTitle}>Start with one question</h2>
-        <p className={`mt-4 ${marketingType.body}`}>
-          Pearl is the AI assistant for people who work for themselves. Ask what
-          needs you this week, set a reminder, or pick up a project where you
-          left off.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-          <Button
-            className="rounded-full"
-            onClick={onGetStarted}
-            type="button"
-          >
-            Get started
-          </Button>
-          <Button asChild className="rounded-full" variant="outline">
-            <Link href="/download">Download</Link>
-          </Button>
-        </div>
+    <section id="get-started" className={styles.section}>
+      <div className={styles.title}>
+        <h2>Start with one question.</h2>
+        <p>“What needs my attention this week?”</p>
       </div>
-    </MarketingSection>
+      <div className={styles.closing}>
+        <Keycaps compact />
+        <MarketingHeroCta
+          className={styles.actions}
+          macosDownloadURL={macosDownloadURL}
+          onGetStarted={onGetStarted}
+        />
+      </div>
+    </section>
   );
 }

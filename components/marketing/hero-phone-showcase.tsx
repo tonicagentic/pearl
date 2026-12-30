@@ -21,7 +21,7 @@ const WIDGETS = [
   },
   {
     title: "Finances",
-    detail: "Q2 tax Apr 15",
+    detail: "Q2 tax Jun 15",
     className: "bg-card",
   },
   {
@@ -34,13 +34,13 @@ const WIDGETS = [
 const FEED = [
   {
     title: "Harbor Co.",
-    subtitle: "Invoice follow-up · reminder Friday",
+    subtitle: "Maya confirmed Thursday at 8:00 AM",
     time: "2m",
     unread: true,
   },
   {
     title: "Northline",
-    subtitle: "Booking confirmed for Thursday’s shoot",
+    subtitle: "Lookbook review · Friday at 2:00 PM",
     time: "20m",
     unread: false,
   },
@@ -127,18 +127,15 @@ function HeroPhoneScreen() {
 
 function FanPhone({
   className,
-  blur,
   children,
 }: {
   readonly className?: string;
-  readonly blur?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <div
       className={cn(
         "absolute left-1/2 top-0 w-[min(72vw,260px)] -translate-x-1/2",
-        blur && "blur-md",
         className,
       )}
     >
@@ -147,7 +144,34 @@ function FanPhone({
   );
 }
 
-export function HeroPhoneShowcase({ animate }: { readonly animate: boolean }) {
+function ConfirmationScreen() {
+  return (
+    <div className="min-h-[510px] px-4 py-5 text-sm leading-relaxed">
+      <div className="mb-7 flex items-center justify-center gap-2 font-semibold">
+        <PearlIcon className="size-4" /> Thursday’s shoot
+      </div>
+      <p className="ml-6 rounded-2xl bg-muted px-3 py-2">
+        Let me know when Maya replies.
+      </p>
+      <p className="mt-5">I’ll watch for a reply from Harbor Co.</p>
+      <div className="my-5 text-center text-xs text-muted-foreground">
+        Today, 10:12 AM
+      </div>
+      <div className="mb-3 flex items-center gap-2 font-medium">
+        <PearlIcon className="size-4" /> Booking confirmed
+      </div>
+      <p>Maya confirmed Thursday at 8:00 AM. You’re all set for Pier 7.</p>
+      <div className="mt-4 rounded-2xl border p-3">
+        <p className="font-semibold">Harbor Co. · Coastal campaign</p>
+        <p className="text-xs text-muted-foreground">
+          Thursday, 8:00 AM · Pier 7
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function HeroPhoneShowcase() {
   const reduceMotion = usePrefersReducedMotion();
 
   const screen = <HeroPhoneScreen />;
@@ -155,40 +179,32 @@ export function HeroPhoneShowcase({ animate }: { readonly animate: boolean }) {
   return (
     <div
       aria-hidden
-      className="relative mx-auto mt-10 w-full max-w-4xl sm:mt-12"
+      className="relative mx-auto w-full max-w-4xl overflow-hidden pt-4"
       inert
     >
-      <div className="relative mx-auto h-[400px] max-w-3xl sm:h-[460px]">
-        <FanPhone
-          blur={!reduceMotion}
-          className="z-10 -translate-x-[calc(50%+min(34vw,150px))] rotate-[-14deg] scale-[0.9] opacity-70 max-sm:hidden"
-        >
+      <div className="relative mx-auto h-[490px] max-w-3xl sm:h-[530px]">
+        <FanPhone className="z-10 -translate-x-[calc(50%+min(34vw,150px))] rotate-[-14deg] scale-[0.9] max-sm:hidden">
           {screen}
         </FanPhone>
-        <FanPhone
-          blur={!reduceMotion}
-          className="z-10 translate-x-[calc(-50%+min(34vw,150px))] rotate-[14deg] scale-[0.9] opacity-70 max-sm:hidden"
-        >
+        <FanPhone className="z-10 translate-x-[calc(-50%+min(34vw,150px))] rotate-[14deg] scale-[0.9] max-sm:hidden">
           {screen}
         </FanPhone>
 
-        {animate && !reduceMotion ? (
-          <motion.div
-            animate={{ opacity: 1, y: 0 }}
-            className="absolute left-1/2 top-2 z-30 w-[min(78vw,292px)] -translate-x-1/2"
-            initial={{ opacity: 0, y: 24 }}
-            transition={{ duration: 0.85, ease: EASE, delay: 0.2 }}
-          >
-            <MarketingPhoneFrame>{screen}</MarketingPhoneFrame>
-          </motion.div>
-        ) : (
-          <div className="absolute left-1/2 top-2 z-30 w-[min(78vw,292px)] -translate-x-1/2">
-            <MarketingPhoneFrame>{screen}</MarketingPhoneFrame>
-          </div>
-        )}
+        <motion.div
+          className="absolute left-1/2 top-2 z-30 w-[min(78vw,292px)] -translate-x-1/2"
+          initial={false}
+          animate={reduceMotion ? { y: 0 } : { y: 32 }}
+          whileInView={{ y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: reduceMotion ? 0 : 0.85, ease: EASE }}
+        >
+          <MarketingPhoneFrame>
+            <ConfirmationScreen />
+          </MarketingPhoneFrame>
+        </motion.div>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-linear-to-t from-background to-transparent sm:h-40" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 h-28 bg-linear-to-t from-background to-transparent" />
     </div>
   );
 }

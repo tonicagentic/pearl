@@ -19,6 +19,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import styles from "./home.module.css";
 
 export function PricingSection({
   onGetStarted,
@@ -32,13 +33,21 @@ export function PricingSection({
   return (
     <section className={cn("py-16 sm:py-24", className)} id="pricing">
       <MarketingContainer>
-        <div className="mx-auto max-w-2xl text-center">
-          <TitleTag className={marketingType.sectionTitle}>Pricing</TitleTag>
-          <p className={`mt-4 ${marketingType.body}`}>
-            Built for a practice you run yourself. Open source under Apache-2.0:
-            run Pearl with your own models, or start hosted and move anytime.
-          </p>
-        </div>
+        {TitleTag === "h2" ? (
+          <div className={styles.title}>
+            <h2>Pricing.</h2>
+            <p>Run Pearl yourself, or let us host it for you.</p>
+          </div>
+        ) : (
+          <div className="mx-auto max-w-2xl text-center">
+            <TitleTag className={marketingType.sectionTitle}>Pricing</TitleTag>
+            <p className={`mt-4 ${marketingType.body}`}>
+              Built for a practice you run yourself. Open source under
+              Apache-2.0: run Pearl with your own models, or start hosted and
+              move anytime.
+            </p>
+          </div>
+        )}
 
         <ul className="mt-12 grid gap-4 sm:grid-cols-2">
           <li>

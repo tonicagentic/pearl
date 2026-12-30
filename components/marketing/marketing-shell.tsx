@@ -5,6 +5,7 @@ import { SignInModal } from "@/components/auth/sign-in-modal";
 import { MarketingFooter } from "@/components/marketing/marketing-footer";
 import { MarketingHeader } from "@/components/marketing/marketing-header";
 import type { AuthMode } from "@/lib/chat/types";
+import styles from "./home.module.css";
 
 type MarketingShellChildren =
   | ReactNode
@@ -15,19 +16,30 @@ export function MarketingShell({
   callbackPath = "/",
   children,
   githubStars,
+  home = false,
+  macosDownloadURL,
 }: {
   readonly authMode: AuthMode;
   readonly callbackPath?: string;
   readonly children: MarketingShellChildren;
   readonly githubStars: number | null;
+  readonly home?: boolean;
+  readonly macosDownloadURL?: string;
 }) {
   const [authOpen, setAuthOpen] = useState(false);
   const openAuth = () => setAuthOpen(true);
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div
+      className={
+        home
+          ? `light ${styles.home}`
+          : "min-h-dvh bg-background text-foreground"
+      }
+    >
       <MarketingHeader
         githubStars={githubStars}
+        home={home}
         onGetStarted={openAuth}
         onSignIn={openAuth}
       />
@@ -36,7 +48,7 @@ export function MarketingShell({
           ? children({ onGetStarted: openAuth })
           : children}
       </main>
-      <MarketingFooter />
+      <MarketingFooter home={home} macosDownloadURL={macosDownloadURL} />
       <SignInModal
         authMode={authMode}
         callbackPath={callbackPath}

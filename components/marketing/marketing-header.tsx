@@ -25,6 +25,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import styles from "./home.module.css";
 
 const LEFT_NAV_LINKS = [
   { href: "/#capabilities", label: "Features" },
@@ -78,6 +79,7 @@ function MarketingNavLink({
   readonly external?: boolean;
 }) {
   const classNames = cn(navLinkClass(active), className);
+  const pathname = usePathname();
 
   if (external) {
     return (
@@ -94,10 +96,18 @@ function MarketingNavLink({
   }
 
   return (
-    <Link className={classNames} href={href} onClick={onNavigate}>
+    <Link
+      className={classNames}
+      href={pathnameForNav(pathname, href)}
+      onClick={onNavigate}
+    >
       {label}
     </Link>
   );
+}
+
+function pathnameForNav(pathname: string, href: string) {
+  return href.startsWith("/#") && pathname === "/" ? href.slice(1) : href;
 }
 
 function HeaderCenterLogo() {
@@ -136,8 +146,7 @@ function HeaderCenterLogo() {
 
 function ResourcesMenu({ pathname }: { readonly pathname: string }) {
   const active = RESOURCE_LINKS.some(
-    (link) =>
-      !link.external && navLinkActive(pathname, link.href),
+    (link) => !link.external && navLinkActive(pathname, link.href),
   );
 
   return (
@@ -145,7 +154,9 @@ function ResourcesMenu({ pathname }: { readonly pathname: string }) {
       <DropdownMenuTrigger
         className={cn(
           "inline-flex items-center gap-0.5 text-sm font-medium outline-hidden transition-colors",
-          active ? "text-foreground" : "text-foreground/80 hover:text-foreground",
+          active
+            ? "text-foreground"
+            : "text-foreground/80 hover:text-foreground",
         )}
       >
         Resources
@@ -161,7 +172,9 @@ function ResourcesMenu({ pathname }: { readonly pathname: string }) {
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem asChild key={link.href}>
-              <Link href={link.href}>{link.label}</Link>
+              <Link href={pathnameForNav(pathname, link.href)}>
+                {link.label}
+              </Link>
             </DropdownMenuItem>
           ),
         )}
@@ -172,10 +185,12 @@ function ResourcesMenu({ pathname }: { readonly pathname: string }) {
 
 export function MarketingHeader({
   githubStars: _githubStars,
+  home = false,
   onGetStarted,
   onSignIn,
 }: {
   readonly githubStars: number | null;
+  readonly home?: boolean;
   readonly onGetStarted: () => void;
   readonly onSignIn: () => void;
 }) {
@@ -183,13 +198,34 @@ export function MarketingHeader({
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 bg-background">
-      <MarketingContainer className="grid grid-cols-3 items-center gap-3 py-3.5 sm:gap-4">
-        <div className="flex min-w-0 items-center gap-5">
+    <header
+      className={
+        home ? styles.header : "fixed inset-x-0 top-0 z-50 bg-background"
+      }
+    >
+      <MarketingContainer
+        className={
+          home
+            ? styles.nav
+            : "grid grid-cols-3 items-center gap-3 py-3.5 sm:gap-4"
+        }
+      >
+        {home && (
+          <Link aria-label="Pearl home" className="justify-self-start" href="/">
+            <PearlIcon className="size-7" />
+          </Link>
+        )}
+        <div
+          className={
+            home
+              ? "flex items-center justify-center max-[900px]:order-last"
+              : "flex min-w-0 items-center gap-5"
+          }
+        >
           <Sheet onOpenChange={setMenuOpen} open={menuOpen}>
             <SheetTrigger asChild>
               <Button
-                className="md:hidden"
+                className={home ? "min-[900px]:hidden" : "md:hidden"}
                 size="icon-sm"
                 type="button"
                 variant="ghost"
@@ -234,7 +270,10 @@ export function MarketingHeader({
 
           <nav
             aria-label="Marketing primary"
-            className="hidden items-center gap-5 md:flex"
+            className={cn(
+              "hidden items-center gap-5",
+              home ? "min-[900px]:flex" : "md:flex",
+            )}
           >
             {LEFT_NAV_LINKS.map((link) => (
               <MarketingNavLink
@@ -245,20 +284,33 @@ export function MarketingHeader({
               />
             ))}
             <ResourcesMenu pathname={pathname} />
+            {home && (
+              <MarketingNavLink
+                active={false}
+                href="/pricing"
+                label="Pricing"
+              />
+            )}
           </nav>
         </div>
 
-        <HeaderCenterLogo />
+        {!home && <HeaderCenterLogo />}
 
         <div className="flex items-center justify-end gap-4 sm:gap-5">
-          <MarketingNavLink
-            active={navLinkActive(pathname, "/pricing")}
-            className="hidden sm:inline"
-            href="/pricing"
-            label="Pricing"
-          />
+          {!home && (
+            <MarketingNavLink
+              active={navLinkActive(pathname, "/pricing")}
+              className="hidden sm:inline"
+              href="/pricing"
+              label="Pricing"
+            />
+          )}
           <Button
-            className="hidden px-0 text-sm font-medium sm:inline-flex"
+            className={
+              home
+                ? styles.login
+                : "hidden px-0 text-sm font-medium sm:inline-flex"
+            }
             onClick={onSignIn}
             type="button"
             variant="link"
@@ -266,7 +318,11 @@ export function MarketingHeader({
             Log in
           </Button>
           <Button
-            className="rounded-full bg-muted px-4 text-foreground hover:bg-muted/80"
+            className={
+              home
+                ? styles.start
+                : "rounded-full bg-muted px-4 text-foreground hover:bg-muted/80"
+            }
             onClick={onGetStarted}
             size="sm"
             type="button"

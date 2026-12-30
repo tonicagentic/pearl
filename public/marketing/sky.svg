@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1000" viewBox="0 0 1920 1000" preserveAspectRatio="none">
+  <filter id="clouds" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".003 .005" numOctaves="6" seed="23" result="mist"/>
+    <feColorMatrix in="mist" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.6 0 0 0 -1.16" result="cloud"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" seed="5"/>
+    <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  .83 0 0 0 -.32"/>
+    <feMerge>
+      <feMergeNode in="cloud"/>
+      <feMergeNode/>
+    </feMerge>
+  </filter>
+  <rect width="100%" height="100%" filter="url(#clouds)"/>
+</svg>

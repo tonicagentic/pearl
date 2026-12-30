@@ -4,6 +4,7 @@ import { ChatAppShell } from "@/app/_components/chat-app-shell";
 import { HomeChatPage } from "@/app/_components/home-chat-page";
 import { MarketingHomePage } from "@/components/marketing/marketing-home-page";
 import { getGithubStars } from "@/lib/github-stars";
+import { macosDownloadURL } from "@/lib/macos-download";
 import { getServerViewer } from "@/lib/session";
 import { getInitialSetupStatus } from "@/lib/setup";
 
@@ -56,6 +57,7 @@ async function ResolvedHome({
       <MarketingHomePage
         authMode={setupStatus.authMode}
         githubStars={githubStars}
+        macosDownloadURL={macosDownloadURL()}
       />
     );
   }
@@ -67,6 +69,7 @@ async function ResolvedHome({
       <MarketingHomePage
         authMode={setupStatus.authMode}
         githubStars={githubStars}
+        macosDownloadURL={macosDownloadURL()}
       />
     );
   }
@@ -86,7 +89,11 @@ function HomeFallback() {
     return <ChatShellSkeleton />;
   }
   return (
-    <MarketingHomePage authMode={setupStatus.authMode} githubStars={null} />
+    <MarketingHomePage
+      authMode={setupStatus.authMode}
+      githubStars={null}
+      macosDownloadURL={macosDownloadURL()}
+    />
   );
 }
 

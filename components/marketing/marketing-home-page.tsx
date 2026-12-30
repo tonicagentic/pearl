@@ -12,20 +12,33 @@ import type { AuthMode } from "@/lib/chat/types";
 export function MarketingHomePage({
   authMode,
   githubStars,
+  macosDownloadURL,
 }: {
   readonly authMode: AuthMode;
   readonly githubStars: number | null;
+  readonly macosDownloadURL?: string;
 }) {
   return (
-    <MarketingShell authMode={authMode} githubStars={githubStars}>
+    <MarketingShell
+      authMode={authMode}
+      githubStars={githubStars}
+      home
+      macosDownloadURL={macosDownloadURL}
+    >
       {({ onGetStarted }) => (
         <>
-          <HeroSection onGetStarted={onGetStarted} />
+          <HeroSection
+            macosDownloadURL={macosDownloadURL}
+            onGetStarted={onGetStarted}
+          />
           <ProductStorySection />
           <ControlSection />
           <PricingSection onGetStarted={onGetStarted} />
           <FaqSection />
-          <FinalCtaSection onGetStarted={onGetStarted} />
+          <FinalCtaSection
+            macosDownloadURL={macosDownloadURL}
+            onGetStarted={onGetStarted}
+          />
         </>
       )}
     </MarketingShell>

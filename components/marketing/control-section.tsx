@@ -1,59 +1,161 @@
-import { MarketingSection } from "@/components/marketing/section";
-import { marketingType } from "@/components/marketing/type";
+"use client";
 
-const CONTROLS = [
+import {
+  Activity,
+  CalendarDays,
+  Check,
+  CircleUser,
+  Cloud,
+  Link2,
+  Mail,
+  Settings2,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
+import { useState } from "react";
+import { WindowLights } from "./marketing-mac-demo";
+import styles from "./home.module.css";
+
+const controls = [
   {
-    title: "Approve what leaves your account",
-    body: "Sending mail, shipping code, deploying, and other consequential actions wait for you.",
-  },
-  {
-    title: "Control what Pearl remembers",
-    body: "Edit or forget saved memories, turn past-chat recall off, or start a temporary chat.",
-  },
-  {
+    icon: Settings2,
     title: "Choose the model for the work",
-    body: "Hosted Pearl offers a supported model picker. Self-hosters can configure their own gateway and providers.",
+    body: "Pick a supported model in Pearl, or configure your own providers when you self-host.",
   },
   {
+    icon: Activity,
     title: "See what Pearl did",
-    body: "Follow the steps in the thread, inspect tool activity, and review consequential actions later.",
+    body: "Follow the steps in the thread and review past actions in Activity.",
   },
   {
-    title: "Connect and disconnect anytime",
-    body: "Link only the services you want Pearl to use, export your data, and disconnect whenever you want.",
-  },
-  {
+    icon: Cloud,
     title: "Run Pearl on your stack",
-    body: "Pearl is open source under Apache-2.0. Use the hosted service or self-host the project on your own infrastructure.",
+    body: "Use hosted Pearl or run the open-source app on your own infrastructure.",
+  },
+];
+
+const panes = [
+  {
+    name: "Connections",
+    icon: Link2,
+    title: "Email & Calendar Accounts",
+    rows: ["Gmail · Studio", "Google Calendar · Bookings"],
+    description:
+      "Connect only the accounts you want Pearl to use. Disconnect them anytime.",
+  },
+  {
+    name: "Memory",
+    icon: Sparkles,
+    title: "Saved memories",
+    rows: [
+      "Allow 30 minutes for setup before a shoot.",
+      "Send proofs before retouching.",
+    ],
+    description:
+      "Review, edit, or forget saved details. Start a temporary chat when you need one.",
   },
 ] as const;
 
+function SettingsPreview() {
+  const [pane, setPane] = useState<(typeof panes)[number]>(panes[0]);
+  return (
+    <li className={styles.settingsCard}>
+      <div
+        className={styles.settings}
+        role="group"
+        aria-label="Pearl Settings preview"
+      >
+        <div className={styles.settingsNav}>
+          <WindowLights />
+          <span>
+            <CircleUser /> Account
+          </span>
+          <span>
+            <Wallet /> Billing
+          </span>
+          {panes.map((item) => (
+            <button
+              type="button"
+              key={item.name}
+              onClick={() => setPane(item)}
+              aria-pressed={pane.name === item.name}
+            >
+              <item.icon /> {item.name}
+            </button>
+          ))}
+        </div>
+        <div className={styles.pane} aria-live="polite">
+          <strong>Pearl Settings</strong>
+          <div>
+            <h4>{pane.name}</h4>
+            <p>{pane.title}</p>
+            {pane.rows.map((row) => (
+              <div key={row}>
+                {row}
+                {pane.name === "Connections" && <Check size={16} />}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className={styles.caption}>
+        <h3>Choose what Pearl can access and remember</h3>
+        <p>{pane.description}</p>
+      </div>
+    </li>
+  );
+}
+
 export function ControlSection() {
   return (
-    <MarketingSection id="control">
-      <div className="mx-auto max-w-3xl text-center">
-        <h2 className={marketingType.sectionTitle}>
-          Your assistant. Your accounts. Your control.
-        </h2>
-        <p className={`mt-4 ${marketingType.body}`}>
-          Pearl can read the apps you connect and keep working after you leave
-          the chat. You decide what it remembers, which model it uses, and which
-          actions need your approval before they go through.
-        </p>
+    <section id="control" className={styles.section}>
+      <div className={styles.title}>
+        <h2>Your assistant. Your accounts. Your control.</h2>
+        <p>You decide what Pearl can read and when it can act.</p>
       </div>
-      <ul className="mx-auto mt-12 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {CONTROLS.map((control) => (
-          <li
-            className="rounded-2xl border border-border bg-card px-5 py-5 text-left"
-            key={control.title}
-          >
-            <h3 className="text-base font-medium tracking-tight text-foreground">
-              {control.title}
-            </h3>
-            <p className={`mt-2 ${marketingType.caption}`}>{control.body}</p>
+      <ul className={styles.features}>
+        <SettingsPreview />
+        <li>
+          <div className={styles.example}>
+            <Mail />{" "}
+            <div>
+              To: Maya · Harbor Co.
+              <br />
+              <strong>Thursday at Pier 7</strong>
+            </div>
+          </div>
+          <div className={styles.caption}>
+            <h3>Approve what leaves your account</h3>
+            <p>Pearl can draft a reply. Sending it waits for your approval.</p>
+          </div>
+        </li>
+        <li>
+          <div className={styles.example}>
+            <CalendarDays />{" "}
+            <div>
+              June 15
+              <br />
+              <strong>Q2 estimated tax payment</strong>
+            </div>
+          </div>
+          <div className={styles.caption}>
+            <h3>Keep up with business deadlines</h3>
+            <p>
+              Track filings and tax payments. Tax and cash-flow estimates are
+              for planning, not professional advice.
+            </p>
+          </div>
+        </li>
+        {controls.map(({ icon: Icon, title, body }) => (
+          <li key={title}>
+            <Icon className={styles.tileIcon} />
+            <div className={styles.caption}>
+              <h3>{title}</h3>
+              <p>{body}</p>
+            </div>
           </li>
         ))}
       </ul>
-    </MarketingSection>
+    </section>
   );
 }
