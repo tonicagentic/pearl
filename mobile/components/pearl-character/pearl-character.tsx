@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { Component, lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, memo, Suspense, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { AppState, PixelRatio, StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import Svg, { Ellipse, Path } from "react-native-svg";
@@ -8,10 +8,16 @@ import { colors } from "@/lib/pearl-character/config";
 import type { CharacterProps, PearlRenderer, RenderState } from "@/lib/pearl-character/renderer";
 import { usePearlCharacter } from "./provider";
 
-const Surface = lazy(() => import("./surface"));
+function Unavailable({ onError }: { onError: () => void }) {
+  useEffect(onError, [onError]);
+  return null;
+}
 
-// expo-gl may be unavailable on older devices. Keep chat usable even when
-// the native view itself can't be created.
+const Surface = lazy<ComponentType<ComponentProps<typeof import("./surface").default>>>(async () =>
+  (await import("./load-surface")).default ?? { default: Unavailable });
+
+// Keep chat usable when the graphics module can't load or the native view
+// itself can't be created.
 class GraphicsBoundary extends Component<{ children: ReactNode; onError(): void }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }

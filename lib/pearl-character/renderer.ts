@@ -65,40 +65,42 @@ export function mountPearl(
     // Keep the previous scene until the replacement has drawn once so
     // Three can reuse its compiled shader programs.
     let previous;
-    if (rendered !== state.character) {
-      previous = model;
-      rendered = state.character;
-      model = createPearlScene(rendered);
-    }
-    const { body, eyes, camera, scene, shadow } = model;
-    const { personality } = state.character;
-    const speed = personality === "calm" ? 0.85 : personality === "curious" ? 1.15 : 1.45;
-    const amount = state.still ? 0 : state.compact ? 0.68 : 1;
-    elapsed += Math.min(dt, 0.1);
-    const t = elapsed * speed + (state.seed % 29);
-    const ease = 1 - Math.exp(-dt * 10);
-    yaw += (drag - yaw) * ease;
-    thinking += (Number(state.phase === "thinking") - thinking) * ease;
-    const progress = Math.min(1, (elapsed - reaction) * 1.55);
-    const nod = Math.sin(progress * Math.PI * 2) * (1 - progress);
-    const bounce = Math.sin(progress * Math.PI) * speed;
-    const tilt = Math.sin(t * 0.83) * 0.021 * speed;
-    body.rotation.set(
-      amount * (0.22 * nod - 0.085 * thinking + 0.016 * Math.cos(t)),
-      state.still ? drag : yaw + amount * (0.036 * Math.sin(t) + thinking * 0.09),
-      amount * (tilt + 0.085 * thinking + (personality === "playful" ? nod * 0.12 : 0)),
-    );
-    body.position.y = amount * (0.031 * Math.sin(t * 1.8) + 0.078 * bounce);
-    shadow.material.uniforms.opacity.value = 0.32 - body.position.y;
-    shadow.scale.x = 1 - body.position.y * 0.85;
-    if (elapsed > blink + 0.11) blink = elapsed + (3.6 + Math.sin(t * 1.7)) / speed;
-    const closure = Math.max(0, 1 - Math.abs(blink - elapsed) / 0.095);
-    for (const eye of eyes) {
-      const open = state.still ? 1 : 1 - 0.93 * closure * closure;
-      eye.scale.y = 0.139 * open;
-      eye.scale.z = 0.067 * open;
-    }
+    // An error escaping an animation frame is fatal on native, so guard
+    // the whole frame.
     try {
+      if (rendered !== state.character) {
+        previous = model;
+        rendered = state.character;
+        model = createPearlScene(rendered);
+      }
+      const { body, eyes, camera, scene, shadow } = model;
+      const { personality } = state.character;
+      const speed = personality === "calm" ? 0.85 : personality === "curious" ? 1.15 : 1.45;
+      const amount = state.still ? 0 : state.compact ? 0.68 : 1;
+      elapsed += Math.min(dt, 0.1);
+      const t = elapsed * speed + (state.seed % 29);
+      const ease = 1 - Math.exp(-dt * 10);
+      yaw += (drag - yaw) * ease;
+      thinking += (Number(state.phase === "thinking") - thinking) * ease;
+      const progress = Math.min(1, (elapsed - reaction) * 1.55);
+      const nod = Math.sin(progress * Math.PI * 2) * (1 - progress);
+      const bounce = Math.sin(progress * Math.PI) * speed;
+      const tilt = Math.sin(t * 0.83) * 0.021 * speed;
+      body.rotation.set(
+        amount * (0.22 * nod - 0.085 * thinking + 0.016 * Math.cos(t)),
+        state.still ? drag : yaw + amount * (0.036 * Math.sin(t) + thinking * 0.09),
+        amount * (tilt + 0.085 * thinking + (personality === "playful" ? nod * 0.12 : 0)),
+      );
+      body.position.y = amount * (0.031 * Math.sin(t * 1.8) + 0.078 * bounce);
+      shadow.material.uniforms.opacity.value = 0.32 - body.position.y;
+      shadow.scale.x = 1 - body.position.y * 0.85;
+      if (elapsed > blink + 0.11) blink = elapsed + (3.6 + Math.sin(t * 1.7)) / speed;
+      const closure = Math.max(0, 1 - Math.abs(blink - elapsed) / 0.095);
+      for (const eye of eyes) {
+        const open = state.still ? 1 : 1 - 0.93 * closure * closure;
+        eye.scale.y = 0.139 * open;
+        eye.scale.z = 0.067 * open;
+      }
       renderer.render(scene, camera);
       gl?.endFrameEXP();
     } catch (error) {
@@ -119,8 +121,12 @@ export function mountPearl(
     if (disposed) return;
     disposed = true;
     if (frame !== undefined) cancelAnimationFrame(frame);
-    model.dispose();
-    renderer.dispose();
+    try {
+      model.dispose();
+      renderer.dispose();
+    } catch {
+      // The context may already be gone; nothing is left to release.
+    }
   }
 
   schedule();

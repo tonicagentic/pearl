@@ -107,6 +107,12 @@ function resolvePinnedPackage(moduleName) {
     : moduleName.split("/")[0];
   const pinnedRoot = config.resolver.extraNodeModules?.[packageName];
   if (typeof pinnedRoot !== "string") return null;
+  // Node's resolver picks three's CommonJS entry, which calls
+  // `process.emitWarning` on load. React Native has no such function, so
+  // loading it is a fatal error. Always bundle the ES module build.
+  if (moduleName === "three") {
+    return path.join(pinnedRoot, "build", "three.module.js");
+  }
   try {
     return require.resolve(moduleName, { paths: [pinnedRoot, mobileNodeModules] });
   } catch {
