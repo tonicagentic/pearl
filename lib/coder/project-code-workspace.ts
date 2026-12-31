@@ -12,6 +12,14 @@ import { baselinePolicy, checkoutRepo } from "./workspace-git.ts";
 type Scope = { userId: string; chatId: string };
 export type CodeScope = Scope & { manifest: CodeManifest; settings: CodeSettings };
 
+function selectedCheckout(manifest: CodeManifest | null) {
+  if (manifest?.kind === "bash") {
+    throw new ProjectCodeError("This chat uses Cloud Bash. Start a Cloud Code session for a checkout.", 403);
+  }
+  // Explicit Code without selected roots keeps the ordinary per-repo flow.
+  return manifest?.kind === "code" && !manifest.profileId && !manifest.roots.length ? null : manifest;
+}
+
 /** Revalidate every selected root; raw commands can see all session roots. */
 async function checkedScope(
   scope: Scope, expectedSessionId?: string, signal?: AbortSignal,
@@ -21,8 +29,9 @@ async function checkedScope(
   if (expectedSessionId && row?.sessionId !== expectedSessionId) {
     throw new ProjectCodeError("This Code writer is no longer active.", 409);
   }
-  if (!row?.manifest) return null;
-  const { manifest } = row;
+  if (!row) return null;
+  const manifest = selectedCheckout(row.manifest);
+  if (!manifest) return null;
   try {
     if (row.projectId !== manifest.projectId || row.workMode !== "coder" || row.kind !== "chat") {
       throw new ProjectCodeError("This chat is no longer in its original Project Code workspace.", 403);
@@ -76,8 +85,9 @@ export async function projectCodeWorkspace(
   if (sessionId && row?.sessionId !== sessionId) {
     throw new ProjectCodeError("This Code writer is no longer active.", 409);
   }
-  if (!row?.manifest) return null;
-  const name = projectWorkspaceName(scope.userId, scope.chatId, row.manifest.projectId);
+  const selected = selectedCheckout(row?.manifest ?? null);
+  if (!selected) return null;
+  const name = projectWorkspaceName(scope.userId, scope.chatId, selected.projectId);
   return withFileLock(name, async () => {
     signal?.throwIfAborted();
     const verified = await checkedScope(scope, sessionId, signal);
@@ -174,6 +184,8 @@ export async function projectCodeWorkspace(
       if (!manifest.provisioned && !await markProjectCodeProvisioned(scope.userId, scope.chatId, manifest, sessionId)) {
         throw new ProjectCodeError("The Code session changed during setup. Reopen it and try again.", 409);
       }
+      // Profile setup is a saved recipe, not permission to execute it. The
+      // desktop exposes the resolved commands in Runs for explicit review.
       return { sandbox, dir: codeRootDirectory(root), root };
     } catch (error) {
       if (openedHere) await sandbox.stop().then(() => noteSandboxStopped({ sandboxId: name })).catch(() => {});

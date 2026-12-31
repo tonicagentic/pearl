@@ -10,7 +10,7 @@ export const workProfile = defineState<WorkProfile | null>("pearl.workProfile", 
 /** True on a Code turn, where Code tools are listed directly. */
 export function codeModeEnabled() {
   const profile = workProfile.get();
-  return profile?.mode === "coder" && profile.inline && !profile.plan &&
+  return profile?.mode === "coder" && profile.sandbox !== "bash" && profile.inline && !profile.plan &&
     !profile.external && inlineEnabled("coder");
 }
 
@@ -22,6 +22,9 @@ export function specialistToolsEnabled() {
 
 /** A prompt, a client marker, or a previously offered tool is not a grant. */
 export async function assertCodeAccess(ctx: ToolContext, provider: AgentIntegrationId = "github") {
+  if (workProfile.get()?.sandbox === "bash") {
+    throw new Error("Cloud Bash cannot open a native checkout. Start a Cloud Code session for this task.");
+  }
   const auth = ctx.session.auth.current;
   if (!specialistToolsEnabled() || !auth?.principalId || !isBetterAuthUserPrincipal(auth)) {
     throw new Error("Code requires an active, signed-in turn outside Plan mode.");

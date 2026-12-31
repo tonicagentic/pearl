@@ -30,8 +30,9 @@ export async function POST(request: Request) {
   if (serverBound && !serverChatArchiveEnabled()) {
     return Response.json({ error: "Server chat binding is unavailable.", code: "chat_binding_disabled" }, { status: 503 });
   }
-  if (input.codeWorkspace && viewer.isAnonymous) {
-    return Response.json({ error: "Sign in to use Project Code." }, { status: 401 });
+  const cloudCode = input.codeWorkspace || input.sandbox?.kind === "code";
+  if (cloudCode && viewer.isAnonymous) {
+    return Response.json({ error: "Sign in to use Cloud Code." }, { status: 401 });
   }
   const limits = getChatRateLimitConfig();
   try {
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
   attachPostHogSpanIdentity(request.headers);
   let chat;
   try {
-    if (input.codeWorkspace) await assertCloudSandboxAccess(viewer.id);
+    if (cloudCode) await assertCloudSandboxAccess(viewer.id);
     chat = await withPearlSpan("chat.send", {}, () => prepareChat(
       viewer.id, input, request.signal,
       serverBound ? (signal) => prewarmBoundEveSession(viewer.id, request.headers, signal) : undefined,

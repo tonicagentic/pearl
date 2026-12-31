@@ -7,7 +7,7 @@ import { db } from "@/lib/db/client";
 import { chatSessionInput, chatWriteGuard, isSessionInUse } from "@/lib/db/chat-write";
 import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { isWorkMode, normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
-import { codeWorkspaceInput, ProjectCodeError, type CodeManifest } from "@/lib/coder/project-code-model";
+import { codeWorkspaceInput, ProjectCodeError, sandboxSelection, type CodeManifest } from "@/lib/coder/project-code-model";
 import type { ClientSessionState } from "eve/client";
 
 const id = z.string().trim().min(1).max(256);
@@ -23,7 +23,11 @@ export const prepareChatInput = chatWriteGuard.extend({
   sessionBinding: z.literal("server").optional(),
   replaceSession: z.boolean().optional(),
   codeWorkspace: codeWorkspaceInput.optional(),
-}).refine(input => !input.codeWorkspace ||
+  sandbox: sandboxSelection.optional(),
+}).refine(({ sandbox, kind, codeWorkspace, projectId, workMode }) => !sandbox || (
+  kind === "chat" && (sandbox.kind === "bash" ? !codeWorkspace :
+    !sandbox.profileId || (!projectId && !codeWorkspace && (!workMode || workMode === "coder")))
+), "Select one compatible sandbox and workspace.").refine(input => !input.codeWorkspace ||
   (input.projectId && input.workMode === "coder" && input.kind === "chat"),
 "A Code workspace requires a project and a private Code chat.").refine(input =>
   input.sessionBinding === "server"
@@ -52,7 +56,7 @@ export async function prepareChat(
   // Only creation seeds the mode. An existing writer may have a stale pin;
   // only an explicit PATCH can change it, even on a preparation retry.
   const defaultMode = normalizeWorkMode(specialist);
-  const workMode = input.workMode ?? defaultMode;
+  const workMode = input.workMode ?? (input.sandbox?.kind === "code" ? "coder" : defaultMode);
   const serverBound = input.sessionBinding === "server";
   if (serverBound && !prewarm) return null;
   const createKey = serverBound && !input.chatId
@@ -71,6 +75,7 @@ export async function prepareChat(
     ...(expectedSessionId !== undefined || expectedNextIndex !== undefined
       ? [{ expectedSessionId, expectedNextIndex, sessionId: input.session?.sessionId }] : []),
     ...(input.codeWorkspace ? [input.codeWorkspace] : []),
+    ...(input.sandbox ? [{ sandbox: input.sandbox }] : []),
     ...(serverBound ? [{ serverBound: true, replaceSession: input.replaceSession === true }] : []),
   ])).digest("hex");
   const ownedProject = sql`(${projectId}::text is null or exists
@@ -108,42 +113,58 @@ export async function prepareChat(
     if (previous) return previous;
   }
   let manifest: CodeManifest | null = null;
-  if (input.codeWorkspace && projectId) {
+  if (input.codeWorkspace || input.sandbox) {
     // Replay before resolving mutable default branches or calling GitHub.
     const previous = serverBound ? null : await replay();
     if (previous) return previous;
     const { getChatCodeWorkspace, validateCodeManifest } = await import("@/lib/db/project-code");
     const existing = input.chatId ? await getChatCodeWorkspace(userId, input.chatId) : null;
-    if (input.chatId && (!existing || existing.kind !== "chat" || existing.workMode !== "coder" ||
-      (existing.projectId !== null && existing.projectId !== projectId))) return null;
+    const profileId = input.sandbox?.kind === "code" ? input.sandbox.profileId : undefined;
+    if (input.chatId && (!existing || existing.kind !== "chat" ||
+      ((input.codeWorkspace || profileId) && existing.workMode !== "coder") ||
+      (existing.projectId !== null && (profileId || (projectId && existing.projectId !== projectId))))) return null;
     if (existing?.manifest) {
-      const { roots } = existing.manifest;
-      if (existing.manifest.projectId !== projectId || roots.length !== input.codeWorkspace.roots.length ||
-        input.codeWorkspace.roots.some(({ id, ref }) =>
-          !roots.some(root => root.id === id && (ref === undefined || (root.kind === "repo" && root.ref === ref))))) {
+      const { roots, kind = "code" } = existing.manifest;
+      if (kind !== (input.sandbox?.kind ?? "code") ||
+        (profileId && existing.manifest.profileId !== profileId) ||
+        (input.codeWorkspace && (existing.manifest.projectId !== projectId ||
+          roots.length !== input.codeWorkspace.roots.length ||
+          input.codeWorkspace.roots.some(({ id, ref }) =>
+            !roots.some(root => root.id === id && (ref === undefined || (root.kind === "repo" && root.ref === ref))))))) {
         throw new ProjectCodeError("The Code roots of an existing session cannot change. Start a new session.", 409);
       }
       manifest = existing.manifest;
-    } else {
+    } else if (input.codeWorkspace && projectId) {
       manifest = await validateCodeManifest(userId, projectId, input.codeWorkspace, signal);
+      if (input.sandbox) Object.assign(manifest, input.sandbox);
+    } else if (profileId) {
+      const { resolveProfileManifest } = await import("@/lib/db/code-profiles");
+      manifest = await resolveProfileManifest(userId, profileId, signal);
+    } else if (input.sandbox) {
+      manifest = { ...input.sandbox, projectId: existing?.projectId ?? projectId, roots: [] };
     }
   }
   const boundManifest = manifest ? sql`${JSON.stringify(manifest)}::jsonb` : sql`null::jsonb`;
   // Recheck the membership grants in the statement committing the manifest.
-  const grants = !manifest ? sql`true` : sql`not exists (
+  const grants = !manifest?.roots.length ? sql`true` : manifest.profileId ? sql`exists (
+    select 1 from code_repo_grant where user_id = ${userId} and profile_id = ${manifest.profileId}
+      and id::text = ${boundManifest}->'roots'->0->>'grantId' and repo = ${boundManifest}->'roots'->0->>'repo'
+  )` : sql`not exists (
     select 1 from jsonb_array_elements(${boundManifest}->'roots') as r(root)
     where case when root->>'kind' = 'repo' then not exists (
       select 1 from project_pin pp join workbench_pin wp on wp.id = pp.pin_id
-      where pp.project_id = ${projectId} and pp.id = root->>'grantId'
+      where pp.project_id = ${manifest.projectId} and pp.id = root->>'grantId'
         and wp.user_id = ${userId} and wp.id = root->>'id'
         and lower(wp.owner || '/' || wp.name) = root->>'repo'
     ) else not exists (
       select 1 from project p cross join lateral jsonb_array_elements(p.code_config->'folders') as f(folder)
-      where p.id = ${projectId} and p.user_id = ${userId} and folder->>'id' = root->>'id'
+      where p.id = ${manifest.projectId} and p.user_id = ${userId} and folder->>'id' = root->>'id'
     ) end
   )`;
-  const canBindManifest = !manifest ? sql`true` : sql`kind = 'chat' and work_mode = 'coder'
-    and (project_id is null or project_id = ${projectId})
+  const canBindManifest = !manifest
+    ? sql`(${projectId}::text is null or code_manifest is null or code_manifest->>'projectId' = ${projectId})`
+    : sql`kind = 'chat' ${manifest.roots.length ? sql`and work_mode = 'coder'` : sql``}
+    and coalesce(project_id, ${projectId}) is not distinct from ${manifest.projectId}::text
     and (code_manifest - 'provisioned' = ${boundManifest} - 'provisioned'
       or (code_manifest is null and pearl_chat_next_index(id) = 0))`;
   if (needsSession) {

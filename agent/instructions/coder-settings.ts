@@ -13,6 +13,12 @@ import { usesCodeTools } from "./lib/specialist-guidance.ts";
 export default defineDynamic(async (ctx) => {
   const profile = workProfile.get();
   if (!profile || !specialistToolsEnabled()) return null;
+  if (profile.sandbox === "bash") {
+    return defineInstructions({
+      role: "system",
+      content: "This chat uses Cloud Bash (just-bash). No native processes or repository checkout. If a task requires those, offer to start a separate Cloud Code session; never claim files transfer automatically.",
+    });
+  }
   if (profile.mode !== "coder" && !usesCodeTools(currentToolNames(await ctx.messages()))) return null;
   const auth = requireCoderUserId(ctx.session.auth.current);
   if ("error" in auth) return null;
@@ -33,7 +39,7 @@ export default defineDynamic(async (ctx) => {
   const lines: string[] = [];
   if (projectCode) {
     lines.push(
-      "- This chat has a Project Code workspace. Call `code_workspace_roots` to discover its selected branches and folders. Use only those roots for workspace changes, even when the project brief lists other repository pins. Use `code_workspace_shell` to work in a folder or run a command across selected roots.",
+      "- This chat has a Cloud Code workspace. Call `code_workspace_roots` to discover its selected branches and folders. Use only those roots for workspace changes, even when the project brief lists other repository pins. Use `code_workspace_shell` to work in a folder or run a command across selected roots.",
     );
   } else if (settings.defaultRepo) {
     lines.push(

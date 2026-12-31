@@ -99,7 +99,7 @@ export async function projectRootCommand(ctx: ToolContext, rootId: string, comma
   return shellInCheckout(ctx, checkout, command, timeoutMs);
 }
 
-function validateShellCommand(command: string) {
+export function validateShellCommand(command: string) {
   // Route common mistakes to the approval tools. The boundary is the VM's
   // unauthenticated baseline, not trying to parse arbitrary shell syntax.
   if (/\bgit\s+(?:fetch|pull)\b/i.test(command)) {

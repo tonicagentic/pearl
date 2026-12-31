@@ -45,6 +45,7 @@ export async function projectCodeEnvelope(userId: string, projectId: string) {
   }).from(chat).where(and(
     eq(chat.userId, userId), eq(chat.projectId, projectId), eq(chat.kind, "chat"),
     eq(chat.workMode, "coder"), isNotNull(chat.codeManifest),
+    sql`jsonb_array_length(${chat.codeManifest}->'roots') > 0`,
     sql`${chat.codeManifest}->>'projectId' = ${projectId}`,
   )).orderBy(desc(chat.updatedAt), asc(chat.id));
   return {
@@ -115,9 +116,10 @@ export async function stopProjectCodeRootWorkspaces(
   userId: string, projectId?: string, root?: { id: string; grantId?: string },
 ) {
   const rows = await db.select({
-    chatId: chat.id, projectId: sql<string>`${chat.codeManifest}->>'projectId'`,
+    chatId: chat.id, projectId: sql<string | null>`${chat.codeManifest}->>'projectId'`,
   }).from(chat).where(and(
     eq(chat.userId, userId), isNotNull(chat.codeManifest),
+    sql`jsonb_array_length(${chat.codeManifest}->'roots') > 0`,
     projectId ? sql`${chat.codeManifest}->>'projectId' = ${projectId}` : undefined,
     root ? sql`exists (select 1 from jsonb_array_elements(${chat.codeManifest}->'roots') as r(root)
       where root->>'id' = ${root.id}
@@ -140,7 +142,7 @@ export async function stopProjectCodeRootWorkspaces(
 export async function validateCodeManifest(
   userId: string, projectId: string, input: CodeWorkspaceInput, signal?: AbortSignal,
 ): Promise<CodeManifest> {
-  const { roots } = await getProjectCode(userId, projectId);
+  const { config, roots } = await getProjectCode(userId, projectId);
   const selected = await Promise.all(input.roots.map(async ({ id, ref }): Promise<CodeSessionRoot> => {
     const root = roots.find(root => root.id === id);
     if (!root) throw new ProjectCodeError("A selected root is no longer in this project.", 409);
@@ -150,7 +152,13 @@ export async function validateCodeManifest(
     }
     return { ...root, ref: await resolveGitHubBranch(userId, root.repo, ref ?? root.defaultRef, signal) };
   }));
-  return { projectId, roots: selected };
+  const { getSandboxSettings } = await import("@/lib/sandbox/store");
+  const defaults = await getSandboxSettings(userId);
+  return { projectId, roots: selected, settings: {
+    defaultEnvironment: "cloud",
+    cloudVcpus: config.settings.cloudVcpus ?? defaults.coderVcpus,
+    cloudTimeoutMinutes: config.settings.cloudTimeoutMinutes ?? defaults.coderTimeoutMinutes,
+  } };
 }
 
 export async function getChatCodeWorkspace(userId: string, chatId: string) {
@@ -164,9 +172,10 @@ export async function getChatCodeWorkspace(userId: string, chatId: string) {
 
 export async function getProjectCodeChatByWriter(sessionId: string, userId?: string) {
   const [row] = await db.select({
-    chatId: chat.id, userId: chat.userId, projectId: sql<string>`${chat.codeManifest}->>'projectId'`,
+    chatId: chat.id, userId: chat.userId, projectId: sql<string | null>`${chat.codeManifest}->>'projectId'`,
   }).from(chat).where(and(
     sql`${chat.eveSession}->>'sessionId' = ${sessionId}`, isNotNull(chat.codeManifest),
+    sql`jsonb_array_length(${chat.codeManifest}->'roots') > 0`,
     userId ? eq(chat.userId, userId) : undefined,
   )).limit(1);
   return row ?? null;
@@ -179,8 +188,10 @@ export async function markProjectCodeProvisioned(
   const [updated] = await db.update(chat).set({
     codeManifest: sql`jsonb_set(${chat.codeManifest}, '{provisioned}', 'true'::jsonb)`,
   }).where(and(
-    eq(chat.id, chatId), eq(chat.userId, userId), eq(chat.projectId, manifest.projectId),
+    eq(chat.id, chatId), eq(chat.userId, userId),
+    sql`${chat.projectId} is not distinct from ${manifest.projectId}::text`,
     eq(chat.workMode, "coder"), eq(chat.kind, "chat"),
+    manifest.profileId ? sql`${chat.codeManifest}->'provisioned' is null` : undefined,
     sql`${chat.codeManifest} - 'provisioned' = ${JSON.stringify(identity)}::jsonb`,
     sessionId ? sql`${chat.eveSession}->>'sessionId' = ${sessionId}` : undefined,
   )).returning({ id: chat.id });
@@ -188,8 +199,22 @@ export async function markProjectCodeProvisioned(
 }
 
 export async function authorizeCodeManifest(userId: string, manifest: CodeManifest, signal?: AbortSignal) {
-  if (!manifest.roots.length || manifest.roots.length > MAX_CODE_ROOTS) {
+  if (manifest.kind === "bash" || !manifest.roots.length || manifest.roots.length > MAX_CODE_ROOTS) {
     throw new ProjectCodeError("Invalid Project Code session.", 409);
+  }
+  if (manifest.projectId === null) {
+    const [root] = manifest.roots;
+    if (manifest.version !== 1 || manifest.kind !== "code" || !manifest.settings ||
+      manifest.roots.length !== 1 || root.kind !== "repo" || root.id !== manifest.profileId) {
+      throw new ProjectCodeError("Invalid standalone Code session.", 409);
+    }
+    const grant = await db.execute(sql`
+      select 1 from code_repo_grant where user_id = ${userId} and profile_id = ${root.id}
+        and id = ${root.grantId} and repo = ${root.repo}
+    `);
+    if (!grant.rows.length) throw new ProjectCodeError("This Code profile was revoked.", 403);
+    await assertGitHubRootAccess(userId, manifest.roots, signal);
+    return manifest.settings;
   }
   const { config, roots } = await getProjectCode(userId, manifest.projectId);
   for (const root of manifest.roots) {
@@ -200,5 +225,5 @@ export async function authorizeCodeManifest(userId: string, manifest: CodeManife
     }
   }
   await assertGitHubRootAccess(userId, manifest.roots, signal);
-  return config.settings;
+  return manifest.settings ?? config.settings;
 }

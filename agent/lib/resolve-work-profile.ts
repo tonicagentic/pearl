@@ -23,7 +23,10 @@ async function ownedChat(userId: string, sessionId: string, chatId: string | nul
     ? and(eq(chat.id, chatId), sql`${chat.eveSession} is null`)
     : undefined;
   const [row] = await db
-    .select({ mode: chat.workMode, custom: chat.customAgentId, remote: chat.remoteAgentId })
+    .select({
+      mode: chat.workMode, custom: chat.customAgentId, remote: chat.remoteAgentId,
+      sandbox: sql<"bash" | "code" | null>`${chat.codeManifest}->>'kind'`,
+    })
     .from(chat)
     .where(and(eq(chat.userId, userId), or(bound, unbound)))
     .orderBy(sql`(${bound}) desc nulls last`)
@@ -71,6 +74,7 @@ export async function resolveWorkProfile(
   const profile: WorkProfile = {
     turnId, userId, mode, external, plan: intent.mode === "plan",
     inline: inlineEnabled(mode), instructions: "", integrations: null,
+    ...(row?.sandbox ? { sandbox: row.sandbox } : {}),
   };
   if (row?.custom) {
     const id = row.custom;

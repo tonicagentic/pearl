@@ -37,7 +37,8 @@ test("Code preparations bind a project's selected pin and folder exactly once", 
   }, empty.id);
   await pool.query((await generateMigration(empty, initial)).join("\n"));
   await pool.query("alter table project drop column code_config; alter table chat drop column code_manifest");
-  for (const migration of ["0085_chat_delivery", "0092_chat_transcript", "0106_project_code"]) {
+  for (const migration of ["0085_chat_delivery", "0092_chat_transcript", "0106_project_code",
+    "0107_chat_archive", "0108_chat_create_key", "0114_code_profiles"]) {
     await pool.query(readFileSync(`lib/db/migrations/${migration}.sql`, "utf8"));
   }
   const userId = randomUUID();
@@ -95,4 +96,55 @@ test("Code preparations bind a project's selected pin and folder exactly once", 
   await patchProjectCode(userId, projectId, { removeFolderId: folder.id });
   await assert.rejects(authorizeCodeManifest(userId, rows[0].code_manifest), /revoked/);
   assert.deepEqual(await prepareChat(userId, input), first); // a lost-response retry cannot rebind the revoked root
+
+  const { saveCodeProfile, deleteCodeProfile, codeCatalog } = await import("../lib/db/code-profiles.ts");
+  const { getChatCodeWorkspace, markProjectCodeProvisioned } = await import("../lib/db/project-code.ts");
+  const saved = await saveCodeProfile(userId, {
+    name: "Web", repo: "acme/site", ref: "release/v2", vcpus: 2, timeoutMinutes: 30, setup: ["pnpm install"],
+  });
+  const stranger = randomUUID();
+  assert.deepEqual((await codeCatalog(stranger)).profiles, []);
+  await assert.rejects(saveCodeProfile(stranger, saved), /not found/);
+  await assert.rejects(deleteCodeProfile(stranger, saved.id), /not found/);
+  const standalone = prepareChatInput.parse({
+    requestId: randomUUID(), sessionBinding: "server", message: "Review",
+    sandbox: { version: 1, kind: "code", profileId: saved.id },
+  });
+  let warmed = 0;
+  const prewarm = async () => ({ sessionId: `writer-${++warmed}`, streamIndex: 0 });
+  await assert.rejects(prepareChat(stranger, standalone, undefined, prewarm), /not found/);
+  const created = await prepareChat(userId, standalone, undefined, prewarm);
+  assert.ok(created?.session);
+  assert.equal(created.workMode, "coder");
+  assert.equal(created.projectId, null);
+  const snapshot = (await getChatCodeWorkspace(userId, created.id))!.manifest!;
+  assert.deepEqual(snapshot.setup, ["pnpm install"]);
+  assert.equal(snapshot.roots[0].id, saved.id);
+  assert.equal(await markProjectCodeProvisioned(userId, created.id, snapshot, created.session.sessionId), true);
+  assert.equal(await markProjectCodeProvisioned(userId, created.id, snapshot, created.session.sessionId), false);
+  await saveCodeProfile(userId, { ...saved, setup: "pnpm test", vcpus: 8 });
+  assert.deepEqual(await prepareChat(userId, standalone, undefined, prewarm), created);
+  assert.equal(warmed, 1);
+  const next = await prepareChat(userId, { ...standalone, requestId: randomUUID() }, undefined, prewarm);
+  assert.ok(next);
+  assert.equal((await getChatCodeWorkspace(userId, next.id))?.manifest?.settings?.cloudVcpus, 8);
+  assert.equal((await authorizeCodeManifest(userId, snapshot)).cloudVcpus, 2);
+  assert.deepEqual((await codeCatalog(userId)).sessions.find(s => s.id === created.id)?.roots,
+    [{ id: saved.id, kind: "repo", alias: "site", repo: saved.repo, ref: saved.ref }]);
+  await assert.rejects(prepareChat(userId, {
+    ...standalone, requestId: randomUUID(), chatId: created.id, sandbox: { version: 1, kind: "bash" },
+    expectedSessionId: created.session.sessionId, expectedNextIndex: 0,
+  }, undefined, prewarm), /cannot change/);
+  await deleteCodeProfile(userId, saved.id);
+  await assert.rejects(authorizeCodeManifest(userId, snapshot), /revoked/);
+  assert.equal(await prepareChat(userId, {
+    ...standalone, requestId: randomUUID(), chatId: created.id, expectedSessionId: created.session.sessionId,
+    expectedNextIndex: 0,
+  }, undefined, prewarm), null);
+  const bash = await prepareChat(userId, prepareChatInput.parse({
+    requestId: randomUUID(), sandbox: { version: 1, kind: "bash" },
+  }));
+  assert.ok(bash);
+  assert.equal((await getChatCodeWorkspace(userId, bash.id))?.manifest?.kind, "bash");
+  assert.equal((await codeCatalog(userId)).sessions.some(s => s.id === bash.id), false);
 });

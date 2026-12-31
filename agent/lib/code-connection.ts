@@ -19,7 +19,7 @@ export function privateIntegrationSession(ctx: SessionCtx, provider?: Provider):
 }
 
 export function inlineCodeSession(ctx: SessionCtx, provider?: Provider): boolean {
-  return specialistToolsEnabled() && privateIntegrationSession(ctx, provider);
+  return workProfile.get()?.sandbox !== "bash" && specialistToolsEnabled() && privateIntegrationSession(ctx, provider);
 }
 
 /** MCP calls have no authored execute callback. Recheck access at the policy boundary. */

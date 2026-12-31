@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CODER_TIMEOUT_MINUTES, SANDBOX_VCPU_OPTIONS } from "@/lib/sandbox/settings";
-import { branchName } from "./workspace-git.ts";
+import { branchName, repoSlug } from "./workspace-git.ts";
 
 const rootId = z.uuid();
 const alias = z.string().trim().min(1).max(100)
@@ -9,6 +9,22 @@ const alias = z.string().trim().min(1).max(100)
 const oneOf = (options: readonly number[]) => z.number().int().refine(value => options.includes(value));
 
 export const MAX_CODE_ROOTS = 8;
+export const sandboxSelection = z.discriminatedUnion("kind", [
+  z.strictObject({ version: z.literal(1), kind: z.literal("bash") }),
+  z.strictObject({ version: z.literal(1), kind: z.literal("code"), profileId: rootId.optional() }),
+]);
+
+const setupCommand = z.string().trim().min(1).max(8_000).refine(value => !value.includes("\0"));
+export const codeProfileInput = z.strictObject({
+  id: rootId.optional(),
+  name: z.string().trim().min(1).max(100).refine(value => !/[\u0000-\u001f\u007f]/.test(value)),
+  repo: repoSlug, ref: branchName.optional(),
+  vcpus: oneOf(SANDBOX_VCPU_OPTIONS).optional(),
+  timeoutMinutes: oneOf(CODER_TIMEOUT_MINUTES).optional(),
+  setup: z.union([setupCommand, z.array(setupCommand).max(10)]).optional(),
+});
+export type CodeProfile = z.infer<typeof codeProfileInput>;
+
 export const codeWorkspaceInput = z.strictObject({
   roots: z.array(z.strictObject({ id: rootId, ref: branchName.optional() }))
     .min(1).max(MAX_CODE_ROOTS)
@@ -47,7 +63,14 @@ export type ProjectCodeConfig = {
 };
 
 export type CodeManifest = {
-  projectId: string;
+  projectId: string | null;
+  // Missing kind/version denotes a legacy Project Code manifest. Empty
+  // roots denote an explicit mode without a preselected checkout.
+  version?: 1;
+  kind?: "bash" | "code";
+  profileId?: string;
+  settings?: CodeSettings;
+  setup?: string[];
   roots: CodeSessionRoot[];
   /** Never recreate the named VM after it has held a usable working tree. */
   provisioned?: true;

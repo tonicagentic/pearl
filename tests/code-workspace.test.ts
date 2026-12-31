@@ -181,6 +181,42 @@ test("Code tools recheck ownership and provider at execution, even after discove
   assert.deepEqual(state.options, []);
 });
 
+test("explicit Bash blocks discovery, stale dispatch and legacy fallback, even in coder mode", async () => {
+  const tools = await group(ctx);
+  state.profile.sandbox = "bash";
+  assert.equal(await group(ctx), null);
+  await assert.rejects(tools.repo_shell.execute({ repo, command: "pwd" }, ctx), /Cloud Bash/);
+  assert.equal(await tools.repo_push.approval.request(ctx), "denied");
+  delete state.profile.sandbox;
+  state.code = { sessionId: ctx.session.id, manifest: { version: 1, kind: "bash", projectId: null, roots: [] } };
+  await assert.rejects(getCodeWorkspace(ctx, repo), /Cloud Bash/);
+  assert.deepEqual(state.options, []);
+  assert.deepEqual(state.tokens, []);
+});
+
+test("standalone profiles provision once without executing an unreviewed recipe or mounting a project Drive", async () => {
+  const id = "70cbe028-41ef-41dc-b0c6-11e730ed0899";
+  const root = { id, kind: "repo", repo, ref: "main", alias: "Widget", grantId: "grant" };
+  state.code = {
+    projectId: null, workMode: "coder", kind: "chat", sessionId: ctx.session.id,
+    manifest: { version: 1, kind: "code", projectId: null, profileId: id, roots: [root], setup: ["pnpm install"] },
+  };
+  const tools = await group(ctx);
+  assert.equal((await tools.code_workspace_roots.execute({}, ctx)).roots[0].repo, repo);
+  assert.equal(state.options.length, 0);
+  await assert.rejects(getCodeWorkspace(ctx, "acme/other"), /not selected/);
+  await getCodeWorkspace(ctx, repo);
+  await getCodeWorkspace(ctx, repo);
+  assert.equal(state.options.length, 1);
+  assert.deepEqual(state.options[0].mounts, {});
+  assert.equal(state.drive, undefined);
+  assert.equal(state.git.length, 1);
+  assert.equal(state.commands.some(call => call.args.includes("pnpm install")), false);
+  state.expired = true;
+  await assert.rejects(getCodeWorkspace(ctx, repo), /expired/);
+  assert.equal(state.options.length, 1);
+});
+
 test("sandbox names isolate the session, owner, project and canonical repository", () => {
   const name = workspaceName("owner", "session", null, repo);
   assert.match(name, /^pearl-code-[a-f0-9-]+$/);

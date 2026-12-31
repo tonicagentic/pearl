@@ -1,16 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  DEFAULT_CLIENT_MODEL_KEY,
-  resolveClientModelKey,
-} from "@/agent/model-selection";
-import {
   assertCanSpend,
   recordUsage,
   releaseReservation,
 } from "@/lib/billing/ledger";
 import { desktopError, desktopScope, privateHeaders } from "@/lib/desktop-replica/http";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
+import { desktopModel, grantError, isGrantRequest, verifyGrant } from "../../grants/grant";
 
 export const maxDuration = 300;
 
@@ -26,7 +23,7 @@ function gatewayKey() {
 }
 
 export async function POST(request: Request) {
-  const scope = await desktopScope(request, {
+  const scope = isGrantRequest(request) ? await verifyGrant(request) : await desktopScope(request, {
     unauthorized: "Sign in to use Pearl models on This Mac.",
     unavailable: "Pearl inference is unavailable.",
   });
@@ -44,8 +41,8 @@ export async function POST(request: Request) {
   }
 
   const requested = request.headers.get("x-pearl-model") ?? (typeof body.model === "string" ? body.model : "");
-  const key = requested === "auto" ? DEFAULT_CLIENT_MODEL_KEY : requested;
-  const resolved = resolveClientModelKey(key);
+  if ("model" in scope && (requested !== scope.model || body.model !== scope.model)) return grantError();
+  const resolved = desktopModel(requested);
   if (!resolved) return desktopError("Unknown model.", 400);
 
   try {

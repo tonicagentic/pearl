@@ -13,6 +13,7 @@ export type WorkProfile = {
   external: boolean;
   instructions: string;
   integrations: readonly AgentIntegrationId[] | null;
+  sandbox?: "bash" | "code";
 };
 
 /** Specialist modes run in this session. There is no child-agent fallback. */

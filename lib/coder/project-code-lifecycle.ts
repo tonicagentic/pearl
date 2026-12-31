@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { withFileLock } from "@/lib/agent/file-mutex";
 
-export function projectWorkspaceName(userId: string, chatId: string, projectId: string) {
+export function projectWorkspaceName(userId: string, chatId: string, projectId: string | null) {
   const suffix = createHash("sha256").update(JSON.stringify([userId, chatId, projectId])).digest("hex").slice(0, 40);
   return `pearl-project-code-${suffix}`;
 }
@@ -20,7 +20,7 @@ export async function closeProjectVM(name: string, remove: boolean) {
 }
 
 export async function closeProjectCodeWorkspace(
-  scope: { userId: string; chatId: string }, projectId: string, remove = false,
+  scope: { userId: string; chatId: string }, projectId: string | null, remove = false,
 ) {
   const name = projectWorkspaceName(scope.userId, scope.chatId, projectId);
   return withFileLock(name, () => closeProjectVM(name, remove));
