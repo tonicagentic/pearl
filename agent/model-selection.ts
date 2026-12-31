@@ -19,11 +19,12 @@ export const DEFAULT_CLIENT_MODEL_KEY = "gpt-6.2-sol";
 export const DEFAULT_MODEL_REASONING: ClientModelReasoning = "medium";
 
 // "auto" opts into eve auto() routing (agent/model-router.ts) when selected
-// explicitly in the composer picker.
+// explicitly in the composer picker. It is also the displayed picker default.
 export const AUTO_MODEL_KEY = "auto";
 
 export const CLIENT_MODEL_KEYS = {
   "gpt-6.2-sol": "openai/gpt-6.2-sol",
+  "gpt-6-luna": "openai/gpt-6-luna",
   "claude-sonnet-5.5": "anthropic/claude-sonnet-5.5",
   "inkling-2-mini": "thinkingmachines/inkling-2-mini",
   "inkling-2-small": "thinkingmachines/inkling-2-small",

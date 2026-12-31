@@ -192,7 +192,7 @@ it("honors explicit delegation metadata, independent of runtime activity", () =>
   expect(isAssistantFooterVisible({ role: "assistant", statusType: "complete" })).toBe(true);
 });
 
-it("omits the unpicked default and forwards saved Sol, Auto and explicit Sol", async () => {
+it("omits the unpicked default and forwards saved Auto, Auto and explicit Auto", async () => {
   expect(getModelSelection()).toBe(DEFAULT_MODEL_KEY);
   expect(modelClientContext()).not.toHaveProperty("eveModelSelection");
   await restoreModelSelection(async () => DEFAULT_MODEL_KEY);

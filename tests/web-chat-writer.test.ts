@@ -100,7 +100,7 @@ test("legacy display strips actions and deduplicates stable IDs, not identical t
   assert.deepEqual(remainingLegacyTurns([...turns, voice, ...archive], messages), [voice]);
 });
 
-test("picking the displayed default explicitly pins Sol; invalid keys do not pin", () => {
+test("picking the displayed default explicitly selects Auto; invalid keys do not pin", () => {
   assert.equal(getModelSelection(), DEFAULT_MODEL_KEY);
   setModelSelection("invalid");
   assert.equal(getExplicitModelSelection(), undefined);

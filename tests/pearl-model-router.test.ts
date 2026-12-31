@@ -15,6 +15,7 @@ import {
   PEARL_AUTO_MODEL_IDS,
   PEARL_AUTO_OPTION_DESCRIPTIONS,
   PEARL_CONVERSATION_MODEL,
+  PEARL_CONVERSATION_REASONING,
   PEARL_DOCUMENT_MODEL,
   PEARL_FREE_MODEL_IDS,
   PEARL_FREE_MODELS,
@@ -24,12 +25,15 @@ import {
   PEARL_REASONING_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
   PEARL_ROUTINE_MODEL,
+  PEARL_SPECIALIZED_MODEL,
+  PEARL_SPECIALIZED_REASONING,
   balancedRouteForMessages,
   freeTierSelectionForMessages,
   latestUserText,
   pearlRouteForStep,
   resolvePinnedModelForStep,
   shouldForceFreeTierAuto,
+  toEveModelSelection,
   usesCoderRouter,
 } from "../agent/model-router.ts";
 import { compactionConfig } from "../agent/agent.ts";
@@ -465,11 +469,14 @@ describe("laneNeedsImageSurface", () => {
 });
 
 describe("pearl auto options", () => {
-  it("defaults quick path to GPT 6.2 Sol with medium thinking effort and keeps routine Auto on inkling-2-mini", () => {
-    assert.equal(PEARL_ROUTINE_MODEL, "thinkingmachines/inkling-2-mini");
+  it("defaults paid Auto conversation to Sol max and specialized turns to Luna", () => {
+    assert.equal(PEARL_CONVERSATION_MODEL, "openai/gpt-6.2-sol");
+    assert.equal(PEARL_CONVERSATION_REASONING, "max");
+    assert.equal(PEARL_SPECIALIZED_MODEL, "openai/gpt-6-luna");
+    assert.equal(PEARL_ROUTINE_MODEL, PEARL_SPECIALIZED_MODEL);
     assert.equal(PEARL_QUICK_MODEL, "openai/gpt-6.2-sol");
     assert.equal(PEARL_QUICK_REASONING, "medium");
-    assert.equal(PEARL_QUICK_FALLBACK, PEARL_CONVERSATION_MODEL);
+    assert.equal(PEARL_QUICK_FALLBACK, PEARL_SPECIALIZED_MODEL);
   });
 
   it("drops the US region pin on mini (ZDR only)", () => {
@@ -482,36 +489,36 @@ describe("pearl auto options", () => {
     assert.equal(PEARL_ROUTINE_GATEWAY_OPTIONS.disallowPromptTraining, true);
   });
 
-  it("covers mini, Small, Muse Spark, and Ultramarine with prod-grounded descriptions", () => {
-    assert.equal(PEARL_REASONING_MODEL, "thinkingmachines/inkling-2-small");
+  it("covers Sol and Luna with Auto descriptions", () => {
+    assert.equal(PEARL_REASONING_MODEL, PEARL_CONVERSATION_MODEL);
+    assert.equal(PEARL_DOCUMENT_MODEL, PEARL_CONVERSATION_MODEL);
     assert.deepEqual([...PEARL_AUTO_MODEL_IDS].sort(), [
-      "meta/muse-spark-open",
-      "paperinstruments/ultramarine-1-flash",
-      "thinkingmachines/inkling-2-mini",
-      "thinkingmachines/inkling-2-small",
+      "openai/gpt-6-luna",
+      "openai/gpt-6.2-sol",
     ]);
     assert.match(
-      PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_ROUTINE_MODEL],
-      /feelings|sitting-with|short factual/i,
-    );
-    assert.match(
-      PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_REASONING_MODEL],
-      /abstract|puzzles|proofs|math/i,
-    );
-    assert.match(
       PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_CONVERSATION_MODEL],
-      /judgment|nuance|drafting/i,
+      /conversation|planning|research|debugging/i,
     );
     assert.match(
-      PEARL_AUTO_OPTION_DESCRIPTIONS["paperinstruments/ultramarine-1-flash"],
-      /documents|diligence|research/i,
+      PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_SPECIALIZED_MODEL],
+      /classification|extraction|lookups|drafts|coding/i,
     );
   });
 
-  it("allowlists inkling-2-mini on the client picker", () => {
+  it("allowlists GPT 6 Luna on the client picker", () => {
+    assert.equal(CLIENT_MODEL_KEYS["gpt-6-luna"], "openai/gpt-6-luna");
+  });
+
+  it("maps Auto Sol max onto OpenAI effort because eve rejects max", () => {
+    const durable = toEveModelSelection(
+      resolvePinnedModelForStep([{ role: "user", content: "Hi Pearl!" }]),
+    );
+    assert.equal(durable.model, PEARL_CONVERSATION_MODEL);
+    assert.equal("reasoning" in durable, false);
     assert.equal(
-      CLIENT_MODEL_KEYS["inkling-2-mini"],
-      "thinkingmachines/inkling-2-mini",
+      durable.modelOptions?.providerOptions?.openai?.reasoningEffort,
+      "max",
     );
   });
 });
@@ -520,35 +527,41 @@ describe("balanced paid routing", () => {
   const route = (content: string) =>
     balancedRouteForMessages([{ role: "user", content }]);
 
-  it("uses Mini for routine chat and ordinary connected tools", () => {
+  it("uses Sol max for conversation and Luna for ordinary connected tools", () => {
     assert.deepEqual(route("Hello Pearl"), {
       kind: "selected",
-      model: PEARL_ROUTINE_MODEL,
-      reasoning: "low",
-      reason: "routine",
-      confidence: "high",
+      model: PEARL_CONVERSATION_MODEL,
+      reasoning: PEARL_CONVERSATION_REASONING,
+      reason: "nuanced_writing",
+      confidence: "medium",
     });
     assert.equal(route("What's on my calendar tomorrow?").kind, "selected");
     assert.equal(
       route("What's on my calendar tomorrow?").kind === "selected"
         ? route("What's on my calendar tomorrow?").model
         : null,
-      PEARL_ROUTINE_MODEL,
+      PEARL_SPECIALIZED_MODEL,
+    );
+    assert.equal(
+      route("What's on my calendar tomorrow?").kind === "selected"
+        ? route("What's on my calendar tomorrow?").reasoning
+        : null,
+      PEARL_SPECIALIZED_REASONING,
     );
   });
 
-  it("reserves stronger cheap models for clear reasoning, documents, and writing", () => {
+  it("reserves Sol max for reasoning, documents, and careful writing", () => {
     assert.equal(
       route("Prove this theorem step by step").kind === "selected"
         ? route("Prove this theorem step by step").model
         : null,
-      PEARL_REASONING_MODEL,
+      PEARL_CONVERSATION_MODEL,
     );
     assert.equal(
       route("Analyze this contract for diligence").kind === "selected"
         ? route("Analyze this contract for diligence").model
         : null,
-      PEARL_DOCUMENT_MODEL,
+      PEARL_CONVERSATION_MODEL,
     );
     assert.equal(
       route("Draft a careful launch memo").kind === "selected"
@@ -556,9 +569,15 @@ describe("balanced paid routing", () => {
         : null,
       PEARL_CONVERSATION_MODEL,
     );
+    assert.equal(
+      route("Draft a short reply").kind === "selected"
+        ? route("Draft a short reply").model
+        : null,
+      PEARL_SPECIALIZED_MODEL,
+    );
   });
 
-  it("returns an explicit ambiguous result for context-heavy prompts", () => {
+  it("defaults context-heavy conversation to Sol max", () => {
     const result = route(
       "I have been wondering about the relationship between cities and memory " +
         "for a while, across history, architecture, and personal association, " +
@@ -567,11 +586,12 @@ describe("balanced paid routing", () => {
         "depends on how personal recollection, public history, and physical space " +
         "should be weighted against each other over time.",
     );
-    assert.deepEqual(result, {
-      kind: "ambiguous",
-      reason: "ambiguous",
-      confidence: "low",
-    });
+    assert.equal(result.kind, "selected");
+    assert.equal(result.kind === "selected" ? result.model : null, PEARL_CONVERSATION_MODEL);
+    assert.equal(
+      result.kind === "selected" ? result.reasoning : null,
+      PEARL_CONVERSATION_REASONING,
+    );
   });
 
   it("keeps quick and durable high-confidence routes in parity", () => {
@@ -682,9 +702,13 @@ describe("resolvePinnedModelForStep", () => {
     delete process.env.PEARL_ROUTER_MODE;
     assert.equal(
       pearlRouteForStep([markerMessage("auto"), turn]).selection?.model,
-      PEARL_ROUTINE_MODEL,
+      PEARL_CONVERSATION_MODEL,
     );
-    assert.equal(pearlRouteForStep([turn]).selection?.model, PEARL_ROUTINE_MODEL);
+    assert.equal(
+      pearlRouteForStep([markerMessage("auto"), turn]).selection?.reasoning,
+      PEARL_CONVERSATION_REASONING,
+    );
+    assert.equal(pearlRouteForStep([turn]).selection?.model, PEARL_CONVERSATION_MODEL);
     assert.equal(
       pearlRouteForStep([markerMessage("gpt-6.2-sol"), turn]).selection?.model,
       PEARL_QUICK_MODEL,
@@ -695,10 +719,18 @@ describe("resolvePinnedModelForStep", () => {
     else process.env.PEARL_ROUTER_MODE = previousMode;
   });
 
-  it("uses low effort and Mini for unambiguous, self-contained turns", () => {
+  it("uses Sol max for conversation and Luna for self-contained lookups", () => {
     clearOverride();
+    const conversational = resolvePinnedModelForStep([
+      { role: "user", kind: "context.instruction", content: 'Client context:\n{"eveChatId":"abc","eveAgentMode":"agent"}' },
+      { role: "user", kind: "user", content: [{ type: "text", text: "Hi Pearl!" }] },
+    ]);
+    assert.equal(conversational.model, PEARL_CONVERSATION_MODEL);
+    assert.equal(conversational.reasoning, "max");
+    assert.equal(gatewayOf(conversational).zeroDataRetention, true);
+    assert.equal(gatewayOf(conversational).inferenceRegion?.geoRegion, "us");
+
     for (const content of [
-      "Hi Pearl!",
       "What is the capital of Portugal?",
       "What’s 17 + 8?",
       "How many minutes are in an hour?",
@@ -709,35 +741,44 @@ describe("resolvePinnedModelForStep", () => {
         { role: "user", kind: "context.instruction", content: 'Client context:\n{"eveChatId":"abc","eveAgentMode":"agent"}' },
         { role: "user", kind: "user", content: [{ type: "text", text: content }] },
       ]);
-      assert.equal(selection.model, PEARL_ROUTINE_MODEL);
+      assert.equal(selection.model, PEARL_SPECIALIZED_MODEL, content);
       assert.equal(selection.reasoning, "low", content);
       assert.equal(gatewayOf(selection).zeroDataRetention, true);
-      assert.equal(gatewayOf(selection).inferenceRegion, undefined);
+      assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
     }
   });
 
-  it("uses stronger effort for ambiguity and hard reasoning while keeping routine tools cheap", () => {
+  it("uses Sol max for conversation and hard reasoning, and Luna for scoped tools", () => {
     clearOverride();
     const first = { role: "user", content: "What is the capital of Portugal?" };
     for (const content of [
       "why?", "Which river flows through it?", "What’s the capital of that country?",
       "Who wrote this?", "Compare both offers", "Prove P=NP",
-    ]) {
-      assert.equal(resolvePinnedModelForStep([first, { role: "user", content }]).reasoning, "medium", content);
-    }
-    for (const content of [
       "the playfulness", "Why do I keep pulling away?", "I'm sad.",
-      "What do I actually think now?", "What's on my calendar?",
-      "Search for flights", "What is entropy?",
-      "What do you remember about me?",
+      "What do I actually think now?",
       "What is the capital of Portugal? Explain the history.",
     ]) {
-      assert.equal(resolvePinnedModelForStep([first, { role: "user", content }]).reasoning, "low", content);
+      const selection = resolvePinnedModelForStep([first, { role: "user", content }]);
+      assert.equal(selection.model, PEARL_CONVERSATION_MODEL, content);
+      assert.equal(selection.reasoning, "max", content);
+    }
+    for (const content of [
+      "What's on my calendar?",
+      "Search for flights", "What is entropy?",
+      "What do you remember about me?",
+    ]) {
+      const selection = resolvePinnedModelForStep([first, { role: "user", content }]);
+      assert.equal(selection.model, PEARL_SPECIALIZED_MODEL, content);
+      assert.equal(selection.reasoning, "low", content);
     }
     assert.equal(resolvePinnedModelForStep([
       { role: "user", content: 'Client context:\n{"eveProjectId":"p"}' }, first,
-    ]).reasoning, "medium");
-    assert.equal(resolvePinnedModelForStep([first, { role: "tool", content: [] }]).reasoning, "low");
+    ]).model, PEARL_CONVERSATION_MODEL);
+    assert.equal(resolvePinnedModelForStep([
+      { role: "user", content: 'Client context:\n{"eveProjectId":"p"}' }, first,
+    ]).reasoning, "max");
+    assert.equal(resolvePinnedModelForStep([first, { role: "tool", content: [] }]).model, PEARL_SPECIALIZED_MODEL);
+    assert.equal(resolvePinnedModelForStep([first, { role: "user", kind: "task.result", content: "hi" }]).model, PEARL_SPECIALIZED_MODEL);
     assert.equal(resolvePinnedModelForStep([first, { role: "user", kind: "task.result", content: "hi" }]).reasoning, "low");
   });
 
@@ -787,8 +828,8 @@ describe("resolvePinnedModelForStep", () => {
       resolvePinnedModelForStep([
         { role: "user", content: `{"${THINKING_LEVEL_MARKER}":"high"}` },
         simple,
-      ]).reasoning,
-      "low",
+      ]).model,
+      PEARL_SPECIALIZED_MODEL,
     );
   });
 
@@ -799,7 +840,7 @@ describe("resolvePinnedModelForStep", () => {
     for (const content of [[media], [{ type: "text", text: "2 + 2" }, media]]) {
       const history = [first, { role: "user", content }];
       assert.equal(latestUserText(history), content.length === 1 ? "" : "2 + 2");
-      assert.equal(resolvePinnedModelForStep(history).reasoning, "medium");
+      assert.equal(resolvePinnedModelForStep(history).reasoning, "max");
       assert.ok(shouldExposeAnalysisSurface(history));
     }
     assert.equal(latestUserText([
@@ -821,6 +862,7 @@ describe("resolvePinnedModelForStep", () => {
     assert.ok(shouldExposeToolSurface(history));
     assert.ok(shouldExposeAnalysisSurface(history));
     assert.ok(shouldExposeImageSurface(history));
+    assert.equal(pearlRouteForStep([...history, { role: "user", content: "2+2" }]).selection?.model, PEARL_SPECIALIZED_MODEL);
     assert.equal(pearlRouteForStep([...history, { role: "user", content: "2+2" }]).selection?.reasoning, "low");
   });
 });
@@ -842,7 +884,7 @@ describe("usesCoderRouter", () => {
     process.env.PEARL_ENABLE_CODER_ROUTER = "1";
     assert.equal(usesCoderRouter([]), true);
     assert.equal(usesCoderRouter([markerMessage("auto")]), true);
-    assert.equal(usesCoderRouter([markerMessage("gpt-6.2-sol")]), true);
+    assert.equal(usesCoderRouter([markerMessage("gpt-6.2-sol")]), false);
     assert.equal(usesCoderRouter([markerMessage("deepseek-v4.1-flash")]), false);
     assert.equal(usesCoderRouter([markerMessage("gemini-4-neon-high")]), false);
     if (previous === undefined) delete process.env.PEARL_ENABLE_CODER_ROUTER;

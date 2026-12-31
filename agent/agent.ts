@@ -10,7 +10,7 @@ export {
 } from "./gateway-policy.ts";
 
 // AGENT_MODEL_OVERRIDE lets experiments (evals, model comparisons) swap the
-// model without editing the agent; production defaults to adaptive Sol.
+// model without editing the agent; production defaults to Auto (Sol / Luna).
 // It wins over the client picker so experiments stay pinned.
 // (Set in evals.config.ts or the shell when needed.)
 

@@ -135,7 +135,7 @@ export type QuickPathTurnResult = {
 
 export type QuickModelSelection = {
   readonly modelId: string;
-  readonly reasoning: "low" | "medium" | "high" | undefined;
+  readonly reasoning: "low" | "medium" | "high" | "max" | undefined;
   readonly modelKey: string;
   readonly source: "free" | "override" | "pinned" | "balanced" | "fallback";
   readonly routeReason?: string;
@@ -439,7 +439,7 @@ export async function runQuickPathTurn(
           };
 
   const maxOutputTokens =
-    quickReasoning === "high"
+    quickReasoning === "high" || quickReasoning === "max"
       ? 8192
       : quickReasoning === "medium" || pinnedModel || overrideId
         ? 4096

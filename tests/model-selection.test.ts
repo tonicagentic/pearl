@@ -159,17 +159,17 @@ describe("resolvePinnedModelForStep", () => {
     };
   }
 
-  it("keeps Sol as the catalog default while routing unpinned traffic cheaply", () => {
+  it("keeps Sol as the pinned catalog default while routing unpinned Auto to Sol max", () => {
     clearOverride();
     assert.equal(DEFAULT_MODEL, "openai/gpt-6.2-sol");
     assert.equal(DEFAULT_MODEL_REASONING, "medium");
     assert.equal(CLIENT_MODEL_REASONING["gpt-6.2-sol"], "medium");
     const selection = resolvePinnedModelForStep([]);
-    assert.equal(selection.model, "thinkingmachines/inkling-2-mini");
-    assert.equal(selection.reasoning, "low");
+    assert.equal(selection.model, "openai/gpt-6.2-sol");
+    assert.equal(selection.reasoning, "max");
     assert.equal(gatewayOf(selection).zeroDataRetention, true);
     assert.equal(gatewayOf(selection).disallowPromptTraining, true);
-    assert.equal(gatewayOf(selection).inferenceRegion, undefined);
+    assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
   });
 
   it("distinguishes explicit auto marker from missing marker", () => {
@@ -200,7 +200,7 @@ describe("resolvePinnedModelForStep", () => {
   it("treats an old picker key as unpinned balanced traffic", () => {
     clearOverride();
     const selection = resolvePinnedModelForStep([markerMessage("gpt-6-sol")]);
-    assert.equal(selection.model, "thinkingmachines/inkling-2-mini");
+    assert.equal(selection.model, "openai/gpt-6.2-sol");
     assert.equal(gatewayOf(selection).zeroDataRetention, true);
   });
 
@@ -224,8 +224,9 @@ describe("resolvePinnedModelForStep", () => {
 
 describe("composer model lists", () => {
   it("uses the same default and allowlisted options on web and mobile", () => {
-    assert.equal(WEB_DEFAULT_KEY, DEFAULT_CLIENT_MODEL_KEY);
+    assert.equal(WEB_DEFAULT_KEY, AUTO_MODEL_KEY);
     assert.equal(MOBILE_DEFAULT_KEY, WEB_DEFAULT_KEY);
+    assert.equal(DEFAULT_CLIENT_MODEL_KEY, "gpt-6.2-sol");
     assert.deepEqual(MOBILE_MODELS, WEB_MODELS);
     assert.deepEqual(MOBILE_SECTIONS, WEB_SECTIONS);
     const pinKeys = WEB_MODELS.map((model) => model.key).filter(

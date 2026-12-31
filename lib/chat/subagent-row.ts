@@ -33,6 +33,7 @@ const MODEL_LABEL_BY_ID: Readonly<Record<string, string>> = {
   "thinkingmachines/inkling-2-small": "Inkling 2 Small",
   "openai/gpt-6.1-sol": "GPT 6.1 Sol",
   "openai/gpt-6.2-sol": "GPT 6.2 Sol",
+  "openai/gpt-6-luna": "GPT 6 Luna",
   "anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5",
   "anthropic/claude-opus-5.5": "Claude Opus 5.5",
   "zai/glm-5.3-flash": "GLM 5.3 Flash",

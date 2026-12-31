@@ -32,7 +32,7 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
     id: "auto",
     title: "Auto",
     description:
-      "Routes each turn for speed and cost: Inkling Mini for routine chat, Inkling Small for abstract reasoning, Muse Spark for harder judgment, Ultramarine for documents.",
+      "GPT 6.2 Sol at max effort for conversation, planning, and hard work. GPT 6 Luna for tightly scoped lookups, drafts, and spec'd coding.",
     models: [{ key: "auto", label: "Auto", company: "Pearl" }],
   },
   {
@@ -40,6 +40,7 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
     title: "Daily Driver",
     models: [
       { key: "gpt-6.2-sol", label: "GPT 6.2 Sol", company: "OpenAI" },
+      { key: "gpt-6-luna", label: "GPT 6 Luna", company: "OpenAI" },
       {
         key: "claude-sonnet-5.5",
         label: "Claude Sonnet 5.5",
@@ -102,7 +103,7 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
 export const COMPOSER_MODELS: readonly ComposerModel[] =
   COMPOSER_MODEL_SECTIONS.flatMap((section) => section.models);
 
-export const DEFAULT_MODEL_KEY = "gpt-6.2-sol";
+export const DEFAULT_MODEL_KEY = "auto";
 
 // Image models are a second radio group — selecting one must not replace the
 // chat model. Keys match agent/model-selection.ts.
@@ -138,7 +139,7 @@ export const VECTOR_MODELS: readonly ComposerModel[] =
 
 export const DEFAULT_VECTOR_MODEL_KEY = VECTOR_MODELS[0].key;
 
-// A missing choice displays Sol but leaves the server's adaptive default active.
+// A missing choice displays Auto but leaves the server's adaptive default active.
 let selectedKey: string | undefined;
 let selectionRevision = 0;
 let saveSelection: ((key: string) => Promise<void>) | undefined;

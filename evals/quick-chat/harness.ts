@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import {
   PEARL_QUICK_MODEL,
-  PEARL_ROUTINE_MODEL,
 } from "@/agent/model-router";
 import {
   AUTO_MODEL_KEY,
@@ -12,6 +11,7 @@ import {
   resolveClientModelKey,
 } from "@/agent/model-selection";
 import {
+  resolveQuickModelSelection,
   runQuickPathTurn,
   type QuickHistoryMessage,
 } from "@/lib/chat/quick-path-runner";
@@ -204,10 +204,17 @@ export async function runQuickScenario(
   const startedAt = new Date().toISOString();
   const explicitAuto = options.modelKey === AUTO_MODEL_KEY;
   const pinned = resolveClientModelKey(options.modelKey);
+  const autoSelection = explicitAuto
+    ? resolveQuickModelSelection({
+        messages: [{ role: "user", content: scenario.turns[0]?.user ?? "" }],
+        modelKey: AUTO_MODEL_KEY,
+      })
+    : null;
   const resolvedModelId =
     options.modelIdOverride?.trim() ||
     pinned?.model ||
-    (explicitAuto ? PEARL_ROUTINE_MODEL : PEARL_QUICK_MODEL);
+    autoSelection?.modelId ||
+    PEARL_QUICK_MODEL;
   const resolvedModelKey =
     options.modelIdOverride?.trim() ||
     pinned?.key ||

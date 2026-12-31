@@ -139,6 +139,13 @@ export const LANGUAGE_MODEL_TOKEN_RATES: Readonly<
     cacheReadMicrosPerMillion: 100_000,
     cacheWriteMicrosPerMillion: 2_500_000,
   },
+  // openai — $0.10 / $0.50 / $0.01 cache read / $0.125 cache write
+  "openai/gpt-6-luna": {
+    inputMicrosPerMillion: 100_000,
+    outputMicrosPerMillion: 500_000,
+    cacheReadMicrosPerMillion: 10_000,
+    cacheWriteMicrosPerMillion: 125_000,
+  },
   // anthropic — $2 / $10 / $0.10 cache read / $2.50 cache write
   "anthropic/claude-sonnet-5.5": {
     inputMicrosPerMillion: 2_000_000,

@@ -72,7 +72,7 @@ function orderModelsByFamily(
 
 /**
  * Composer model switcher trigger + simplified bottom sheet.
- * Rendered in the composer open state; defaults to GPT 6.2 Sol.
+ * Rendered in the composer open state; defaults to Auto.
  */
 export function ComposerModelPicker({
   disabled = false,

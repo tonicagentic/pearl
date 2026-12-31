@@ -114,13 +114,15 @@ describe("ComposerModelPicker", () => {
     }
   });
 
-  it("defaults to GPT 6.2 Sol and switches between Auto, GPT 6.2 Sol, GPT 6.3 Astra, and Gemini 4 Neon High", async () => {
+  it("defaults to Auto and switches between Auto, GPT 6.2 Sol, GPT 6 Luna, GPT 6.3 Astra, and Gemini 4 Neon High", async () => {
     await render(<ComposerModelPicker />);
 
-    const trigger = screen.getByRole("button", { name: "Model: GPT 6.2 Sol" });
+    const trigger = screen.getByRole("button", { name: "Model: Auto" });
     await fireEvent.press(trigger);
     expect(mockPresent).toHaveBeenCalledTimes(1);
 
+    expect(screen.getByText("GPT 6.2 Sol")).toBeTruthy();
+    expect(screen.getByText("GPT 6 Luna")).toBeTruthy();
     expect(screen.getByText("GPT 6.3 Astra")).toBeTruthy();
     expect(screen.getByText("Gemini 4 Neon High")).toBeTruthy();
     expect(screen.getByText("Claude Sonnet 5.5")).toBeTruthy();

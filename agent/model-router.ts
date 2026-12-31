@@ -22,7 +22,6 @@ import { profileLane } from "./lib/work-profile.ts";
 import { resolveWorkProfile } from "./lib/resolve-work-profile.ts";
 import { resolveCoderModel } from "./lib/coder/model-router.ts";
 import {
-  DEFAULT_CLIENT_MODEL_KEY,
   DEFAULT_MODEL,
   DEFAULT_MODEL_REASONING,
   isExplicitAutoSelection,
@@ -35,28 +34,36 @@ import {
 /**
  * Parent Pearl model routing.
  *
- * Precedence: AGENT_MODEL_OVERRIDE → pinned client picker key → balanced route.
+ * Precedence: AGENT_MODEL_OVERRIDE → pinned client picker key → Auto route.
+ * Paid Auto uses GPT 6.2 Sol at max effort for conversation and hard work,
+ * and GPT 6 Luna for tightly scoped, latency-sensitive turns.
  * `PEARL_ROUTER_MODE=sol` is the rollback path for unpinned paid traffic.
  * Tool surfaces stay on pearl-lane heuristics (setPearlLane).
  */
 
 export type { PearlLane };
 
-/** Routine Auto option / Auto fallback — feelings, lookups, short answers, explain. */
-export const PEARL_ROUTINE_MODEL = "thinkingmachines/inkling-2-mini";
+export type AutoModelReasoning = ClientModelReasoning | "max";
 
-/** Abstract reasoning Auto option — puzzles, proofs, math, and multi-step conceptual turns. */
-export const PEARL_REASONING_MODEL = "thinkingmachines/inkling-2-small";
+/** Paid Auto conversational / hard-work default. */
+export const PEARL_CONVERSATION_MODEL = DEFAULT_MODEL;
+export const PEARL_CONVERSATION_REASONING: AutoModelReasoning = "max";
+/** Paid Auto specialized model for tightly scoped, latency-sensitive turns. */
+export const PEARL_SPECIALIZED_MODEL = "openai/gpt-6-luna";
+export const PEARL_SPECIALIZED_REASONING: ClientModelReasoning = "low";
+/** @deprecated Use PEARL_SPECIALIZED_MODEL. Kept for call sites that still import the old name. */
+export const PEARL_ROUTINE_MODEL = PEARL_SPECIALIZED_MODEL;
+/** @deprecated Paid Auto now uses Sol for abstract reasoning. */
+export const PEARL_REASONING_MODEL = PEARL_CONVERSATION_MODEL;
+/** @deprecated Paid Auto now uses Sol for documents and research. */
+export const PEARL_DOCUMENT_MODEL = PEARL_CONVERSATION_MODEL;
 
 /** Quick path defaults to GPT 6.2 Sol with medium thinking effort. */
 export const PEARL_QUICK_MODEL = DEFAULT_MODEL;
 export const PEARL_QUICK_REASONING: ClientModelReasoning =
   DEFAULT_MODEL_REASONING;
-/** Harder conversation Auto option and quick-path fallback. */
-export const PEARL_CONVERSATION_MODEL = "meta/muse-spark-open";
-export const PEARL_QUICK_FALLBACK = PEARL_CONVERSATION_MODEL;
-/** Long-document and research synthesis model. */
-export const PEARL_DOCUMENT_MODEL = "paperinstruments/ultramarine-1-flash";
+/** Quick-path fallback when Sol is unavailable. */
+export const PEARL_QUICK_FALLBACK = PEARL_SPECIALIZED_MODEL;
 
 /** Free-account models covered by Vercel Token Pass. */
 export const PEARL_FREE_MODELS = {
@@ -83,12 +90,20 @@ const DYNAMIC = Symbol.for("eve.dynamic");
 
 export type AutoSelection = {
   readonly model: string;
-  readonly reasoning?: "low" | "medium" | "high";
+  readonly reasoning?: AutoModelReasoning;
   readonly modelOptions?: {
     readonly providerOptions?: {
       readonly gateway?: JsonObject;
+      readonly openai?: JsonObject;
     };
   };
+};
+
+/** Selection eve can accept: `max` is requested via OpenAI provider options. */
+export type EveModelSelection = {
+  readonly model: string;
+  readonly reasoning?: ClientModelReasoning;
+  readonly modelOptions?: AutoSelection["modelOptions"];
 };
 
 export type PearlRouteReason =
@@ -103,7 +118,7 @@ export type BalancedRouteDecision =
   | {
       readonly kind: "selected";
       readonly model: string;
-      readonly reasoning: ClientModelReasoning;
+      readonly reasoning: AutoModelReasoning;
       readonly reason: Exclude<PearlRouteReason, "ambiguous">;
       readonly confidence: "high" | "medium";
     }
@@ -117,14 +132,83 @@ const HARD_REASONING_CUES =
   /\b(prove|proof|theorem|formal logic|logical proof|derive|derivation|puzzle|olympiad|complexity class|p\s*=\s*np|np[- ]complete|step[- ]by[- ]step reasoning|multi[- ]step conceptual)\b/i;
 const DOCUMENT_ANALYSIS_CUES =
   /\b(summarize|analyse|analyze|diligence|contract|research|lead list|lead gen|prospecting|ideal customer|\bICP\b|market size|competitive landscape)\b/i;
+const SOL_DEPTH_CUES =
+  /\b(architecture|debug(?:ging)?|root[- ]cause|hard bug|planning|plan this|multi[- ]step|research|strategy|trade[- ]?offs?)\b/i;
 const NUANCED_CONVERSATION_CUES =
-  /\b(draft|rewrite|revise|help me write|tone|voice|essay|blog post|i(?:'m| am) sad|i feel|feeling|pulling away|what do i actually think|sit with|playfulness)\b/i;
+  /\b(tone|voice|essay|blog post|i(?:'m| am) sad|i feel|feeling|pulling away|what do i actually think|sit with|playfulness|careful)\b/i;
+const CONVERSATIONAL_CUES =
+  /^(hi|hello|hey|thanks|thank you|how are you|good morning|good night)\b/i;
+const TIGHT_SCOPE_CUES =
+  /^(reply with\b|[\d\s+\-*/().=]+$)/i;
+const EXPLAIN_CUES = /\b(explain|history|why|compare|discuss)\b/i;
+const SHORT_DRAFT_CUES =
+  /\b(draft|rewrite|revise|help me write|write (?:a |an |the |my )?(?:note|reply|email|message|caption|subject))\b/i;
+const LUNA_SPECIALIZED_CUES =
+  /\b(classif(?:y|ication)|extract(?:ion)?|parse|lookup|look\s*up|one[- ]liner|as json|to json|csv|regex|rename|typo|implement|write (?:a |an )?(?:function|method|script)|unit tests?|spec(?:['’]?d|ification)? coding)\b/i;
+const FACTUAL_QUESTION_CUES =
+  /^(what|who|when|where|which|how many|how much|how long|is|are|does|do|can|could|reply with)\b/i;
 const CONTEXT_REFERENCE_CUES =
   /\b(it|this|that|these|those|they|them|its|above|same|why|which|country|document|email|letter|file|both|first|second|last|next)\b/i;
 
+function conversationRoute(
+  reason: Exclude<PearlRouteReason, "ambiguous" | "tools" | "routine">,
+  confidence: "high" | "medium" = "high",
+): BalancedRouteDecision {
+  return {
+    kind: "selected",
+    model: PEARL_CONVERSATION_MODEL,
+    reasoning: PEARL_CONVERSATION_REASONING,
+    reason,
+    confidence,
+  };
+}
+
+function specializedRoute(
+  reason: "tools" | "routine",
+): BalancedRouteDecision {
+  return {
+    kind: "selected",
+    model: PEARL_SPECIALIZED_MODEL,
+    reasoning: PEARL_SPECIALIZED_REASONING,
+    reason,
+    confidence: "high",
+  };
+}
+
+function lunaSpecializedTurn(
+  latest: string,
+  lane: PearlLane | null,
+): boolean {
+  if (!latest) return false;
+  if (
+    HARD_REASONING_CUES.test(latest) ||
+    DOCUMENT_ANALYSIS_CUES.test(latest) ||
+    SOL_DEPTH_CUES.test(latest) ||
+    NUANCED_CONVERSATION_CUES.test(latest) ||
+    lane === "analysis"
+  ) {
+    return false;
+  }
+  if (lane === "tools" || LUNA_SPECIALIZED_CUES.test(latest)) return true;
+  if (
+    SHORT_DRAFT_CUES.test(latest) &&
+    latest.length < 400 &&
+    !NUANCED_CONVERSATION_CUES.test(latest)
+  ) {
+    return true;
+  }
+  if (CONVERSATIONAL_CUES.test(latest) || EXPLAIN_CUES.test(latest)) return false;
+  if (TIGHT_SCOPE_CUES.test(latest.trim())) return true;
+  return (
+    lane === "voice" &&
+    (FACTUAL_QUESTION_CUES.test(latest) || latest.includes("?"))
+  );
+}
+
 /**
- * Cheap-first routing for paid, unpinned traffic. This function is pure so
- * quick chat, durable eve turns, tests, and offline reports share one policy.
+ * Paid Auto routing. Sol at max effort is the conversational default; Luna
+ * handles tightly scoped, latency-sensitive work. Pure so quick chat, durable
+ * eve turns, tests, and offline reports share one policy.
  */
 export function balancedRouteForMessages(
   messages: ScannedMessageLike,
@@ -157,57 +241,32 @@ export function balancedRouteForMessages(
   });
   const lane = contextSensitive ? null : classifyPearlHeuristic(latest);
 
-  if (HARD_REASONING_CUES.test(latest)) {
-    return {
-      kind: "selected",
-      model: PEARL_REASONING_MODEL,
-      reasoning: "medium",
-      reason: "hard_reasoning",
-      confidence: "high",
-    };
+  if (HARD_REASONING_CUES.test(latest) || SOL_DEPTH_CUES.test(latest)) {
+    return conversationRoute("hard_reasoning");
+  }
+  if (lane === "analysis" || DOCUMENT_ANALYSIS_CUES.test(latest) || contextSensitive) {
+    return conversationRoute("document_analysis");
+  }
+  if (CONTEXT_REFERENCE_CUES.test(latest) && lane !== "tools") {
+    return conversationRoute("nuanced_writing", "medium");
+  }
+  if (lunaSpecializedTurn(latest, lane)) {
+    return specializedRoute(lane === "tools" ? "tools" : "routine");
   }
   if (
     lane === "think" ||
-    (NUANCED_CONVERSATION_CUES.test(latest) &&
-      !DOCUMENT_ANALYSIS_CUES.test(latest) &&
-      latest.length < 1_200)
+    NUANCED_CONVERSATION_CUES.test(latest) ||
+    CONVERSATIONAL_CUES.test(latest)
   ) {
-    return {
-      kind: "selected",
-      model: PEARL_CONVERSATION_MODEL,
-      reasoning: "low",
-      reason: "nuanced_writing",
-      confidence: "medium",
-    };
+    return conversationRoute("nuanced_writing", "medium");
   }
-  if (lane === "analysis") {
-    return {
-      kind: "selected",
-      model: PEARL_DOCUMENT_MODEL,
-      reasoning: "medium",
-      reason: "document_analysis",
-      confidence: "high",
-    };
-  }
-  if (CONTEXT_REFERENCE_CUES.test(latest)) {
-    return { kind: "ambiguous", reason: "ambiguous", confidence: "low" };
-  }
-  if (lane === "tools" || lane === "voice") {
-    return {
-      kind: "selected",
-      model: PEARL_ROUTINE_MODEL,
-      reasoning: "low",
-      reason: lane === "tools" ? "tools" : "routine",
-      confidence: "high",
-    };
-  }
-  return { kind: "ambiguous", reason: "ambiguous", confidence: "low" };
+  return conversationRoute("nuanced_writing", "medium");
 }
 
 function selectionWithGateway(
   model: string,
   gateway: JsonObject,
-  reasoning: ClientModelReasoning = "low",
+  reasoning: AutoModelReasoning = "low",
 ): AutoSelection {
   return {
     model,
@@ -215,6 +274,33 @@ function selectionWithGateway(
     modelOptions: {
       providerOptions: {
         gateway,
+        ...(reasoning === "max"
+          ? { openai: { reasoningEffort: "max" } }
+          : {}),
+      },
+    },
+  };
+}
+
+/** eve rejects AI SDK `max`; request Sol max through OpenAI's native effort. */
+export function toEveModelSelection(selection: AutoSelection): EveModelSelection {
+  if (selection.reasoning !== "max") {
+    return {
+      model: selection.model,
+      ...(selection.reasoning ? { reasoning: selection.reasoning } : {}),
+      ...(selection.modelOptions ? { modelOptions: selection.modelOptions } : {}),
+    };
+  }
+  const { reasoning: _reasoning, ...rest } = selection;
+  return {
+    ...rest,
+    modelOptions: {
+      providerOptions: {
+        ...selection.modelOptions?.providerOptions,
+        openai: {
+          ...selection.modelOptions?.providerOptions?.openai,
+          reasoningEffort: "max",
+        },
       },
     },
   };
@@ -224,48 +310,39 @@ export function tokenPassSelection(
   model: (typeof PEARL_FREE_MODELS)[keyof typeof PEARL_FREE_MODELS],
   reasoning: ClientModelReasoning,
   tags: readonly string[],
-): AutoSelection {
-  return selectionWithGateway(
-    model,
-    {
-      ...TOKEN_PASS_GATEWAY_OPTIONS,
-      tags: [...tags],
-    },
-    reasoning,
+): EveModelSelection {
+  return toEveModelSelection(
+    selectionWithGateway(
+      model,
+      {
+        ...TOKEN_PASS_GATEWAY_OPTIONS,
+        tags: [...tags],
+      },
+      reasoning,
+    ),
   );
 }
 
 function unwrapDynamic(
   sentinel: unknown,
-): (ctx: DynamicModelContext) => Promise<AutoSelection> | AutoSelection {
+): (ctx: DynamicModelContext) => Promise<EveModelSelection> | EveModelSelection {
   const fn = (sentinel as Record<symbol, unknown>)[DYNAMIC];
   if (typeof fn !== "function") {
     throw new Error("Expected eve auto()/defineDynamic sentinel");
   }
   return fn as (
     ctx: DynamicModelContext,
-  ) => Promise<AutoSelection> | AutoSelection;
+  ) => Promise<EveModelSelection> | EveModelSelection;
 }
 
-/** Descriptions Decide reads — grounded in prod chat mix (feelings / lookup / explain vs build). */
+/** Descriptions Decide reads if a paid Auto turn still falls through to eve auto(). */
 export const PEARL_AUTO_OPTION_DESCRIPTIONS = {
-  [PEARL_ROUTINE_MODEL]:
-    "Default Pearl: light conversation, brief mood shares, short factual " +
-    "answers with search, everyday explanations, mail/calendar lookups — " +
-    "fast and cheap. Prefer this for most turns.",
-  [PEARL_REASONING_MODEL]:
-    "Abstract reasoning without a source document: puzzles, proofs, math, " +
-    "formal logic, conceptual what-ifs, and multi-step problems that need " +
-    "careful thought. Prefer this when the question is a reasoning task, " +
-    "not everyday chat, personal drafting, or a long document.",
   [PEARL_CONVERSATION_MODEL]:
-    "Harder judgment, careful multi-step reasoning, drafting, or emotional " +
-    "sit-with turns where a quiet accompanying voice matters — plain " +
-    "reflection without therapist/person-performing care, when nuance beats " +
-    "speed.",
-  [PEARL_DOCUMENT_MODEL]:
-    "Long documents, diligence, research synthesis, lead/ICP analysis, and " +
-    "other professional knowledge work on pasted or fetched material.",
+    "Default Pearl: conversation, feelings, planning, research, documents, " +
+    "architecture, hard debugging, and any turn that needs deep reasoning.",
+  [PEARL_SPECIALIZED_MODEL]:
+    "High-volume, latency-sensitive, tightly scoped work: classification, " +
+    "extraction, routing, lookups, short drafts, and spec'd coding.",
 } as const;
 
 export const PEARL_AUTO_MODEL_IDS = Object.keys(
@@ -277,10 +354,16 @@ export const PEARL_AUTO_MODEL_IDS = Object.keys(
  * Exported so tests can assert option coverage without running Decide.
  */
 export const pearlAutoModel = auto({
-  fallback: selectionWithGateway(PEARL_ROUTINE_MODEL, {
-    ...PEARL_ROUTINE_GATEWAY_OPTIONS,
-    tags: ["agent:pearl", "auto:fallback"],
-  }),
+  fallback: toEveModelSelection(
+    selectionWithGateway(
+      PEARL_CONVERSATION_MODEL,
+      {
+        ...GATEWAY_PROVIDER_OPTIONS,
+        tags: ["agent:pearl", "auto:fallback"],
+      },
+      PEARL_CONVERSATION_REASONING,
+    ),
+  ),
   modelOptions: {
     providerOptions: {
       gateway: {
@@ -290,56 +373,28 @@ export const pearlAutoModel = auto({
     },
   },
   options: {
-    [PEARL_ROUTINE_MODEL]: {
-      description: PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_ROUTINE_MODEL],
-      model: PEARL_ROUTINE_MODEL,
-      reasoning: "low",
-      modelOptions: {
-        providerOptions: {
-          gateway: {
-            ...PEARL_ROUTINE_GATEWAY_OPTIONS,
-            tags: ["agent:pearl", "auto:mini"],
-          },
-        },
-      },
-    },
-    [PEARL_REASONING_MODEL]: {
-      description: PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_REASONING_MODEL],
-      model: PEARL_REASONING_MODEL,
-      reasoning: "medium",
-      modelOptions: {
-        providerOptions: {
-          gateway: {
-            ...PEARL_ROUTINE_GATEWAY_OPTIONS,
-            tags: ["agent:pearl", "auto:inkling-small"],
-          },
-        },
-      },
-    },
     [PEARL_CONVERSATION_MODEL]: {
       description: PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_CONVERSATION_MODEL],
-      model: PEARL_CONVERSATION_MODEL,
-      reasoning: "low",
+      ...toEveModelSelection(
+        selectionWithGateway(
+          PEARL_CONVERSATION_MODEL,
+          {
+            ...GATEWAY_PROVIDER_OPTIONS,
+            tags: ["agent:pearl", "auto:sol"],
+          },
+          PEARL_CONVERSATION_REASONING,
+        ),
+      ),
+    },
+    [PEARL_SPECIALIZED_MODEL]: {
+      description: PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_SPECIALIZED_MODEL],
+      model: PEARL_SPECIALIZED_MODEL,
+      reasoning: PEARL_SPECIALIZED_REASONING,
       modelOptions: {
         providerOptions: {
           gateway: {
             ...GATEWAY_PROVIDER_OPTIONS,
-            tags: ["agent:pearl", "auto:muse-spark"],
-          },
-        },
-      },
-    },
-    [PEARL_DOCUMENT_MODEL]: {
-      description:
-        PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_DOCUMENT_MODEL],
-      model: PEARL_DOCUMENT_MODEL,
-      reasoning: "medium",
-      // Ultramarine often lacks a catalog US zone pin; ZDR only.
-      modelOptions: {
-        providerOptions: {
-          gateway: {
-            ...GATEWAY_ZDR_PROVIDER_OPTIONS,
-            tags: ["agent:pearl", "auto:ultramarine"],
+            tags: ["agent:pearl", "auto:luna"],
           },
         },
       },
@@ -355,8 +410,7 @@ export { latestUserTextFromMessages as latestUserText } from "./lib/lane-tools.t
 export function gatewayPolicyForPinnedModel(model: string) {
   // Mini, Small, and Ultramarine lack a reliable US zone pin in the catalog.
   if (
-    model === PEARL_ROUTINE_MODEL ||
-    model === PEARL_REASONING_MODEL ||
+    model.startsWith("thinkingmachines/inkling-2-") ||
     model.startsWith("paperinstruments/ultramarine")
   ) {
     return { ...PEARL_ROUTINE_GATEWAY_OPTIONS };
@@ -366,7 +420,7 @@ export function gatewayPolicyForPinnedModel(model: string) {
 
 function pinnedSelection(
   model: string,
-  reasoning: ClientModelReasoning = "low",
+  reasoning: AutoModelReasoning = "low",
 ) {
   return selectionWithGateway(model, gatewayPolicyForPinnedModel(model), reasoning);
 }
@@ -394,7 +448,7 @@ function balancedSelection(route: Extract<BalancedRouteDecision, { kind: "select
  */
 export function freeTierSelectionForMessages(
   messages: ScannedMessageLike,
-): AutoSelection {
+): EveModelSelection {
   const { lane, simple } = turnSignals(messages);
   const latest = latestUserTextFromMessages(messages);
   const documentOrCode =
@@ -418,16 +472,14 @@ export function freeTierSelectionForMessages(
 }
 
 /**
- * Code turns use the Code router unless the composer pinned a model other
- * than the default. The picker sends the default Sol key on ordinary sends.
+ * Code turns use the Code router unless the composer pinned a specific model.
+ * Auto and an unpicked default both stay on Auto / Code routing.
  */
 export function usesCoderRouter(messages: ScannedMessageLike): boolean {
   if (process.env.PEARL_ENABLE_CODER_ROUTER !== "1") return false;
   if (process.env.AGENT_MODEL_OVERRIDE?.trim()) return false;
   if (isExplicitAutoSelection(messages)) return true;
-  const pinned = readClientModelPreference(messages);
-  if (!pinned) return true;
-  return pinned.key === DEFAULT_CLIENT_MODEL_KEY;
+  return !readClientModelPreference(messages);
 }
 
 function autoRouterEnabled(): boolean {
@@ -498,7 +550,13 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
   };
 }
 
-export async function resolvePearlModel(ctx: DynamicModelContext) {
+export async function resolvePearlModel(
+  ctx: DynamicModelContext,
+): Promise<EveModelSelection> {
+  return toEveModelSelection(await routePearlModel(ctx));
+}
+
+async function routePearlModel(ctx: DynamicModelContext) {
   const messages = await ctx.messages();
   const principalId =
     ctx.session.auth.current?.principalId ??
