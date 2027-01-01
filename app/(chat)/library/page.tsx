@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
-import { list } from "@vercel/blob";
 import { Loader2Icon } from "@/components/ui/icons";
 
 import { artifactsPrefix } from "@/agent/lib/artifacts";
@@ -10,6 +9,7 @@ import { listAllNotes } from "@/lib/db/project-notes";
 import { listUserProjectArtifactLinks } from "@/lib/db/project-artifacts";
 import { listProjects } from "@/lib/db/projects";
 import { artifactKindFromBasename } from "@/lib/library/artifact-kind";
+import { visibleArtifacts } from "@/lib/library/artifact-catalog";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import {
@@ -65,8 +65,8 @@ async function ResolvedLibrary() {
   let artifactsError: string | null = null;
 
   try {
-    const [{ blobs }, links] = await Promise.all([
-      list({ prefix }),
+    const [blobs, links] = await Promise.all([
+      visibleArtifacts(viewer.id),
       listUserProjectArtifactLinks(viewer.id),
     ]);
     items = blobs.map((blob) => {
@@ -74,8 +74,8 @@ async function ResolvedLibrary() {
       return {
         pathname: blob.pathname,
         basename,
-        size: blob.size,
-        uploadedAt: blob.uploadedAt.toISOString(),
+        size: blob.size!,
+        uploadedAt: blob.uploadedAt,
         kind: artifactKindFromBasename(basename),
       };
     });

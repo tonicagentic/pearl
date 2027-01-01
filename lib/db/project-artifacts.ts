@@ -110,6 +110,14 @@ export async function getProjectArtifact(
   return row ? toDto(row) : null;
 }
 
+export async function desktopLinkedArtifact(userId: string, pathname: string): Promise<ProjectArtifactDto | null> {
+  const [linked] = await db.select({ artifact: projectArtifact }).from(projectArtifact)
+    .innerJoin(project, eq(project.id, projectArtifact.projectId))
+    .where(and(eq(project.userId, userId), eq(projectArtifact.userId, userId), eq(projectArtifact.pathname, pathname)))
+    .orderBy(asc(projectArtifact.createdAt), asc(projectArtifact.id)).limit(1);
+  return linked ? toDto(linked.artifact) : null;
+}
+
 export async function linkArtifactToProject(
   userId: string,
   projectId: string,

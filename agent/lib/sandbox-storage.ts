@@ -57,11 +57,14 @@ export async function loadWorkspaceFile(input: {
     try {
       // Fetch bytes and their timestamp together, even for text. Never decode
       // binary data or trust a model-supplied (or legacy row's) Blob scope.
-      const blob = await get(key, {
+      const object = isDatabaseConfigured()
+        ? await (await import("@/lib/library/artifact-catalog")).artifactObjectPath(userId, key)
+        : key;
+      const blob = object ? await get(object, {
         access: "private",
         useCache: false,
         abortSignal: AbortSignal.timeout(10_000),
-      });
+      }) : null;
       if (blob?.statusCode === 200) {
         if (
           seed !== null &&

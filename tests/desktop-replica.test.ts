@@ -16,7 +16,7 @@ test("desktop replica with private PostgreSQL", { skip: process.env.PEARL_TEST_P
   let pool: Pool | undefined;
   let started = false;
   const env = ["DATABASE_URL", "WIKI_MASTER_KEY", "USER_DATA_ACTIVE_KEY_ID", "EVE_MEMORY_BLOB_STORE_ID",
-    "EVE_MEMORY_BLOB_READ_WRITE_TOKEN"] as const;
+    "EVE_MEMORY_BLOB_READ_WRITE_TOKEN", "VERCEL_ENV", "PEARL_DESKTOP_SYNC_LEGACY", "PEARL_DESKTOP_SYNC_V2"] as const;
   const previous = Object.fromEntries(env.map(key => [key, process.env[key]]));
   t.after(async () => {
     try { await pool?.end(); } finally {
@@ -94,6 +94,16 @@ test("desktop replica with private PostgreSQL", { skip: process.env.PEARL_TEST_P
 
   assert.equal((await GET(request())).status, 401);
   assert.equal((await GET(request("anonymous"))).status, 401);
+  process.env.VERCEL_ENV = "production";
+  delete process.env.PEARL_DESKTOP_SYNC_LEGACY;
+  delete process.env.PEARL_DESKTOP_SYNC_V2;
+  for (const protocol of ["", "&version=2"]) {
+    const paused = await GET(request("a", `?cursor=unchanged${protocol}`));
+    assert.equal(paused.status, 503);
+    assert.equal(paused.headers.get("retry-after"), "300");
+    assert.equal((await paused.json()).code, "desktop_sync_paused");
+  }
+  process.env.VERCEL_ENV = "development";
   const file = (account: string) => request(account, `?id=file:fixture&revision=${"a".repeat(64)}`, undefined, "desktop-sync/blob");
   assert.deepEqual(new Uint8Array(await (await blob(file("a"))).arrayBuffer()), new Uint8Array([0, 1, 2]));
   assert.equal((await blob(file("b"))).status, 404);

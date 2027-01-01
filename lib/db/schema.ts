@@ -446,6 +446,9 @@ export const agentAttachment = pgTable(
     mediaType: text("media_type").notNull(),
     byteLength: integer("byte_length").notNull(),
     blobUrl: text("blob_url"),
+    desktopBlobDigest: text("desktop_blob_digest"),
+    desktopBlobState: text("desktop_blob_state").$type<"available" | "onlineOnly" | "missingSource">(),
+    desktopBlobPath: text("desktop_blob_path"),
     pdfType: text("pdf_type"),
     pageCount: integer("page_count"),
     /** Per-page extracted markdown: [{ page, markdown }] or AES-256-GCM envelope. */

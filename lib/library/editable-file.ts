@@ -1,13 +1,12 @@
-import { BlobPreconditionFailedError, get, put } from "@vercel/blob";
-import { artifactsPrefix, isSafeScopedArtifactPathname } from "@/agent/lib/artifacts";
+import { get } from "@vercel/blob";
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
 import { getNote, updateNote } from "@/lib/db/project-notes";
+import { ArtifactConflict, artifactObjectPath, scopedArtifactPrefix, writeArtifact } from "./artifact-catalog";
 import { isEditableFileName, MAX_EDITABLE_CHARS } from "./artifact-upload";
 import { checkFileContent, FileEditError, type FileSnapshot, type FileTarget } from "./file-edit";
 
 function checkArtifact(userId: string, pathname: string) {
-  const prefix = artifactsPrefix({ principalType: "user", principalId: userId });
-  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix) || !isEditableFileName(pathname)) {
+  if (!scopedArtifactPrefix(userId, pathname) || !isEditableFileName(pathname)) {
     throw new FileEditError("This file is not editable.", 404);
   }
 }
@@ -20,7 +19,8 @@ export async function readEditableFile(userId: string, target: FileTarget): Prom
     return { content: note.markdown, version: note.updatedAt, updatedAt: note.updatedAt };
   }
   checkArtifact(userId, fileId);
-  const result = await get(fileId, { access: "private", useCache: false });
+  const object = await artifactObjectPath(userId, fileId);
+  const result = object ? await get(object, { access: "private", useCache: false }) : null;
   if (result?.statusCode !== 200) throw new FileEditError("File not found.", 404);
   if (result.blob.size > MAX_EDITABLE_CHARS * 4) {
     await result.stream.cancel();
@@ -48,13 +48,13 @@ export async function writeEditableFile(
   }
   checkArtifact(userId, target.fileId);
   try {
-    const blob = await put(target.fileId, content, {
-      access: "private", addRandomSuffix: false, ifMatch: version,
+    const blob = await writeArtifact({
+      userId, pathname: target.fileId, body: content, ifMatch: version,
       contentType: contentTypeForWorkspacePath(target.fileId),
     });
     return { content, version: blob.etag, updatedAt: new Date().toISOString() };
   } catch (error) {
-    if (error instanceof BlobPreconditionFailedError) {
+    if (error instanceof ArtifactConflict) {
       throw new FileEditError("The file changed. Sync and reopen it before trying again.");
     }
     throw error;

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { get, put } from "@vercel/blob";
 import JSZip from "jszip";
 import { isSafeScopedArtifactPathname } from "../../agent/lib/artifacts.ts";
 import { mimeTypeForPath } from "../design/file-preview.ts";
@@ -95,21 +94,17 @@ export async function matchesArtifactType(name: string, bytes: Buffer): Promise<
 }
 
 /** Never overwrite a later edit on an outbox retry or lost completion reply. */
-export async function publishUpload(pathname: string, bytes: Buffer, signal: AbortSignal) {
-  const contentType = mimeTypeForPath(pathname);
+export async function publishUpload(userId: string, pathname: string, bytes: Buffer, signal: AbortSignal) {
+  const { ArtifactConflict, writeArtifact } = await import("./artifact-catalog.ts");
   try {
-    const blob = await put(pathname, bytes, {
-      access: "private", contentType, allowOverwrite: false, addRandomSuffix: false, abortSignal: signal,
+    const blob = await writeArtifact({
+      userId, pathname, body: bytes, contentType: mimeTypeForPath(pathname), createOnly: true, signal,
     });
     return Response.json({ pathname, etag: blob.etag });
   } catch (error) {
-    if (signal.aborted) throw error;
-    const existing = await get(pathname, { access: "private", useCache: false, abortSignal: signal });
-    if (existing?.statusCode !== 200) throw error;
-    const previous = await readUpload(existing.stream, bytes.length);
-    if (!previous?.equals(bytes)) {
+    if (error instanceof ArtifactConflict) {
       return Response.json({ error: "This upload has changed. Add it as a new file." }, { status: 409 });
     }
-    return Response.json({ pathname, etag: existing.blob.etag });
+    throw error;
   }
 }

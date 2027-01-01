@@ -1,7 +1,7 @@
-import { list } from "@vercel/blob";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { artifactsPrefix } from "#lib/artifacts.js";
+import { visibleArtifacts } from "@/lib/library/artifact-catalog";
 
 /**
  * Tool that lists the current principal's durable artifacts in Vercel Blob.
@@ -26,8 +26,8 @@ export default defineTool({
    * `error` message on failure.
    */
   async execute({ limit }, ctx) {
-    const prefix = artifactsPrefix(ctx.session.auth.current);
-    if (!prefix) {
+    const principal = ctx.session.auth.current;
+    if (!principal || !artifactsPrefix(principal)) {
       return {
         artifacts: [],
         count: 0,
@@ -37,17 +37,18 @@ export default defineTool({
     }
 
     try {
-      const { blobs, cursor, hasMore } = await list({ limit, prefix });
+      const max = limit ?? 1000;
+      const items = await visibleArtifacts(principal.principalId, max);
+      const blobs = items.slice(0, max);
       return {
         artifacts: blobs.map((blob) => ({
           pathname: blob.pathname,
-          size: blob.size,
-          uploadedAt: blob.uploadedAt.toISOString(),
-          url: blob.url,
+          size: blob.size!,
+          uploadedAt: blob.uploadedAt,
+          url: `/api/artifacts/content?pathname=${encodeURIComponent(blob.pathname)}`,
         })),
         count: blobs.length,
-        cursor,
-        hasMore,
+        hasMore: items.length > max,
       };
     } catch (error) {
       return {
@@ -78,7 +79,6 @@ export default defineTool({
       })
     ),
     count: z.number(),
-    cursor: z.string().optional(),
     error: z.string().optional(),
     hasMore: z.boolean(),
   }),

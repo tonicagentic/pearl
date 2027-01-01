@@ -3,7 +3,7 @@ import {
   normalizeArtifactSlug,
 } from "@/agent/lib/artifacts";
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
-import { putPrivateBlob } from "@/lib/blob/private";
+import { writeArtifact } from "@/lib/library/artifact-catalog";
 import {
   getChatLinkByEveSessionId,
   upsertAgentFile,
@@ -38,6 +38,7 @@ export async function persistAgentFile(
   ctx: { session: { id: string } },
   path: string,
   content: string,
+  options?: { publishedPathname: string },
 ): Promise<{ persisted: boolean; note?: string }> {
   try {
     const chatLink = await waitForChatLink(ctx.session.id);
@@ -61,14 +62,12 @@ export async function persistAgentFile(
         const slug = normalizeArtifactSlug(path);
 
         if (slug) {
-          const blob = await putPrivateBlob(`${prefix}${slug}`, content, {
-            addRandomSuffix: false,
-            allowOverwrite: true,
-            contentType: contentTypeForWorkspacePath(path),
-            signGet: false,
-          });
-
-          blobPathname = blob.pathname || `${prefix}${slug}`;
+          const pathname = `${prefix}${slug}`;
+          if (options?.publishedPathname !== pathname) {
+            await writeArtifact({ userId: chatLink.userId, pathname, body: content,
+              contentType: contentTypeForWorkspacePath(path) });
+          }
+          blobPathname = pathname;
         }
       }
     } catch {
@@ -135,12 +134,8 @@ export async function persistAgentFileBinary(
         const slug = normalizeArtifactSlug(path);
 
         if (slug) {
-          const blob = await putPrivateBlob(`${prefix}${slug}`, bytes, {
-            addRandomSuffix: false,
-            allowOverwrite: true,
-            contentType,
-            signGet: true,
-          });
+          const blob = await writeArtifact({ userId: chatLink.userId, pathname: `${prefix}${slug}`,
+            body: bytes, contentType, signGet: true });
 
           blobPathname = blob.pathname || `${prefix}${slug}`;
           url = blob.url;

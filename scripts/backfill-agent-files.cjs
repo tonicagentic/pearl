@@ -43,6 +43,13 @@ function slugFor(path) {
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();
+  const { rows: schema } = await client.query(
+    "SELECT to_regclass('public.desktop_artifact') IS NOT NULL AS catalogued",
+  );
+  if (schema[0].catalogued) {
+    await client.end();
+    throw new Error("This legacy script cannot publish to the artifact catalog. Use the supported artifact writers.");
+  }
 
   const { rows } = await client.query(
     `SELECT f.id, f.path, f.content, c.user_id

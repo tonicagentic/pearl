@@ -1,4 +1,4 @@
-import { putPrivateBlob } from "@/lib/blob/private";
+import { writeArtifact } from "@/lib/library/artifact-catalog";
 
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
 import {
@@ -104,11 +104,8 @@ export async function mirrorPlanMarkdown(input: {
   }
 
   try {
-    await putPrivateBlob(`${prefix}${slug}`, content, {
-      addRandomSuffix: false,
-      allowOverwrite: true,
+    await writeArtifact({ userId: input.userId, pathname: `${prefix}${slug}`, body: content,
       contentType: contentTypeForWorkspacePath(path),
-      signGet: false,
     });
     return { path, mirrored: true };
   } catch (error) {

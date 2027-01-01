@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { putPrivateBlob } from "@/lib/blob/private";
+import { put } from "@vercel/blob";
+import { signedPrivateBlobGetUrl } from "@/lib/blob/private";
+import { artifactDigest, reserveArtifactObject } from "@/lib/library/artifact-catalog";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -131,12 +134,14 @@ export async function POST(request: Request) {
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
+  const id = randomUUID();
 
   // Archive the original when the project's Blob store is reachable (it is in
   // Vercel deployments via OIDC). Local dev without a token skips archiving —
   // extraction below is the part the agent actually needs.
   let blobUrl: string | null = null;
   let clientBlobUrl: string | null = null;
+  let blobPath: string | undefined;
   let blobError: string | null = null;
   const isSignedRasterImage = SIGNED_IMAGE_MEDIA_TYPES.has(
     mediaType.toLowerCase(),
@@ -149,18 +154,24 @@ export async function POST(request: Request) {
       // Raster images: mint a signed GET URL so the model/gateway can fetch
       // them (mobile sends that URL instead of a multi-MB data URL).
       // PDFs/text/SVG: never mint direct inline signed URLs.
-      const blob = await putPrivateBlob(
-        `attachments/${viewer.id}/${Date.now()}-${safeFileName}`,
+      const pathname = `attachments/${viewer.id}/${id}-${safeFileName}`;
+      await reserveArtifactObject(viewer.id, pathname);
+      const blob = await put(
+        pathname,
         bytes,
         {
+          access: "private",
           contentType: mediaType,
           addRandomSuffix: false,
-          signGet: isSignedRasterImage,
-          signedGetTtlMs: IMAGE_SIGNED_URL_TTL_MS,
+          allowOverwrite: false,
+          abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]),
         },
       );
-      blobUrl = blob.canonicalUrl;
-      clientBlobUrl = isSignedRasterImage ? blob.url : blob.canonicalUrl;
+      blobPath = blob.pathname;
+      blobUrl = blob.url;
+      clientBlobUrl = isSignedRasterImage
+        ? await signedPrivateBlobGetUrl(blobPath, IMAGE_SIGNED_URL_TTL_MS)
+        : blobUrl;
     } catch (error) {
       blobError =
         error instanceof Error ? error.message : "Blob upload failed.";
@@ -198,11 +209,14 @@ export async function POST(request: Request) {
   // read_attachment (PDF text) — keyed to the signed-in user.
   const { saveAgentAttachment } = await import("@/lib/db/queries");
   const attachmentId = await saveAgentAttachment({
+    id,
     userId: viewer.id,
     name: file.name,
     mediaType,
     byteLength: bytes.byteLength,
     blobUrl,
+    blobPath,
+    blobDigest: blobPath ? artifactDigest(bytes) : undefined,
     pdfType,
     pageCount: pages,
     pages: parsedPages,

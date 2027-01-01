@@ -1,5 +1,5 @@
 import { deleteTokenCacheEntry, revokeToken } from "@vercel/connect";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { revokeAppleTokensForUser } from "@/lib/auth/apple-tokens";
 import { getBillingAccount } from "@/lib/billing/accounts";
@@ -281,7 +281,7 @@ async function deleteFinanceDataForUser(userId: string): Promise<string[]> {
 async function collectUserBlobTargets(userId: string): Promise<string[]> {
   const targets: string[] = [];
 
-  const [attachments, artifacts, userChats] = await Promise.all([
+  const [attachments, artifacts, userChats, catalogObjects] = await Promise.all([
     db
       .select({ blobUrl: agentAttachment.blobUrl })
       .from(agentAttachment)
@@ -294,6 +294,12 @@ async function collectUserBlobTargets(userId: string): Promise<string[]> {
       .select({ id: chat.id })
       .from(chat)
       .where(eq(chat.userId, userId)),
+    // Include immutable revisions, retired revisions and interrupted uploads.
+    // The catalog's retirement trigger and cron handle races with this query.
+    db.execute<{ pathname: string }>(sql`
+      SELECT object_path AS pathname FROM desktop_artifact_object WHERE user_id = ${userId}
+      UNION
+      SELECT pathname FROM desktop_artifact WHERE user_id = ${userId}`),
   ]);
 
   for (const row of attachments) {
@@ -302,6 +308,7 @@ async function collectUserBlobTargets(userId: string): Promise<string[]> {
   for (const row of artifacts) {
     if (row.pathname) targets.push(row.pathname);
   }
+  for (const row of catalogObjects.rows) targets.push(row.pathname);
 
   const chatIds = userChats.map((c) => c.id);
   if (chatIds.length > 0) {

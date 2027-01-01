@@ -7,13 +7,13 @@ import {
   planMirrorPath,
   planMirrorSlug,
 } from "@/agent/lib/plan-mirror";
-import { putPrivateBlob, readPrivateBlobText } from "@/lib/blob/private";
+import { get } from "@vercel/blob";
+import { artifactObjectPath, readArtifactText, writeArtifact } from "@/lib/library/artifact-catalog";
 import {
   getProjectArtifact,
   linkArtifactToProject,
   listProjectArtifacts,
   type ProjectArtifactDto,
-  updateProjectArtifactTitle,
 } from "@/lib/db/project-artifacts";
 import { getProject, slugify } from "@/lib/db/projects";
 
@@ -40,6 +40,7 @@ export type ProjectFileReadResult = {
   readonly markdown: string;
   readonly title: string;
   readonly slug: string;
+  readonly etag: string;
 };
 
 type MirrorSession = {
@@ -173,16 +174,6 @@ export async function putProjectMarkdownFile(input: {
       // Sandbox write is best-effort.
     }
 
-    const { persistAgentFile } = await import(
-      "@/lib/agent/persist-agent-file"
-    );
-    const persistence = await persistAgentFile(
-      { session: input.session },
-      path,
-      content,
-    );
-    mirrored = persistence.persisted;
-    note = persistence.note;
   }
 
   const prefix = artifactsPrefix({
@@ -198,11 +189,10 @@ export async function putProjectMarkdownFile(input: {
   const pathname = `${prefix}${relativeSlug}`;
 
   try {
-    await putPrivateBlob(pathname, content, {
-      addRandomSuffix: false,
-      allowOverwrite: true,
+    await writeArtifact({
+      userId: input.userId, pathname, body: content,
       contentType: contentTypeForWorkspacePath(path),
-      signGet: false,
+      project: { id: input.projectId, title },
     });
     mirrored = true;
   } catch (error) {
@@ -212,12 +202,14 @@ export async function putProjectMarkdownFile(input: {
     throw new Error(note);
   }
 
-  const artifact = await linkArtifactToProject(
-    input.userId,
-    input.projectId,
-    pathname,
-    title,
-  );
+  if (input.session) {
+    const { persistAgentFile } = await import("@/lib/agent/persist-agent-file");
+    const persistence = await persistAgentFile({ session: input.session }, path, content,
+      { publishedPathname: pathname });
+    note = persistence.note;
+  }
+  const artifact = (await listProjectArtifacts(input.userId, input.projectId))
+    .find(row => row.pathname === pathname);
   if (!artifact) throw new Error("Failed to link project file.");
 
   return {
@@ -236,6 +228,7 @@ export async function readProjectFileByArtifactId(input: {
   readonly projectId: string;
   readonly artifactId: string;
 }): Promise<ProjectFileReadResult | null> {
+  if (!await getProject(input.userId, input.projectId)) return null;
   const artifact = await getProjectArtifact(
     input.userId,
     input.projectId,
@@ -243,10 +236,12 @@ export async function readProjectFileByArtifactId(input: {
   );
   if (!artifact) return null;
 
-  const content = await readPrivateBlobText(artifact.pathname);
-  if (content === null) {
+  const object = await artifactObjectPath(input.userId, artifact.pathname);
+  const blob = object ? await get(object, { access: "private", useCache: false }) : null;
+  if (blob?.statusCode !== 200) {
     throw new Error("Project file content is missing from storage.");
   }
+  const content = await new Response(blob.stream).text();
 
   const prefix =
     artifactsPrefix({
@@ -265,6 +260,7 @@ export async function readProjectFileByArtifactId(input: {
     markdown: parsed.markdown,
     title: parsed.title ?? artifact.title,
     slug,
+    etag: blob.blob.etag,
   };
 }
 
@@ -298,21 +294,11 @@ export async function updateProjectFile(input: {
     markdown,
   });
 
-  await putPrivateBlob(existing.pathname, body, {
-    addRandomSuffix: false,
-    allowOverwrite: true,
+  await writeArtifact({
+    userId: input.userId, pathname: existing.pathname, body, ifMatch: existing.etag,
     contentType: contentTypeForWorkspacePath(path),
-    signGet: false,
+    project: { id: input.projectId, linkId: input.artifactId, title: input.title === undefined ? existing.artifact.title : title },
   });
-
-  if (input.title !== undefined) {
-    await updateProjectArtifactTitle(
-      input.userId,
-      input.projectId,
-      input.artifactId,
-      title,
-    );
-  }
 
   const refreshed = await readProjectFileByArtifactId(input);
   if (!refreshed) throw new Error("Failed to re-read project file.");
@@ -342,7 +328,7 @@ export async function readProjectFileBySlug(input: {
   const match = artifacts.find((row) => row.pathname === pathname);
   if (!match) {
     // File may exist in Blob without a link — link and return.
-    const content = await readPrivateBlobText(pathname);
+    const content = await readArtifactText(input.userId, pathname);
     if (content === null) return null;
     const parsed = stripProjectFileFrontmatter(content);
     const artifact = await linkArtifactToProject(

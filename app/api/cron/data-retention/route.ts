@@ -1,5 +1,7 @@
 import { safeEqualString } from "@/lib/crypto/secrets";
 import { pruneAppendOnlyChatData } from "@/lib/db/retention";
+import { pruneDesktopSync } from "@/lib/desktop-replica/retention";
+import { collectRetiredArtifactObjects } from "@/lib/library/artifact-catalog";
 import { runCronJob } from "@/lib/observability/cron";
 import { reportAppError } from "@/lib/observability/report-error";
 
@@ -20,6 +22,8 @@ async function handle(request: Request) {
 
   try {
     const pruned = await pruneAppendOnlyChatData();
+    await pruneDesktopSync();
+    await collectRetiredArtifactObjects();
     return Response.json({ ok: true, pruned });
   } catch (err) {
     reportAppError(err, { source: "cron/data-retention" });

@@ -88,7 +88,7 @@ export async function POST(request: Request) {
       }
       // Publish the bytes we actually validated, never a second read of a
       // client-writable staging key. The final key is create-only.
-      return await publishUpload(pathname, bytes, request.signal);
+      return await publishUpload(viewer.id, pathname, bytes, request.signal);
     } finally {
       await deletePrivateBlobs([staging]);
     }

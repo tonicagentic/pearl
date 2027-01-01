@@ -1,4 +1,4 @@
-import { putPrivateBlob } from "@/lib/blob/private";
+import { writeArtifact } from "@/lib/library/artifact-catalog";
 import { NextResponse } from "next/server";
 
 import {
@@ -229,13 +229,8 @@ export async function PUT(
     if (prefix) {
       const slug = normalizeArtifactSlug(path);
       if (slug) {
-        const blob = await putPrivateBlob(`${prefix}${slug}`, content, {
-          addRandomSuffix: false,
-          allowOverwrite: true,
-          contentType: contentTypeForWorkspacePath(path),
-          signGet: false,
-        });
-        blobPathname = blob.pathname || `${prefix}${slug}`;
+        blobPathname = (await writeArtifact({ userId: viewer.id, pathname: `${prefix}${slug}`,
+          body: content, contentType: contentTypeForWorkspacePath(path) })).pathname;
       }
     }
   } catch {

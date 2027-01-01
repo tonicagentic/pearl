@@ -15,6 +15,16 @@ test("private upload requires auth, checks metadata and bytes before create-only
   t.mock.module("../lib/session.ts", { exports: { getServerViewer: async () => user && { id: user } } });
   t.mock.module("../lib/setup.ts", { exports: { getSetupStatus: async () => ({ appReady: true, storageMode: "database" }) } });
   t.mock.module("../lib/blob/private.ts", { exports: { deletePrivateBlobs: async (paths: string[]) => removed.push(...paths) } });
+  t.mock.module("../lib/library/artifact-catalog.ts", { exports: {
+    ArtifactConflict: class extends Error {},
+    writeArtifact: async (input: { userId: string; pathname: string; body: Buffer; createOnly: boolean }) => {
+      assert.equal(input.userId, "alice");
+      assert.equal(input.createOnly, true);
+      assert.ok(input.body.equals(bytes));
+      published = input.pathname;
+      return { etag: "v1" };
+    },
+  } });
   t.mock.module("@vercel/blob", { exports: {
     list: async () => ({ blobs: [] }),
     issueSignedToken: async (options: Record<string, unknown>) => {
@@ -34,14 +44,6 @@ test("private upload requires auth, checks metadata and bytes before create-only
       statusCode: 200, stream: new Response(bytes).body,
       blob: { pathname, size, contentType, uploadedAt: new Date() },
     }),
-    put: async (pathname: string, data: Buffer, options: Record<string, unknown>) => {
-      assert.equal(options.access, "private");
-      assert.equal(options.allowOverwrite, false);
-      assert.equal(options.addRandomSuffix, false);
-      assert.ok(data.equals(bytes));
-      published = pathname;
-      return { etag: "v1" };
-    },
   } });
   const { POST } = await import("../app/api/artifacts/upload/route.ts");
   const request = (overrides = {}) => POST(new Request("https://test.invalid/api/artifacts/upload", {

@@ -5,6 +5,7 @@ import {
   isSafeScopedArtifactPathname,
 } from "@/agent/lib/artifacts";
 import { readEditableFile, writeEditableFile } from "@/lib/library/editable-file";
+import { artifactObjectPath, scopedArtifactPrefix } from "@/lib/library/artifact-catalog";
 import { checkFileVersion, FileEditError } from "@/lib/library/file-edit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const pathname = searchParams.get("pathname");
 
-  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix)) {
+  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix) || !scopedArtifactPrefix(viewer.id, pathname)) {
     return NextResponse.json(
       { error: "pathname is required and must be one of your artifacts." },
       { status: 400 },
@@ -49,7 +50,8 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await get(pathname, { access: "private", useCache: false });
+    const objectPath = await artifactObjectPath(viewer.id, pathname);
+    const result = objectPath ? await get(objectPath, { access: "private", useCache: false }) : null;
 
     if (!result || result.statusCode !== 200 || !result.stream) {
       return NextResponse.json(
@@ -126,7 +128,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix)) {
+  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix) || !scopedArtifactPrefix(viewer.id, pathname)) {
     return NextResponse.json(
       { error: "pathname is required and must be one of your artifacts." },
       { status: 400 },

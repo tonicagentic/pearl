@@ -17,8 +17,9 @@ const stub = `data:text/javascript,${encodeURIComponent(`
   export const isDatabaseConfigured = () => true;
   export function configure(database, fetchBlob) { db = database; get = fetchBlob; }
   export const persistAgentFile = async () => ({ persisted: true });
+  export const artifactObjectPath = async (_userId, pathname) => pathname;
 `)}`;
-const mocked = new Set(["@/lib/db/client", "@vercel/blob", "@/lib/agent/persist-agent-file"]);
+const mocked = new Set(["@/lib/db/client", "@vercel/blob", "@/lib/agent/persist-agent-file", "@/lib/library/artifact-catalog"]);
 const hooks = registerHooks({
   resolve(name, context, next) {
     return mocked.has(name) ? { shortCircuit: true, url: stub } : next(name, context);

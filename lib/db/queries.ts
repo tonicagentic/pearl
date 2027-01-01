@@ -15,6 +15,12 @@ import {
 } from "@/lib/chat/events";
 import { displayArchive, mergeTranscript, sourceKey } from "@/lib/chat/transcript";
 import { archiveSpokenTurns, useChatArchiveReads } from "@/lib/chat/archive";
+import {
+  sidebarPresenceEvent,
+  sidebarPreviewEvent,
+  sidebarWorkingRefreshAt,
+  type SidebarPresenceClock,
+} from "@/lib/chat/sidebar-presence";
 import { readChatArchive } from "@/lib/db/chat-archive";
 import {
   attachSessionStarted,
@@ -123,12 +129,20 @@ export async function listChatsByUser(userId: string): Promise<ChatListItem[]> {
   return [...page.items];
 }
 
+/** First page and the next point where its presence can change without a write. */
+export async function listSidebarChatsForUser(userId: string, now: number) {
+  const sidebarClock: SidebarPresenceClock = { now, refreshAt: Infinity };
+  const page = await listChatsPageByUser(userId, null, { sidebarClock });
+  return { page, refreshAt: sidebarClock.refreshAt };
+}
+
 export async function listChatsPageByUser(
   userId: string,
   cursor?: string | null,
   options?: {
     readonly builtinSpecialistKey?: string;
     readonly mode?: ChatListMode;
+    readonly sidebarClock?: SidebarPresenceClock;
   },
 ): Promise<ChatListPage> {
   const cursorValue = cursor?.trim();
@@ -182,12 +196,14 @@ export async function listChatsPageByUser(
           id: row.id,
           lastReadAt: row.lastReadAt,
         })),
+        options?.sidebarClock && { compact: true, clock: options.sidebarClock },
       ),
       lastMessagePreviewByChatIds(
         pageRows.map((row) => ({
           id: row.id,
           pendingUserMessage: row.pendingUserMessage,
         })),
+        options?.sidebarClock !== undefined,
       ),
       automationChatIdsForUser(userId, chatIds),
     ]);
@@ -269,6 +285,7 @@ function extractEventPreviewText(event: SessionStreamEvent): string | null {
 /** Batch-extract latest message preview snippet for durable Jobs rows. */
 async function lastMessagePreviewByChatIds(
   chats: readonly { readonly id: string; readonly pendingUserMessage: string | null }[],
+  compact = false,
 ): Promise<Map<string, string | null>> {
   const previews = new Map<string, string | null>();
   for (const item of chats) {
@@ -303,6 +320,7 @@ async function lastMessagePreviewByChatIds(
       .select({
         chatId: chatEvent.chatId,
         event: chatEvent.event,
+        ...(compact ? { event: sidebarPreviewEvent.as("event") } : {}),
         eventIndex: chatEvent.eventIndex,
         rn: sql<number>`row_number() over (
           partition by ${chatEvent.chatId}
@@ -391,7 +409,9 @@ type PresenceChatRef = {
 /** Batch-compute home-list presence from durable event logs. */
 export async function presenceByChatIds(
   chats: readonly PresenceChatRef[],
+  options?: { readonly compact: true; readonly clock?: SidebarPresenceClock },
 ): Promise<Map<string, ChatPresence>> {
+  const sidebarClock = options?.clock;
   const presence = new Map<string, ChatPresence>();
   for (const item of chats) presence.set(item.id, "idle");
   if (chats.length === 0) return presence;
@@ -408,6 +428,7 @@ export async function presenceByChatIds(
       .select({
         chatId: chatEvent.chatId,
         event: chatEvent.event,
+        ...(options?.compact ? { event: sidebarPresenceEvent.as("event") } : {}),
         createdAt: chatEvent.createdAt,
         rn: sql<number>`row_number() over (
           partition by ${chatEvent.chatId}
@@ -461,8 +482,15 @@ export async function presenceByChatIds(
       chatPresence(events, {
         lastReadAt: lastReadById.get(id) ?? null,
         eventTimes: timesByChat.get(id),
+        now: sidebarClock?.now,
       }),
     );
+    if (sidebarClock && presence.get(id) === "working") {
+      sidebarClock.refreshAt = Math.min(
+        sidebarClock.refreshAt,
+        sidebarWorkingRefreshAt(events, timesByChat.get(id)),
+      );
+    }
   }
 
   return presence;
@@ -486,6 +514,7 @@ export async function countWaitingChatsForUser(
 
   const presenceById = await presenceByChatIds(
     rows.map((row) => ({ id: row.id, lastReadAt: row.lastReadAt })),
+    { compact: true },
   );
 
   let waiting = 0;
@@ -1310,7 +1339,9 @@ export async function deleteChatForUser(
     .where(eq(agentFile.chatId, chatId));
   const pathnames = fileBlobs
     .map((file) => file.blobPathname)
-    .filter((pathname): pathname is string => Boolean(pathname));
+    // Account artifacts survive deleting the chat that created them.
+    // Deleting one must go through its Library tombstone.
+    .filter((pathname): pathname is string => Boolean(pathname && !pathname.startsWith("artifacts/")));
 
   // Custom-agent threads own the agent: deleting the agent cascades the chat.
   if (row.customAgentId) {
@@ -1740,10 +1771,12 @@ export async function getAgentFile(
       path: agentFile.path,
       content: agentFile.content,
       blobPathname: agentFile.blobPathname,
+      userId: chat.userId,
       byteLength: agentFile.byteLength,
       updatedAt: agentFile.updatedAt,
     })
     .from(agentFile)
+    .innerJoin(chat, eq(chat.id, agentFile.chatId))
     .where(and(eq(agentFile.chatId, chatId), eq(agentFile.id, fileId)))
     .limit(1);
 
@@ -1756,8 +1789,11 @@ export async function getAgentFile(
   // If the Blob read fails, fall back to any stored legacy content.
   if (row.blobPathname) {
     try {
-      if (isBinaryWorkspacePath(row.path)) {
-        const url = await signedPrivateBlobGetUrl(row.blobPathname);
+      const object = row.blobPathname.startsWith("artifacts/")
+        ? await (await import("@/lib/library/artifact-catalog")).artifactObjectPath(row.userId, row.blobPathname)
+        : row.blobPathname;
+      if (object && isBinaryWorkspacePath(row.path)) {
+        const url = await signedPrivateBlobGetUrl(object);
         return {
           path: row.path,
           content: url,
@@ -1766,7 +1802,7 @@ export async function getAgentFile(
         };
       }
 
-      const content = await readPrivateBlobText(row.blobPathname);
+      const content = object ? await readPrivateBlobText(object) : null;
       if (content !== null) {
         return {
           path: row.path,
@@ -1823,11 +1859,14 @@ export async function listAgentFileSeeds(
 // ============================================================================
 
 export type SaveAgentAttachmentInput = {
+  readonly id?: string;
   readonly userId: string;
   readonly name: string;
   readonly mediaType: string;
   readonly byteLength: number;
   readonly blobUrl: string | null;
+  readonly blobDigest?: string;
+  readonly blobPath?: string;
   readonly pdfType: string | null;
   readonly pageCount: number | null;
   readonly pages: ReadonlyArray<{ page: number; markdown: string }> | null;
@@ -1836,17 +1875,19 @@ export type SaveAgentAttachmentInput = {
 
 /** Registers an uploaded attachment and returns its stable id. */
 export async function saveAgentAttachment({
+  id = randomUUID(),
   userId,
   name,
   mediaType,
   byteLength,
   blobUrl,
+  blobDigest,
+  blobPath,
   pdfType,
   pageCount,
   pages,
   extractionNote,
 }: SaveAgentAttachmentInput): Promise<string> {
-  const id = randomUUID();
   const dataKey = pages ? await getOrCreateUserDataKey(userId) : null;
   const storedPages = pages
     ? encryptUserJson(
@@ -1855,6 +1896,21 @@ export async function saveAgentAttachment({
       )
     : null;
 
+  if (blobPath && blobDigest) {
+    const saved = await db.execute(sql`
+      WITH allocation AS MATERIALIZED (
+        SELECT object_path FROM desktop_artifact_object
+        WHERE user_id = ${userId} AND object_path = ${blobPath} AND collect_after IS NOT NULL
+          AND publish_until > clock_timestamp() FOR UPDATE
+      ) INSERT INTO agent_attachment
+        (id, user_id, name, media_type, byte_length, blob_url, pdf_type, page_count, pages,
+         extraction_note, desktop_blob_digest, desktop_blob_state, desktop_blob_path)
+      SELECT ${id}, ${userId}, ${name}, ${mediaType}, ${byteLength}, ${blobUrl},
+        ${pdfType}, ${pageCount}, ${storedPages === null ? null : JSON.stringify(storedPages)}::jsonb,
+        ${extractionNote}, ${blobDigest}, 'available', object_path FROM allocation RETURNING id`);
+    if (!saved.rows.length) throw new Error("The attachment upload expired.");
+    return id;
+  }
   await db.insert(agentAttachment).values({
     id,
     userId,
@@ -1862,6 +1918,7 @@ export async function saveAgentAttachment({
     mediaType,
     byteLength,
     blobUrl,
+    desktopBlobState: blobUrl ? null : "missingSource",
     pdfType,
     pageCount,
     pages: storedPages,

@@ -1,4 +1,5 @@
 import { reportAppError } from "@/lib/observability/report-error";
+import { beginQuerySample } from "@/lib/observability/query-sample";
 
 type PgLikeError = {
   readonly code?: unknown;
@@ -82,7 +83,12 @@ export function wrapAsyncQuery<TArgs extends unknown[], TResult>(
   timeoutMs?: number,
 ): (...args: TArgs) => Promise<TResult> {
   return async (...args: TArgs) => {
-    const run = () => query(...args);
+    const record = beginQuerySample();
+    const run = async () => {
+      const result = await query(...args);
+      record?.(result);
+      return result;
+    };
     if (timeoutMs) return withQueryTimeout(run, timeoutMs, source);
     try {
       return await run();

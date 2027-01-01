@@ -1,25 +1,18 @@
 import { createHash } from "node:crypto";
 import { get as getBlob } from "@vercel/blob";
 import { eq, and, asc, gt, isNotNull, or } from "drizzle-orm";
-import { GET as listProjects } from "@/app/api/projects/route";
-import { GET as projectDetail } from "@/app/api/projects/[id]/route";
-import { GET as listNotes } from "@/app/api/notes/route";
-import { GET as noteDetail } from "@/app/api/notes/[id]/route";
-import { GET as listArtifacts } from "@/app/api/artifacts/route";
-import { GET as configCode } from "@/app/api/projects/[id]/code/route";
-import { GET as projectFile } from "@/app/api/projects/[id]/files/[artifactId]/route";
-import { artifactsPrefix, isSafeScopedArtifactPathname } from "@/agent/lib/artifacts";
-import { getChatForUser, getChatHistoryPageForUser, listChatsPageByUser } from "@/lib/db/queries";
-import { readChatArchive } from "@/lib/db/chat-archive";
+import { isSafeScopedArtifactPathname } from "@/agent/lib/artifacts";
 import { db } from "@/lib/db/client";
 import { agentAttachment, chat as chatTable } from "@/lib/db/schema";
-import { desktopMemoryRecords } from "./memory";
+import { catalogArtifact, scopedArtifactPrefix } from "@/lib/library/artifact-catalog";
 
 type JsonRecord = Record<string, unknown>;
 export type DesktopBlob = { id: string; revision: string; size: number; digest: string };
+export type DesktopAvailability = "onlineOnly" | "retryable" | "missingSource";
 export type DesktopRecord = {
   id: string; kind: string; revision: string;
   payload: JsonRecord; title?: string; text?: string; blobs?: DesktopBlob[];
+  availability?: DesktopAvailability;
 };
 export type Scope = { accountId: string; authMode: string; headers: Headers };
 export type BlobCheckpoint = { etag: string; entry: DesktopBlob };
@@ -44,29 +37,48 @@ function rows(value: unknown): JsonRecord[] {
   return value;
 }
 
-function record(kind: string, id: string, payload: JsonRecord, title?: string, search?: string, blobs?: DesktopBlob[]) {
-  return { kind, id, revision: hash(JSON.stringify([payload, blobs])), payload, title, text: search, blobs };
+export function record(
+  kind: string, id: string, payload: JsonRecord, title?: string, search?: string, blobs?: DesktopBlob[],
+  availability?: DesktopAvailability,
+): DesktopRecord {
+  return {
+    kind, id, revision: hash(JSON.stringify(availability ? [payload, blobs, availability] : [payload, blobs])),
+    payload, title, text: search, blobs, ...(availability ? { availability } : {}),
+  };
 }
 
-async function desktopFileData(scope: Scope, id: string, etag?: string): Promise<Response | null> {
-  let pathname: string;
+export function desktopArtifactPrefix(scope: Scope, pathname: string): string | null {
+  return scopedArtifactPrefix(scope.accountId, pathname);
+}
+
+/** Call only with a Blob URL from an owner-scoped attachment row. */
+export function desktopAttachmentUrl(scope: Scope, stored: string | null): string | null {
+  if (!stored || /[\p{Cc}\\]/u.test(stored)) return null;
+  const url = URL.parse(stored);
+  if (!url || url.protocol !== "https:" || !url.hostname.endsWith(".private.blob.vercel-storage.com") ||
+      url.port || url.search || url.hash || url.username || url.password) return null;
+  const prefix = `/attachments/${encodeURIComponent(scope.accountId)}/`;
+  if (!isSafeScopedArtifactPathname(url.pathname, prefix)) return null;
+  return url.href;
+}
+
+async function desktopFilePath(scope: Scope, id: string, revision?: string): Promise<string | null> {
   if (id.startsWith("file:")) {
-    pathname = id.slice(5);
-    const prefix = artifactsPrefix({ principalId: scope.accountId, principalType: "user" });
-    if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix)) return null;
-  } else if (id.startsWith("attachment:")) {
-    const [row] = await db.select({ blobUrl: agentAttachment.blobUrl }).from(agentAttachment)
-      .where(and(eq(agentAttachment.id, id.slice(11)), eq(agentAttachment.userId, scope.accountId))).limit(1);
-    if (!row?.blobUrl) return null;
-    const url = new URL(row.blobUrl);
-    if (url.protocol !== "https:" || !url.hostname.endsWith(".private.blob.vercel-storage.com") ||
-        url.search || url.hash || url.username || url.password) return null;
-    const prefix = `/attachments/${encodeURIComponent(scope.accountId)}/`;
-    if (!url.pathname.startsWith(prefix)) return null;
-    pathname = url.href;
-  } else {
-    return null;
+    const pathname = id.slice(5);
+    if (!desktopArtifactPrefix(scope, pathname)) return null;
+    const row = await catalogArtifact(scope.accountId, pathname);
+    if (!row) return pathname; // v1 client may still hold a legacy checkpoint
+    return row.state === "available" && (!revision || revision === row.digest) ? row.objectPath : null;
   }
+  if (!id.startsWith("attachment:")) return null;
+  const [row] = await db.select({ blobUrl: agentAttachment.blobUrl, state: agentAttachment.desktopBlobState,
+    digest: agentAttachment.desktopBlobDigest }).from(agentAttachment)
+    .where(and(eq(agentAttachment.id, id.slice(11)), eq(agentAttachment.userId, scope.accountId))).limit(1);
+  if (!row || row.state && (row.state !== "available" || revision && revision !== row.digest)) return null;
+  return desktopAttachmentUrl(scope, row.blobUrl);
+}
+
+async function desktopFileData(pathname: string, etag?: string): Promise<Response | null> {
   const data = await getBlob(pathname, { access: "private", useCache: false, ifNoneMatch: etag });
   if (data?.statusCode === 304 && data.blob.etag === etag) return new Response(null, { status: 304 });
   if (!data || data.statusCode !== 200 || !data.stream) return null;
@@ -77,7 +89,17 @@ async function desktopFileData(scope: Scope, id: string, etag?: string): Promise
 export async function desktopBlob(scope: Scope, id: string, revision?: string, cached?: BlobCheckpoint): Promise<{
   entry: DesktopBlob; bytes?: Uint8Array; etag?: string;
 } | null> {
-  const response = await desktopFileData(scope, id, revision === undefined ? cached?.etag : undefined);
+  const pathname = await desktopFilePath(scope, id, revision);
+  if (!pathname) return null;
+  const result = await readDesktopBlob(pathname, id, revision, cached);
+  if (revision && result && await desktopFilePath(scope, id, revision) !== pathname) return null;
+  return result;
+}
+
+async function readDesktopBlob(pathname: string, id: string, revision?: string, cached?: BlobCheckpoint): Promise<{
+  entry: DesktopBlob; bytes?: Uint8Array; etag?: string;
+} | null> {
+  const response = await desktopFileData(pathname, revision === undefined ? cached?.etag : undefined);
   if (response?.status === 304 && cached) return cached;
   if (!response?.body) return null;
   const reader = response.body.getReader();
@@ -108,6 +130,17 @@ export async function desktopBlob(scope: Scope, id: string, revision?: string, c
 export async function readDesktopContent(
   scope: Scope, cached: ReadonlyMap<string, BlobCheckpoint>, remember: (checkpoint: BlobCheckpoint) => void,
 ): Promise<DesktopRecord[]> {
+  const [
+    { GET: listProjects }, { GET: projectDetail }, { GET: listNotes }, { GET: noteDetail },
+    { GET: listArtifacts }, { GET: configCode }, { GET: projectFile },
+    { getChatForUser, getChatHistoryPageForUser, listChatsPageByUser }, { readChatArchive }, { desktopMemoryRecords },
+  ] = await Promise.all([
+    import("@/app/api/projects/route"), import("@/app/api/projects/[id]/route"),
+    import("@/app/api/notes/route"), import("@/app/api/notes/[id]/route"),
+    import("@/app/api/artifacts/route"), import("@/app/api/projects/[id]/code/route"),
+    import("@/app/api/projects/[id]/files/[artifactId]/route"),
+    import("@/lib/db/queries"), import("@/lib/db/chat-archive"), import("./memory"),
+  ]);
   async function describeBlob(id: string) {
     const blob = await desktopBlob(scope, id, undefined, cached.get(id));
     if (blob?.etag) remember({ entry: blob.entry, etag: blob.etag });

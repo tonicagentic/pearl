@@ -1,22 +1,15 @@
 import { NextResponse } from "next/server";
-import { del, list } from "@vercel/blob";
 import {
   artifactsPrefix,
   isSafeScopedArtifactPathname,
 } from "@/agent/lib/artifacts";
-import {
-  deleteProjectArtifactLinksByPathname,
-  listUserProjectArtifactLinks,
-} from "@/lib/db/project-artifacts";
+import { listUserProjectArtifactLinks } from "@/lib/db/project-artifacts";
+import { collectRetiredArtifactObjects, deleteArtifact, visibleArtifacts } from "@/lib/library/artifact-catalog";
 import { artifactKindFromBasename } from "@/lib/library/artifact-kind";
 import { artifactDisplayName, MAX_INLINE_ARTIFACT_BYTES } from "@/lib/library/artifact-upload";
 import { matchesArtifactType, publishUpload, readUpload, uploadPath } from "@/lib/library/artifact-upload-server";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db/client";
-import { fileChatTurn } from "@/lib/db/schema";
-import { deleteArtifactPlacement } from "@/lib/db/file-folders";
 
 // Stored artifacts: the durable, principal-scoped copies the agent syncs with
 // save_artifact and restores at session start (docs:
@@ -53,7 +46,7 @@ export async function GET(request: Request) {
 
   try {
     const [blobs, projectLinks] = await Promise.all([
-      listAllArtifacts(prefix),
+      visibleArtifacts(viewer.id),
       listUserProjectArtifactLinks(viewer.id),
     ]);
 
@@ -64,7 +57,7 @@ export async function GET(request: Request) {
           pathname: blob.pathname,
           basename,
           size: blob.size,
-          uploadedAt: blob.uploadedAt.toISOString(),
+          uploadedAt: blob.uploadedAt,
           kind: artifactKindFromBasename(basename),
         };
       }),
@@ -79,16 +72,6 @@ export async function GET(request: Request) {
       { status: 500 },
     );
   }
-}
-
-async function listAllArtifacts(prefix: string) {
-  let page = await list({ prefix });
-  const blobs = [...page.blobs];
-  while (page.hasMore && page.cursor) {
-    page = await list({ prefix, cursor: page.cursor });
-    blobs.push(...page.blobs);
-  }
-  return blobs;
 }
 
 /** The upload UUID is stable across outbox retries and filename collisions. */
@@ -119,7 +102,7 @@ export async function POST(request: Request) {
   if (!await matchesArtifactType(name, bytes)) {
     return NextResponse.json({ error: "File contents do not match the extension. Text must be UTF-8." }, { status: 415 });
   }
-  return publishUpload(pathname, bytes, request.signal);
+  return publishUpload(viewer.id, pathname, bytes, request.signal);
 }
 
 export async function DELETE(request: Request) {
@@ -160,14 +143,8 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    await del(pathname);
-    await Promise.all([
-      deleteProjectArtifactLinksByPathname(viewer.id, pathname),
-      deleteArtifactPlacement(viewer.id, pathname),
-      db.delete(fileChatTurn).where(and(
-        eq(fileChatTurn.userId, viewer.id), eq(fileChatTurn.kind, "artifact"), eq(fileChatTurn.fileId, pathname),
-      )),
-    ]);
+    await deleteArtifact(viewer.id, pathname);
+    await collectRetiredArtifactObjects(viewer.id).catch(() => undefined);
 
     return NextResponse.json({ ok: true });
   } catch (error) {
