@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { get, list } from "@vercel/blob";
+import { list } from "@vercel/blob";
 import { sql } from "drizzle-orm";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { db } from "@/lib/db/client";
 import {
   catalogArtifact, legacyArtifactMetadata, MAX_OFFLINE_BLOB_BYTES, scopedArtifactPrefix,
@@ -14,7 +15,7 @@ type LegacyMetadata = { pathname: string; size: number; etag: string; uploadedAt
 const batch = 2; // at most two legacy downloads, each bounded at 64 MiB
 
 async function digestObject(path: string, metadata: LegacyMetadata, signal: AbortSignal) {
-  const blob = await get(path, { access: "private", useCache: false, abortSignal: signal });
+  const blob = await getPrivateBlobIdentity(path, { abortSignal: signal });
   if (blob?.statusCode !== 200) throw new Error("Legacy Blob changed during inventory.");
   const reader = blob.stream.getReader();
   try {

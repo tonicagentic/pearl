@@ -1,5 +1,5 @@
-import { get } from "@vercel/blob";
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { getNote, updateNote } from "@/lib/db/project-notes";
 import { ArtifactConflict, artifactObjectPath, scopedArtifactPrefix, writeArtifact } from "./artifact-catalog";
 import { isEditableFileName, MAX_EDITABLE_CHARS } from "./artifact-upload";
@@ -20,7 +20,7 @@ export async function readEditableFile(userId: string, target: FileTarget): Prom
   }
   checkArtifact(userId, fileId);
   const object = await artifactObjectPath(userId, fileId);
-  const result = object ? await get(object, { access: "private", useCache: false }) : null;
+  const result = object ? await getPrivateBlobIdentity(object) : null;
   if (result?.statusCode !== 200) throw new FileEditError("File not found.", 404);
   if (result.blob.size > MAX_EDITABLE_CHARS * 4) {
     await result.stream.cancel();

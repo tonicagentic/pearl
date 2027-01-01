@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { get, issueSignedToken, list, presignUrl } from "@vercel/blob";
+import { issueSignedToken, list, presignUrl } from "@vercel/blob";
 import { artifactsPrefix } from "@/agent/lib/artifacts";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { deletePrivateBlobs } from "@/lib/blob/private";
 import { mimeTypeForPath } from "@/lib/design/file-preview";
 import { MAX_INLINE_ARTIFACT_BYTES, uploadProblem, validUploadId } from "@/lib/library/artifact-upload";
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
     }
     if (action !== "complete") return failure("Unknown upload action.");
     try {
-      const staged = await get(staging, { access: "private", useCache: false, abortSignal: request.signal });
+      const staged = await getPrivateBlobIdentity(staging, { abortSignal: request.signal });
       if (staged?.statusCode !== 200) return failure("Upload not found. Retry the transfer.", 404);
       const { blob, stream } = staged;
       if (blob.pathname !== staging || blob.size !== size || blob.contentType.split(";")[0] !== contentType

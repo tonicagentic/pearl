@@ -1,7 +1,7 @@
-import { get as getBlob } from "@vercel/blob";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { ClientSessionState } from "eve/client";
 
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { archiveSpokenTurns, useChatArchiveReads } from "@/lib/chat/archive";
 import { attachSessionStarted, projectChatWindow } from "@/lib/chat/hydration-window";
 import type { SpokenTurn } from "@/lib/chat/spoken-turns";
@@ -130,7 +130,7 @@ async function readProject(scope: Scope, id: string): Promise<DesktopRecord[]> {
         ? "onlineOnly" : "missingSource"));
       continue;
     }
-    const blob = await getBlob(metadata.objectPath, { access: "private", useCache: false });
+    const blob = await getPrivateBlobIdentity(metadata.objectPath);
     if (blob?.statusCode !== 200 || blob.blob.etag !== metadata.etag || blob.blob.size !== metadata.size) {
       if (blob?.statusCode === 200) await blob.stream.cancel();
       throw new Error("Desktop project file content did not match the catalog.");

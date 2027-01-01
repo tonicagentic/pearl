@@ -7,7 +7,7 @@ import {
   planMirrorPath,
   planMirrorSlug,
 } from "@/agent/lib/plan-mirror";
-import { get } from "@vercel/blob";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { artifactObjectPath, readArtifactText, writeArtifact } from "@/lib/library/artifact-catalog";
 import {
   getProjectArtifact,
@@ -237,7 +237,7 @@ export async function readProjectFileByArtifactId(input: {
   if (!artifact) return null;
 
   const object = await artifactObjectPath(input.userId, artifact.pathname);
-  const blob = object ? await get(object, { access: "private", useCache: false }) : null;
+  const blob = object ? await getPrivateBlobIdentity(object) : null;
   if (blob?.statusCode !== 200) {
     throw new Error("Project file content is missing from storage.");
   }

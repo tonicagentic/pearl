@@ -67,10 +67,15 @@ test("artifact publication, inventory, and reconciliation on private PostgreSQL"
   };
   Object.assign(globalThis, { artifactFixture: {
     async head(path: string) { calls.push(`head:${path}`); return metadata(path); },
-    async get(path: string) {
+    async get(path: string, options?: { headers?: HeadersInit }) {
       calls.push(`get:${path}`);
-      return objects.has(path) ? { statusCode: 200, blob: metadata(path),
-        stream: new Response(new Uint8Array(objects.get(path)!.bytes)).body } : null;
+      const blob = metadata(path);
+      if (!blob) return null;
+      // The SDK exposes Brotli's weak ETag and absent Content-Length, but
+      // its response stream already yields the decompressed bytes.
+      const identity = new Headers(options?.headers).get("accept-encoding") === "identity";
+      return { statusCode: 200, blob: identity ? blob : { ...blob, size: 0, etag: `W/"${blob.etag}"` },
+        stream: new Response(new Uint8Array(objects.get(path)!.bytes)).body };
     },
     async list({ prefix, cursor, limit }: { prefix: string; cursor?: string; limit: number }) {
       if (failList) throw new Error("temporary list failure");
@@ -149,6 +154,7 @@ test("artifact publication, inventory, and reconciliation on private PostgreSQL"
     .rows[0].desktop_blob_state, "missingSource");
 
   const original = (await catalogArtifact(userId, linked))!;
+  assert.equal(Buffer.from((await desktopBlob(scope, `file:${linked}`, original.digest!))!.bytes!).toString(), "before");
   const value = await writeArtifact({ userId, pathname: linked, ifMatch: original.etag!, body: "edited",
     contentType: "text/markdown", project: { id: "p", linkId: "linked", title: "Renamed" } });
   const edited = (await catalogArtifact(userId, linked))!;

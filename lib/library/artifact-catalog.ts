@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { BlobNotFoundError, del, get, head, list, put } from "@vercel/blob";
+import { BlobNotFoundError, del, head, list, put } from "@vercel/blob";
 import { sql } from "drizzle-orm";
 import { artifactsPrefix, isSafeScopedArtifactPathname } from "@/agent/lib/artifacts";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { signedPrivateBlobGetUrl } from "@/lib/blob/private";
 import { db } from "@/lib/db/client";
 
@@ -46,7 +47,7 @@ export async function artifactObjectPath(userId: string, pathname: string): Prom
 
 export async function readArtifactText(userId: string, pathname: string) {
   const object = await artifactObjectPath(userId, pathname);
-  const result = object ? await get(object, { access: "private", useCache: false }) : null;
+  const result = object ? await getPrivateBlobIdentity(object) : null;
   return result?.statusCode === 200 ? new Response(result.stream).text() : null;
 }
 
@@ -84,7 +85,7 @@ export async function writeArtifact(input: {
   if (input.createOnly && (current || legacy)) {
     if (current?.digest === digest && current.etag) return { pathname, etag: current.etag, uploadedAt: current.uploadedAt };
     if (!current && legacy?.size === bytes.length) {
-      const read = await get(pathname, { access: "private", useCache: false, abortSignal: signal });
+      const read = await getPrivateBlobIdentity(pathname, { abortSignal: signal });
       if (read?.statusCode === 200 && read.blob.etag === legacy.etag && read.blob.size === bytes.length
         && Buffer.from(await new Response(read.stream).arrayBuffer()).equals(bytes)
         && !(await catalogArtifact(userId, pathname))) {

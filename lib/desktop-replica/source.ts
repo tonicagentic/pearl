@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { get as getBlob } from "@vercel/blob";
 import { eq, and, asc, gt, isNotNull, or } from "drizzle-orm";
 import { isSafeScopedArtifactPathname } from "@/agent/lib/artifacts";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { db } from "@/lib/db/client";
 import { agentAttachment, chat as chatTable } from "@/lib/db/schema";
 import { catalogArtifact, scopedArtifactPrefix } from "@/lib/library/artifact-catalog";
@@ -79,7 +79,7 @@ async function desktopFilePath(scope: Scope, id: string, revision?: string): Pro
 }
 
 async function desktopFileData(pathname: string, etag?: string): Promise<Response | null> {
-  const data = await getBlob(pathname, { access: "private", useCache: false, ifNoneMatch: etag });
+  const data = await getPrivateBlobIdentity(pathname, { ifNoneMatch: etag });
   if (data?.statusCode === 304 && data.blob.etag === etag) return new Response(null, { status: 304 });
   if (!data || data.statusCode !== 200 || !data.stream) return null;
   return new Response(data.stream, { headers: { "content-length": String(data.blob.size),

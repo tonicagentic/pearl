@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { get } from "@vercel/blob";
 import {
   artifactsPrefix,
   isSafeScopedArtifactPathname,
 } from "@/agent/lib/artifacts";
+import { getPrivateBlobIdentity } from "@/lib/blob/identity";
 import { readEditableFile, writeEditableFile } from "@/lib/library/editable-file";
 import { artifactObjectPath, scopedArtifactPrefix } from "@/lib/library/artifact-catalog";
 import { checkFileVersion, FileEditError } from "@/lib/library/file-edit";
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
 
   try {
     const objectPath = await artifactObjectPath(viewer.id, pathname);
-    const result = objectPath ? await get(objectPath, { access: "private", useCache: false }) : null;
+    const result = objectPath ? await getPrivateBlobIdentity(objectPath) : null;
 
     if (!result || result.statusCode !== 200 || !result.stream) {
       return NextResponse.json(
