@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { codeAction, codeQuery } from "../../lib/coder/code-review.ts";
+import { codeProfileInput } from "../../lib/coder/project-code-model.ts";
 import {
   AGENT_MARK_BROWS,
   AGENT_MARK_GAZES,
   AGENT_MARK_SHAPES,
   AGENT_MARK_TALKS,
 } from "../../lib/custom-agents/mark.ts";
+import { CODER_TIMEOUT_MINUTES, SANDBOX_VCPU_OPTIONS } from "../../lib/sandbox/settings.ts";
 import { body, error, id, json, signedIn } from "./schema.mjs";
 
 const str = z.string();
@@ -261,7 +264,99 @@ const folderSnapshot = {
   headers: { "Cache-Control": { schema: { type: "string", const: "private, no-store" } } },
 };
 
+function registerCode(registry) {
+  const profileInput = codeProfileInput.extend({
+    vcpus: codeProfileInput.shape.vcpus.unwrap().openapi({ enum: [...SANDBOX_VCPU_OPTIONS] }).optional(),
+    timeoutMinutes: codeProfileInput.shape.timeoutMinutes.unwrap().openapi({ enum: [...CODER_TIMEOUT_MINUTES] }).optional(),
+  });
+  const profile = profileInput.extend({ id: z.uuid() });
+  const root = { id: z.uuid(), alias: str };
+  const sessionRoot = z.discriminatedUnion("kind", [
+    z.object({ ...root, kind: z.literal("repo"), repo: str, ref: str, defaultRef: str.optional() }),
+    z.object({ ...root, kind: z.literal("folder") }),
+  ]);
+  const runStatus = z.enum(["running", "succeeded", "failed", "cancelled", "timed_out", "interrupted"]);
+  const exitCode = z.number().int().optional();
+  const runs = z.array(z.object({ id: z.uuid(), command: str, status: runStatus, output: str, exitCode })).max(20);
+  const checkout = {
+    branch: str.describe("Empty for a detached HEAD or folder root."),
+    head: str.describe("Current commit ID, or empty for a folder root."),
+    version: codeQuery.shape.version.unwrap(),
+    changes: z.array(z.object({ path: str, status: str, staged: z.boolean() })),
+    nextCursor: z.number().int().nonnegative().nullable(),
+  };
+  const runEvents = z.object({
+    runId: z.uuid(), nextCursor: z.number().int().nonnegative(),
+    events: z.array(z.discriminatedUnion("type", [
+      z.object({ type: z.literal("output"), data: str }),
+      z.object({ type: z.literal("status"), status: runStatus, exitCode }),
+    ])).min(1).max(2),
+  });
+  const unavailable = error("Database or Cloud Code is temporarily unavailable.");
+  const checkoutErrors = {
+    402: error("Cloud sandbox plan required."),
+    403: error("Cloud Bash chat, revoked checkout grant, or GitHub access unavailable."),
+    404: error("Code session, selected root, or requested run not found."),
+    409: error("Checkout or workspace changed, Git operation could not complete, or run is in a conflicting state."),
+    410: error("Cloud sandbox expired or its snapshot is unavailable; start a new Code session."),
+    413: error("Checkout or diff is too large to review."),
+  };
+  const code = (method, path, summary, description, request, result, errors = {}) => registry.registerPath({
+    method, path, tags: ["Projects"], summary, description, security: signedIn,
+    ...(request && { request }),
+    responses: {
+      200: {
+        ...json(summary, result),
+        headers: { "Cache-Control": { schema: { type: "string", const: "private, no-store" } } },
+      },
+      401: error("A signed-in, non-anonymous Pearl account is required."),
+      503: unavailable,
+      ...errors,
+    },
+  });
+  code("get", "/api/code", "List Cloud Code profiles and sessions",
+    "Returns the viewer's saved profiles and Code chats with selected roots, newest updates first. Discovery does not open a sandbox or contact GitHub.",
+    undefined, z.object({
+      version: z.literal(1),
+      capabilities: z.object({ sandbox: z.literal(1), profiles: z.literal(1), files: z.literal(1), git: z.literal(1), runs: z.literal(1) }),
+      profiles: z.array(profile),
+      sessions: z.array(z.object({
+        id: str, title: str, projectId: nullableText, updatedAt: instant, roots: z.array(sessionRoot),
+        setup: z.array(str).describe("Commands saved for review, not run automatically."),
+      })),
+    }));
+  code("post", "/api/code", "Create or replace a Cloud Code profile",
+    "Omit id to create a profile, or supply an owned profile id to replace its configuration. The repository and branch must be accessible through the viewer's connected GitHub account. Existing checkouts are not retargeted.",
+    { body: body(profileInput) }, profile, {
+      400: error("Invalid profile, unavailable branch, or a setup command is not allowed."),
+      403: error("GitHub repository access is unavailable."),
+      404: error("Profile not found or not owned by the viewer."),
+      503: error("Database, Cloud Code, or GitHub is temporarily unavailable."),
+    });
+  code("delete", "/api/code", "Delete a Cloud Code profile",
+    "Deletes the owned profile and revokes its repository grants, including for previously created sessions.",
+    { query: z.object({ id: z.uuid() }) }, z.object({ deleted: z.literal(true) }), {
+      400: error("Invalid profile id."),
+      404: error("Profile not found or not owned by the viewer."),
+    });
+
+  const params = z.object({ id });
+  code("get", "/api/chats/{id}/code", "Read checkout changes, a diff, or run events",
+    "Select a root in the owned Cloud Code chat. `changes` is the default and pages changed paths; `diff` requires a relative repository `path`, and `staged=true` selects the staged diff. Both return checkout state and recent runs; a diff also returns `text` and pages by line. An optional `version` checks that the checkout has not changed. `events` requires `runId` and polls JSON for output since the UTF-16 cursor (not a stream), followed by a status event even when there is no new output.",
+    { params, query: codeQuery }, z.union([
+      z.object({ ...checkout, text: str.optional(), runs }),
+      runEvents,
+    ]), { 400: error("Invalid query, including missing path for diff or runId for events."), ...checkoutErrors });
+  code("post", "/api/chats/{id}/code", "Stage, unstage, commit, run, or cancel in Cloud Code",
+    "Supply the selected root and checkout version. `stage` and `unstage` take a relative repository path, and `commit` takes a message and commits locally. `run` starts a detached command and returns its `runId` with the pre-run checkout state. `cancel` targets a specific run in the current sandbox session and returns that run in `runs`; it requires a valid version string but does not compare the checkout version.",
+    { params, body: body(codeAction) }, z.union([
+      z.object({ ...checkout, runId: z.uuid().optional() }),
+      z.object({ runs }),
+    ]), { 400: error("Invalid action, version, or a command is not allowed."), ...checkoutErrors });
+}
+
 export function registerContracts(registry) {
+  registerCode(registry);
   function operation(tag, method, path, summary, success, {
     description, input, required = true, headers, errors, successResponse,
   } = {}) {

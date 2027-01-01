@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLIENT_MODEL_KEYS, DEFAULT_CLIENT_MODEL_KEY } from "../../agent/model-selection.ts";
 import { body, error, id, json, publicAccess, redirect, signedIn, text } from "./schema.mjs";
 
 const str = z.string();
@@ -559,6 +560,20 @@ function registerBilling(add) {
 }
 
 function registerAccountData(add) {
+  const bearerOnly = [{ pearlBearer: [] }];
+  const privateDesktop = (response, headers) => ({
+    ...response,
+    headers: {
+      "Cache-Control": { schema: { type: "string", const: "private, no-store" } },
+      "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+      ...headers,
+    },
+  });
+  const retryAfter = (description, schema = { type: "integer", minimum: 0 }) => ({
+    "Retry-After": { description, schema },
+  });
+  const codeSessionId = str.regex(/^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/);
+  const desktopModelKey = z.enum(["auto", ...Object.keys(CLIENT_MODEL_KEYS)]);
   add(tags.platform, {
     method: "get", path: "/api/desktop-sync",
     security: signedIn,
@@ -598,6 +613,57 @@ function registerAccountData(add) {
       401: error("Sign in to sync Pearl data."),
       404: error("This file revision is unavailable."),
       503: error("Could not read the offline file."),
+    },
+  });
+  add(tags.platform, {
+    method: "post", path: "/api/desktop-sync/artifacts/inventory",
+    security: bearerOnly,
+    summary: "Advance the desktop file inventory",
+    description: "Advances one bounded step for the signed-in account. No request body or cursor is needed; progress is stored on the server. It is safe to retry after an interrupted request. Poll again after Retry-After until the inventory is ready.",
+    responses: {
+      200: privateDesktop(json("Inventory is ready.", z.object({ ready: ok, busy: z.literal(false) }))),
+      202: privateDesktop(json("Inventory is not yet ready.", z.object({
+        ready: z.literal(false), busy: flag.describe("True if this request could not advance the inventory, such as when another request holds the lease."),
+      })), retryAfter("Wait 5 seconds if busy, otherwise 2 seconds.", { type: "integer", enum: [2, 5] })),
+      401: privateDesktop(error("A signed-in, non-anonymous Pearl account bearer is required.")),
+      429: privateDesktop(error("Too many inventory requests (30 per account per minute)."), retryAfter("Seconds until retry.")),
+      503: privateDesktop(error("Offline sync storage is unavailable or the inventory step failed."),
+        retryAfter("Set to 15 seconds when an inventory step fails; absent when storage is unavailable.", { type: "integer", const: 15 })),
+    },
+  });
+  add(tags.platform, {
+    method: "post", path: "/api/desktop-inference/grants",
+    security: bearerOnly,
+    summary: "Issue a hosted inference grant for a This Mac Code session",
+    description: "Uses the account bearer, not browser cookies. The grant is bound to the current login, Code session, Pearl origin, and requested model. Reissuing for the same account, origin, and Code session replaces the previous grant.",
+    request: { body: body(z.object({
+      sessionID: codeSessionId,
+      model: desktopModelKey.describe(`Use a Pearl model key, not a provider ID. \`auto\` uses ${DEFAULT_CLIENT_MODEL_KEY}.`),
+    })) },
+    responses: {
+      200: privateDesktop(json("Inference grant for use with PearlRun authorization and the x-pearl-code-session header.", z.object({
+        token: str.regex(/^[A-Za-z0-9_-]{43}$/),
+        sessionID: codeSessionId,
+        model: desktopModelKey.describe("The originally requested model key, including auto."),
+        expiresAt: number.describe("Unix epoch seconds, possibly fractional. Expires within 15 minutes or at login expiry, whichever is sooner."),
+      }))),
+      400: privateDesktop(error("A Code session ID and supported Pearl model are required.")),
+      401: privateDesktop(error("A current login for a signed-in, non-anonymous Pearl account is required.")),
+      429: privateDesktop(error("Too many grant requests (20 per account per minute)."), retryAfter("Seconds until retry.")),
+      503: privateDesktop(error("Pearl inference is unavailable.")),
+    },
+  });
+  add(tags.platform, {
+    method: "delete", path: "/api/desktop-inference/grants",
+    security: [{ pearlDesktopRunGrant: [] }],
+    summary: "Revoke a This Mac hosted inference grant",
+    description: "Send Authorization: PearlRun <token> and the original Code session ID to the issuing origin. No account bearer or request body is needed. A well-formed request also returns 204 if the grant was already revoked, replaced, or not found.",
+    request: { headers: z.object({ "x-pearl-code-session": codeSessionId }) },
+    responses: {
+      204: privateDesktop({ description: "No content." }),
+      401: privateDesktop(json("Grant credentials are missing or malformed.", z.object({
+        error: z.object({ code: z.literal("desktop_grant_invalid"), message: str }),
+      }))),
     },
   });
   add(tags.platform, {
@@ -862,6 +928,7 @@ export function registerContracts(registry) {
     description: "Deployment's configured scheduler credential for Vercel cron jobs; not a Pearl session token.",
   });
   for (const [scheme, name, description] of [
+    ["pearlDesktopRunGrant", "Authorization", "Send PearlRun followed by one space and the issued desktop inference grant token, not a Better Auth bearer."],
     ["stripeWebhookSignature", "Stripe-Signature", "Stripe's signature for the exact request body."],
     ["parallelWebhookSignature", "webhook-signature", "Primary Parallel delivery signature."],
     ["parallelLegacyWebhookSignature", "x-parallel-signature", "Alternate Parallel delivery signature, used only when webhook-signature is absent."],
